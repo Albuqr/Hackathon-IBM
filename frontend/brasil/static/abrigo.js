@@ -190,7 +190,7 @@ export const rotuloCrise = (c) => `Crise: ${c.title} (sev ${nivel(c.severity)})`
 // Opções do Leaflet: centrado no abrigo e preso aos limites.
 export function opcoesDoMapa({ abrigo, limites }) {
   return { center: [abrigo.lat, abrigo.lon], zoom: ZOOM.inicial, minZoom: ZOOM.minimo, maxZoom: ZOOM.maximo,
-    maxBounds: limites, maxBoundsViscosity: 1, scrollWheelZoom: false };
+    maxBounds: limites, maxBoundsViscosity: 1 };
 }
 
 // Distância em km entre dois pontos {lat, lon} (haversine).

@@ -17,6 +17,7 @@ test("mapa centrado no abrigo, zoom 11 (mínimo 10, máximo 12 como o Mapa) e pr
   assert.equal(o.maxZoom, 12);
   assert.deepEqual(o.maxBounds, LIMITES);
   assert.equal(o.maxBoundsViscosity, 1);
+  assert.notEqual(o.scrollWheelZoom, false, "a roda do mouse aproxima e afasta");
 });
 
 test("um só abrigo, por cima de tudo; as crises embaixo, a menos grave primeiro", () => {
