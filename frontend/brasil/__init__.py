@@ -65,8 +65,9 @@ def _entrar(usuario: dict):
 
 @bp.context_processor
 def contexto():
-    return {"br_nome": session.get("br_nome") or "", "br_role": session.get("br_role"),
-            "br_papel": NOME_PAPEL.get(session.get("br_role"), "")}
+    nome = session.get("br_nome") or ""
+    return {"br_nome": nome, "br_role": session.get("br_role"), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
+            "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
 
 
 # ── entrada ───────────────────────────────────────────────────────────

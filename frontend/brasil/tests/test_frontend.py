@@ -256,7 +256,16 @@ def test_resumo_do_abrigo_sem_cidade_repetida_e_crises_com_rotulo(front, logar):
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
     assert "Rua de Teste, 1 · Porto Alegre · RS" in html and html.count("Porto Alegre") == 1
     assert "Crise: Chuva fictícia POA (sev 4)" in html
-    assert 'class="avatar"' not in html  # o nome já aparece no cabeçalho
+
+
+def test_avatar_em_toda_pagina_e_nome_repetido_so_fora_de_meu_abrigo(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert '<span class="avatar" aria-hidden="true">T</span>' in html and 'class="quem-nome"' not in html
+    html = cli.get("/brasil/mapa").get_data(as_text=True)
+    assert '<span class="avatar" aria-hidden="true">T</span>' in html and '<span class="quem-nome">Teste</span>' in html
 
 
 def test_nome_e_endereco_do_abrigo_saem_escapados(front, logar):

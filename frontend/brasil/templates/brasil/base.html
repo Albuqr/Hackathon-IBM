@@ -49,7 +49,8 @@
     <div class="quem">
       <button class="icone" type="button" id="alternar-tema" aria-label="Alternar tema claro/escuro" title="Tema claro/escuro">Tema</button>
       <button class="icone menu-botao" type="button" id="menu-botao" aria-controls="menu" aria-expanded="false">Menu</button>
-      <span class="quem-nome">{{ br_nome }}</span>
+      {% if atual != 'brasil.abrigo' %}<span class="quem-nome">{{ br_nome }}</span>{% endif %}
+      <span class="avatar" aria-hidden="true">{{ br_iniciais }}</span>
       <a href="{{ url_for('brasil.sair') }}">Sair</a>
     </div>
   </header>

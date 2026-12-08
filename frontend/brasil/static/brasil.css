@@ -118,6 +118,8 @@ body.app { display: grid; grid-template-rows: var(--topo) minmax(0, 1fr) var(--s
 .badge { position: absolute; top: 6px; right: -16px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center;
   background: var(--acento); color: #fff; font-size: 10px; font-weight: 600; letter-spacing: 0; }
 .quem { display: flex; align-items: center; gap: 10px; color: var(--tinta-2); white-space: nowrap; }
+.avatar { width: 28px; height: 28px; display: grid; place-items: center; background: var(--linha-suave); color: var(--tinta); font-size: 11px;
+  font-weight: 600; letter-spacing: 0; border-radius: 50%; }
 .quem a, .icone { color: var(--tinta-2); text-decoration: none; background: none; border: 0; cursor: pointer; font-size: 13px; padding: 4px; }
 .quem a:hover, .icone:hover { color: var(--tinta); }
 /* área de toque de 44px no cabeçalho em qualquer largura (o topo tem 52px) */
