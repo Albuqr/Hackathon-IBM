@@ -1,7 +1,7 @@
 {% extends "brasil/base.html" %}
 {% block titulo %}{{ 'Editar abrigo' if editar else 'Meu abrigo' }} · Crisis Monitor Brasil{% endblock %}
 {% block leaflet %}{% if com_mapa %}{{ super() }}{% endif %}{% endblock %}
-{% block legenda_rodape %}{% if not com_mapa %}{{ super() }}{% endif %}{% endblock %}
+{% block legenda_rodape %}{% if not a %}{{ super() }}{% endif %}{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
   {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}

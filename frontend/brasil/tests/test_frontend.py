@@ -293,6 +293,18 @@ def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_nas_outras(front
     assert html.count('class="status-legenda"') == 1 and "status-legenda" in html[html.index('<footer class="statusbar">'):]
 
 
+def test_abrigo_sem_coordenadas_nao_tem_legenda_nem_no_rodape(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "lat": None, "lon": None}])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert "Este abrigo ainda não tem localização" in html and "status-legenda" not in html
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert html.count('class="status-legenda"') == 1
+    assert html.index('id="mapa-abrigo"') < html.index('class="status-legenda"') < html.index('<footer class="statusbar">')
+
+
 def test_nome_e_endereco_do_abrigo_saem_escapados(front, logar):
     cli, api = front
     logar(cli, "gestor_abrigo", uid=9)
