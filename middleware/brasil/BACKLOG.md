@@ -82,3 +82,13 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** já falhavam em `704d702`, antes do redesenho de Meu abrigo; a causa não é dele. Ainda não foram
   corrigidos e precisam de investigação.
 - **Quem decide / o que destrava:** quem investigar a suíte e2e; não precisa de decisão de produto.
+
+## 12. Contornos e nome no modo Pixels do mapa principal
+- **O quê:** no modo Pixels do mapa principal (`/brasil/mapa`), mostrar os contornos dos municípios por cima da
+  grade (hoje a divisa das UFs fica por baixo dos pixels). Ao passar o mouse ou tocar, mostrar o nome da crise e o
+  nome do município; hoje só aparece o `title` nativo, que o Chrome mostra com atraso e não atualiza. O mapa de Meu
+  abrigo já faz isso (`frontend/brasil/static/abrigo.js`, com o motor compartilhado em `camadas.js`), então dá para
+  reaproveitar.
+- **Por quê:** consistência entre os dois mapas. Hoje o modo Pixels do mapa principal não diz o que está sob o ponteiro.
+- **Quem decide / o que destrava:** adiado pelo João (2026-12-08); o cliente vai testar as telas do abrigo, não o mapa
+  principal. Não precisa de decisão de produto para fazer.
