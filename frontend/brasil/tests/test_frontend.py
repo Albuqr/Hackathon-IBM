@@ -24,6 +24,17 @@ def test_dev_login_entra_e_abre_o_mapa(front, monkeypatch):
         assert "user_id" not in s  # não mistura com a sessão do Crisis
 
 
+def test_entrar_mostra_logins_de_teste_sem_o_nome_da_variavel(front, monkeypatch):
+    cli, _ = front
+    monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
+    html = cli.get("/brasil/entrar").get_data(as_text=True)
+    assert ">Só para teste<" in html and "/brasil/dev-login/gestor" in html
+    assert "BRASIL_DEV_LOGIN" not in html
+    monkeypatch.delenv("BRASIL_DEV_LOGIN")
+    html = cli.get("/brasil/entrar").get_data(as_text=True)
+    assert "Só para teste" not in html and "/brasil/dev-login/" not in html and "BRASIL_DEV_LOGIN" not in html
+
+
 def test_dev_login_desligado_da_404(front, monkeypatch):
     monkeypatch.delenv("BRASIL_DEV_LOGIN", raising=False)
     cli, api = front
