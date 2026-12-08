@@ -35,6 +35,7 @@
   --uf: #8b938e;
   --area: #c34517;
   --pixel: #c9c3b5;
+  --contorno-pixels: #a39b8b;  /* traço dos municípios no modo Pixels do abrigo */
   --anel: #ffffff;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mono: var(--sans);
@@ -79,6 +80,7 @@
   --uf: #5c6862;
   --area: #f07d4a;
   --pixel: #2f3b35;
+  --contorno-pixels: #4a5952;
   --anel: #0f1412;
   --sombra: 0 10px 40px rgba(0, 0, 0, .6);
   --sombra-foco: none;
@@ -179,7 +181,7 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .mapa { position: absolute; inset: 0; background: var(--mapa-fundo); }
 #mapa { position: absolute; inset: 0; }
 .mapa .leaflet-container, #mapa { background: var(--mapa-fundo); font-family: var(--sans); }
-#pixels { position: absolute; left: 0; top: 0; pointer-events: none; }
+#pixels, .abrigo-pixels { position: absolute; left: 0; top: 0; pointer-events: none; }
 .modo { position: absolute; top: 16px; right: 16px; z-index: 800; }
 .faixa-escolha { position: absolute; top: 16px; left: 16px; right: 220px; z-index: 800; background: var(--tinta); color: var(--papel-claro);
   border-radius: var(--r-pilula); padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 15px; }
@@ -195,6 +197,11 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .leaflet-tooltip::before { display: none; }
 .leaflet-bar { border: 0 !important; box-shadow: 0 1px 6px rgba(0,0,0,.18) !important; border-radius: var(--r-pequeno) !important; overflow: hidden; }
 .leaflet-bar a { background: var(--cartao); color: var(--tinta); border-color: var(--linha-suave) !important; }
+/* o Leaflet pinta hover e "desligado" (zoom no limite) de #f4f4f4: no escuro virava um bloco branco */
+.leaflet-bar a:hover, .leaflet-bar a:focus { background: var(--cartao-2); }
+.leaflet-bar a.leaflet-disabled { background: var(--cartao); color: var(--tinta-3); }
+/* clicar num município ou numa crise dava foco ao <path> SVG e o Chrome desenhava um retângulo em volta */
+.leaflet-interactive:focus:not(:focus-visible) { outline: none; }
 .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--papel-claro) 80%, transparent) !important; color: var(--tinta-3); border-radius: 6px 0 0 0; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--cartao); color: var(--tinta); border-radius: var(--r-medio); box-shadow: var(--sombra); }
 .leaflet-popup-content { margin: 20px; width: 300px !important; font-size: 14px; line-height: 1.45; }
@@ -425,7 +432,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .escolher-abrigo .rotulo { flex: 1 1 240px; }
 .abrigo-painel { display: grid; gap: 12px; }
 .aviso + .abrigo-painel { margin-top: 12px; }
-/* mapa do abrigo: no celular em cima, com 220px; sem nada por cima além dos botões de zoom */
+/* mapa do abrigo: no celular em cima, com 220px; por cima só os botões de zoom e o modo, como no Mapa */
+.abrigo-moldura { position: relative; }
+.abrigo-moldura .modo { top: 10px; right: 10px; }
 .abrigo-mapa { height: 220px; border-radius: var(--r-medio); background: var(--mapa-fundo); overflow: hidden; display: grid; place-items: center; }
 .abrigo-mapa.leaflet-container { background: var(--mapa-fundo); font-family: var(--sans); }
 .abrigo-mapa .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }

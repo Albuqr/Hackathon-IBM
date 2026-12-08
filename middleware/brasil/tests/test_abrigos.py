@@ -191,7 +191,7 @@ def test_mapa_do_abrigo_traz_so_o_proprio_abrigo_nunca_outro(gestores):
     r = cli.get(f"/brasil/abrigos/{meu['id']}/mapa", headers=como(g1))
     assert r.status_code == 200
     d = r.json()
-    assert set(d) == {"abrigo", "limites", "crises", "municipios"}
+    assert set(d) == {"abrigo", "limites", "crises", "municipios", "estados"}
     assert d["abrigo"] == {"id": meu["id"], "nome": "Abrigo Atual Fictício", "lat": POA["lat"], "lon": POA["lon"]}
     assert [c["id"] for c in d["crises"]] == ["perto"]
     for c in d["crises"]:
@@ -223,6 +223,18 @@ def test_mapa_do_abrigo_traz_so_crises_ativas_dentro_dos_limites(gestores):
     assert 9.5 < (n - POA["lat"]) * 111.32 < 10.5  # ~10 km
     for c in d["crises"]:
         assert s <= c["lat"] <= n and w <= c["lon"] <= e
+
+
+def test_mapa_do_abrigo_traz_municipios_e_ufs_de_uns_40_km_mas_crises_so_ate_10(gestores):
+    cli, rotas, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    _crise_em(rotas, "longe-norte", -29.92, -51.2177)      # ~13 km: fora das crises, dentro da malha
+    d = cli.get(f"/brasil/abrigos/{a['id']}/mapa", headers=como(g1)).json()
+    ids = {f["properties"]["id"] for f in d["municipios"]["features"]}
+    assert 4313409 in ids       # Novo Hamburgo, ~35 km: o mapa abre com zoom 11 e precisa de fundo até a borda
+    assert 4309100 not in ids   # Gramado, ~70 km
+    assert [f["properties"]["sigla"] for f in d["estados"]["features"]] == ["RS"]
+    assert d["crises"] == []
 
 
 def test_mapa_do_abrigo_nao_vaza_campos_alem_dos_listados(gestores):
