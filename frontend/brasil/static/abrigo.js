@@ -287,8 +287,18 @@ async function montarMapa(caixa) {
   });
 }
 
+// A crise da célula acesa embaixo do ponto {x, y} (px do mapa), ou null. vista: a última grade desenhada (null = desligado).
+export function criseNoPonto(vista, crises, { x, y }) {
+  if (!vista) return null;
+  const { grade, gx0, gy0, foco, focos } = vista;
+  const i = Math.floor((x - gx0) / LADO), j = Math.floor((y - gy0) / LADO);
+  if (i < 0 || j < 0 || i >= grade.cols || j >= grade.lins || foco[j * grade.cols + i] < 0) return null;
+  return crises.find((c) => c.id === focos[foco[j * grade.cols + i]].id) ?? null;
+}
+
 // Modo Pixels: a mesma grade do Mapa (camadas.js), sem a animação; a máscara é a malha que a API mandou.
-// Redesenha no fim de cada movimento e some durante o zoom. O nome da crise aparece no hover.
+// Redesenha no fim de cada movimento e some durante o zoom. O nome da crise aparece no hover, numa dica do Leaflet
+// que segue o mouse: o title do contêiner só aparecia depois de o mouse parar e não trocava de uma crise para outra.
 function camadaPixels(mapa, { municipios, crises }, cores) {
   const tela = el("canvas", { "aria-hidden": "true", class: "abrigo-pixels" });
   const painel = mapa.createPane("pixels");
@@ -297,10 +307,11 @@ function camadaPixels(mapa, { municipios, crises }, cores) {
   painel.append(tela);
   const masc = mascara(municipios.features, 0.005);  // graus (~500 m)
   let ligado = false, vista = null;
+  const dica = L.tooltip({ direction: "top", offset: [0, -8] });
   function desenhar() {
     const ctx = tela.getContext("2d");
     tela.style.visibility = "";
-    if (!ligado) { ctx.clearRect(0, 0, tela.width, tela.height); vista = null; return; }
+    if (!ligado) { ctx.clearRect(0, 0, tela.width, tela.height); vista = null; mapa.closeTooltip(dica); return; }
     const t = mapa.getSize(), dpr = Math.min(window.devicePixelRatio || 1, 2);
     tela.width = Math.round(t.x * dpr); tela.height = Math.round(t.y * dpr);
     tela.style.width = t.x + "px"; tela.style.height = t.y + "px";
@@ -323,18 +334,14 @@ function camadaPixels(mapa, { municipios, crises }, cores) {
   }
   mapa.on("zoomstart", () => { tela.style.visibility = "hidden"; });
   mapa.on("moveend resize", desenhar);
-  const criseNoPonto = ({ x, y }) => {
-    if (!vista) return null;
-    const { grade, gx0, gy0, foco, focos } = vista;
-    const i = Math.floor((x - gx0) / LADO), j = Math.floor((y - gy0) / LADO);
-    if (i < 0 || j < 0 || i >= grade.cols || j >= grade.lins || foco[j * grade.cols + i] < 0) return null;
-    return crises.find((c) => c.id === focos[foco[j * grade.cols + i]].id);
-  };
   mapa.on("mousemove", (e) => {
-    const crise = criseNoPonto(e.containerPoint);
-    if (crise) mapa.getContainer().title = rotuloCrise(crise);
-    else mapa.getContainer().removeAttribute("title");
+    // em cima do abrigo vale a dica dele
+    const crise = e.originalEvent.target.closest?.(".marca-abrigo") ? null : criseNoPonto(vista, crises, e.containerPoint);
+    if (!crise) { mapa.closeTooltip(dica); return; }
+    dica.setLatLng(e.latlng).setContent(textoSeguro(rotuloCrise(crise)));
+    if (!mapa.hasLayer(dica)) mapa.openTooltip(dica);
   });
+  mapa.on("mouseout zoomstart", () => mapa.closeTooltip(dica));
   return { ligar(sim) { ligado = sim; desenhar(); } };
 }
 

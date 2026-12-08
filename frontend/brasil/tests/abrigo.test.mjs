@@ -1,7 +1,7 @@
 // Mapa da tela "Meu abrigo" (frontend/brasil/static/abrigo.js). Rodar: node --test frontend/brasil/tests/abrigo.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opcoesContorno } from "../static/abrigo.js";
+import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opcoesContorno, criseNoPonto } from "../static/abrigo.js";
 import { estiloMun } from "../static/camadas.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
@@ -73,4 +73,16 @@ test("no modo Pixels os municípios viram só contorno, um pouco mais forte que 
   assert.ok(mun.opacity >= antes.opacity);
   assert.equal(uf.color, cores.uf);
   assert.ok(uf.weight > mun.weight);
+});
+
+test("modo Pixels: o ponto do mouse acha a crise da célula acesa embaixo dele, em qualquer canto da célula", () => {
+  // grade 3×2 de 7 px, deslocada 2 px para a esquerda; só a célula (1,1) está acesa, pela crise c1
+  const vista = { grade: { cols: 3, lins: 2 }, gx0: -2, gy0: 0, foco: Int32Array.from([-1, -1, -1, -1, 0, -1]), focos: [{ id: "c1" }] };
+  const crises = [NOTICIA, CHUVA];
+  assert.equal(criseNoPonto(vista, crises, { x: 5, y: 7 }), CHUVA);    // canto de cima à esquerda da célula
+  assert.equal(criseNoPonto(vista, crises, { x: 11.9, y: 13.9 }), CHUVA);
+  assert.equal(criseNoPonto(vista, crises, { x: 4.9, y: 10 }), null);  // célula vizinha, apagada
+  assert.equal(criseNoPonto(vista, crises, { x: -3, y: 3 }), null);    // fora da grade
+  assert.equal(criseNoPonto(vista, crises, { x: 30, y: 3 }), null);
+  assert.equal(criseNoPonto(null, crises, { x: 5, y: 7 }), null);      // modo desligado
 });
