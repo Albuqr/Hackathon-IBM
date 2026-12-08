@@ -135,14 +135,67 @@ def test_token_nao_ascii_da_401_e_nao_500(app_crisis):
     assert cli.get("/events", headers={"X-Crisis-Token": "é".encode("latin-1")}).status_code == 401
 
 
+def _token_api():
+    sys.path.insert(0, os.path.join(RAIZ, "frontend"))
+    import token_api
+    return token_api
+
+
+def test_frontend_e_api_concordam_sobre_chave_valida_e_modo_dev():
+    """frontend/token_api.py é uma cópia mínima de middleware/seguranca.py: as regras não podem divergir."""
+    from middleware import seguranca
+    token_api = _token_api()
+    casos = [{}, {"SECRET_KEY": ""}, {"SECRET_KEY": "hktn26-dev-secret"}, {"SECRET_KEY": "x" * 31},
+             {"SECRET_KEY": "x" * 32}, {"SECRET_KEY": CHAVE}, {"CRISIS_MODO_DEV": "1"}, {"CRISIS_MODO_DEV": "true"},
+             {"CRISIS_MODO_DEV": "1", "SECRET_KEY": CHAVE}]
+    for env in casos:
+        assert token_api.segredo(env) == seguranca.segredo(env), env
+        assert token_api.modo_dev(env) == seguranca.modo_dev(env), env
+    assert token_api.SEM_SEGREDO == seguranca.SEM_SEGREDO and token_api.AVISO_DEV == seguranca.AVISO_DEV
+
+
+SUBIDA = {  # pasta e código que importa o serviço e imprime SUBIU
+    "frontend": ("frontend", "import app, os; print('SUBIU', app.app.secret_key == os.environ['SECRET_KEY'])"),
+    "bot": ("telegram_bot", "import bot; print('SUBIU', bot.requests.headers.get('X-Crisis-Token', '-'))"),
+}
+
+
+def _subir(servico, **env):
+    """Importa o frontend ou o bot num processo novo, sem .env (as variáveis vazias não são sobrescritas)."""
+    base = {k: v for k, v in os.environ.items() if k not in ("SECRET_KEY", "CRISIS_MODO_DEV", "BRASIL_DEV_LOGIN")}
+    base.update({"SECRET_KEY": "", "CRISIS_MODO_DEV": "", "TG_TOKEN": "", **env})
+    pasta, codigo = SUBIDA[servico]
+    return subprocess.run([sys.executable, "-c", codigo], cwd=os.path.join(RAIZ, pasta), env=base,
+                          capture_output=True, text=True, timeout=120)
+
+
+@pytest.mark.parametrize("chave", ["", "hktn26-dev-secret", "curta"])
+def test_frontend_nao_sobe_sem_secret_key_valida(chave):
+    from middleware.seguranca import SEM_SEGREDO
+    out = _subir("frontend", SECRET_KEY=chave)
+    assert out.returncode != 0 and "SUBIU" not in out.stdout
+    assert SEM_SEGREDO in out.stderr
+
+
+def test_frontend_sobe_com_chave_valida_e_usa_a_propria_chave_na_sessao():
+    out = _subir("frontend", SECRET_KEY=CHAVE)
+    assert out.returncode == 0, out.stderr
+    assert "SUBIU True" in out.stdout and "Modo de desenvolvimento" not in out.stderr
+
+
+def test_frontend_no_modo_dev_sobe_sem_chave_com_aviso():
+    out = _subir("frontend", CRISIS_MODO_DEV="1")
+    assert out.returncode == 0, out.stderr
+    assert "SUBIU" in out.stdout and "Modo de desenvolvimento" in out.stderr
+
+
 def test_frontend_e_bot_mandam_o_mesmo_token_que_a_api_aceita(monkeypatch):
     """O bot e o frontend usam frontend/token_api.py; a API valida com middleware/seguranca.py."""
     from middleware.seguranca import token
-    monkeypatch.setenv("SECRET_KEY", "k-123-segredo")
+    monkeypatch.setenv("SECRET_KEY", CHAVE)
     monkeypatch.setenv("TG_TOKEN", "")
-    sys.path.insert(0, os.path.join(RAIZ, "frontend"))
-    import token_api
-    assert token_api.cabecalhos() == {"X-Crisis-Token": token("k-123-segredo")}
+    token_api = _token_api()
+    assert token_api.cabecalhos() == {"X-Crisis-Token": token(CHAVE)}
     import importlib.util
     spec = importlib.util.spec_from_file_location("bot_teste", os.path.join(RAIZ, "telegram_bot", "bot.py"))
     bot = importlib.util.module_from_spec(spec)
@@ -150,4 +203,4 @@ def test_frontend_e_bot_mandam_o_mesmo_token_que_a_api_aceita(monkeypatch):
         spec.loader.exec_module(bot)
     except ModuleNotFoundError as e:  # python-telegram-bot não está no ambiente de teste
         pytest.skip(f"bot sem dependências: {e}")
-    assert bot.requests.headers["X-Crisis-Token"] == token("k-123-segredo")
+    assert bot.requests.headers["X-Crisis-Token"] == token(CHAVE)

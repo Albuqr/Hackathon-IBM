@@ -4,12 +4,14 @@ from functools import wraps
 from flask import (Flask, render_template, request,
                    redirect, session, jsonify)
 from dotenv import load_dotenv
-from token_api import cabecalhos  # segredo da API (ADR 0004)
+import logging
+from token_api import PADRAO_DEV, cabecalhos, conferir_subida  # segredo da API (ADR 0004)
 
 load_dotenv()
+conferir_subida(logging.getLogger("crisis.frontend"))  # sem SECRET_KEY válida, só sobe no modo de desenvolvimento
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "hktn26-dev-secret")
+app.secret_key = os.environ.get("SECRET_KEY") or PADRAO_DEV  # o padrão só chega aqui no modo de desenvolvimento
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # cookie de sessão não vai em POST de outro site (CSRF)
 
 API        = os.environ.get("API_URL", "http://localhost:8000")

@@ -41,6 +41,7 @@ class ApiFalsa:
 @pytest.fixture
 def front(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "crisis.db"))
+    monkeypatch.setenv("CRISIS_MODO_DEV", "1")  # sem SECRET_KEY, o frontend só sobe no modo de desenvolvimento
     # middleware/brasil e frontend/brasil têm o mesmo nome: garante o do frontend (como em produção,
     # onde cada um roda no seu processo).
     frontend = os.path.join(RAIZ, "frontend")
