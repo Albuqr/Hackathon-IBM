@@ -203,7 +203,7 @@ Nada foi apagado. Condições:
 ## T8: riscos
 - **Sem validação real do provedor:** ID `claude-haiku-5-5` e o formato JSON das respostas nunca foram exercitados contra a API; a validação estrita rejeita saída ruim, mas a taxa de rejeição é desconhecida.
 - **Custo:** teto de 500 chamadas/dia por processo (vários workers = teto por worker) e 30 por ciclo; o custo real por ciclo não foi medido.
-- **API aberta sem `SECRET_KEY`:** sem o segredo (ou com o padrão de dev) toda a API fica aberta, com aviso na subida; `/save_events` é isento mesmo com segredo (ADR 0004).
+- **API aberta sem `SECRET_KEY`:** resolvido. Desde 2026-11-23 `/save_events` exige o token; desde 2026-12-08 a API, o frontend e o bot não sobem sem `SECRET_KEY` válida (32+ caracteres), salvo com `CRISIS_MODO_DEV=1` no desenvolvimento local (ADR 0004).
 - **Cache e contador em memória por processo:** reinício zera o contador do teto; cache de `/predictions` sem trava.
 - **Dependência do legado:** o Brasil ainda importa `main.call_orchestrate` e as tools com decorador do watsonx; mexer nisso sem tirar o provedor `watsonx` quebra o Brasil.
 - **Ordem do limite por ciclo:** hoje corta primeiro o que não tem data (ver acima), logo a seleção do que vai ao LLM não é por gravidade. Desde 2026-12-08 só GDELT e conflitos fixos ficam sem data.

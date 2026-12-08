@@ -54,7 +54,7 @@ API em `middleware/brasil/estoque.py` (`/brasil/itens...`, `/brasil/abrigos/{id}
 ## Rodar local
 ```bash
 python init_db.py                                   # banco do Crisis com as tabelas (cria data/crisis.db na pasta atual)
-export BRASIL_DEV_LOGIN=1                           # liga os logins de teste
+export CRISIS_MODO_DEV=1 BRASIL_DEV_LOGIN=1         # modo de desenvolvimento e logins de teste
 uvicorn middleware.main:app --port 8000 &
 API_URL=http://127.0.0.1:8000 python frontend/app.py
 ```
@@ -64,19 +64,21 @@ API_URL=http://127.0.0.1:8000 python frontend/app.py
   uvicorn só escuta em `127.0.0.1`, e cada chamada do Flask para a API passa a levar ~2 s.
 Abra http://localhost:5000/brasil/ e entre por um dos links de teste (Voluntário, ONG, Admin, Gestor de Abrigo e
 Gestor de Abrigo 2, perfis `gestor` e `gestor2`). Abrigos, pessoas e estoque fictícios desses dois gestores (e as crises
-de teste): `BRASIL_DB_PATH=... BRASIL_DEV_LOGIN=1 python -m middleware.brasil.semear_teste` (pode repetir; recria).
+de teste): `BRASIL_DB_PATH=... CRISIS_MODO_DEV=1 BRASIL_DEV_LOGIN=1 python -m middleware.brasil.semear_teste` (pode
+repetir; recria).
 No Admin, "Atualizar dados" faz a primeira ingestão (≈ 15 s).
 
 ## Configuração
 | Variável | Padrão | Valores |
 |---|---|---|
 | `BRASIL_DB_PATH` | `brasil.db` ao lado de `DB_PATH` | caminho; não pode ser igual a `DB_PATH` |
-| `BRASIL_DEV_LOGIN` | desligado | `1` liga `/brasil/dev-login/<voluntario/ong/admin/gestor/gestor2>` e a verificação de teste do abrigo. Nunca em produção. |
+| `BRASIL_DEV_LOGIN` | desligado | `1` liga `/brasil/dev-login/<voluntario/ong/admin/gestor/gestor2>` e a verificação de teste do abrigo, só junto com `CRISIS_MODO_DEV=1`. Sem o modo de desenvolvimento, as rotas de teste nem existem (404). |
 | `BRASIL_ORQUESTRADOR` | `local` | `local`, `watsonx`, `claude` |
 | `BRASIL_INGESTAO_AUTO_MIN` | `0` (só manual) | `0` ou `15`–`1440` |
 | `BRASIL_NOTIFICACOES` | `fila` | `fila` (nada sai; fila visível ao admin), `enviar` |
 | `BRASIL_CLAUDE_MODELO` | `claude-sonnet-5-5` | id de modelo Claude |
-| `SECRET_KEY` | — (já existe) | segredo. Definido e diferente do padrão de dev, liga o segredo da API (ADR 0004). Precisa ser **o mesmo** no frontend, no middleware e no bot. |
+| `SECRET_KEY` | — (obrigatória) | segredo com 32+ caracteres; deriva o segredo da API (ADR 0004). Precisa ser **o mesmo** no frontend, no middleware e no bot. Sem ela nenhum dos três sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. |
+| `CRISIS_MODO_DEV` | desligado | `1` só no desenvolvimento local: sobe sem `SECRET_KEY` (API aberta), abre `/docs`, permite o login de teste e mostra a faixa "Modo de desenvolvimento". Nunca em produção. |
 | `CRISIS_API_TOKEN` | — | só nas conexões das tools do watsonx: o valor de `python -m middleware.seguranca` |
 | `ANTHROPIC_API_KEY` | — | segredo; só para `BRASIL_ORQUESTRADOR=claude` |
 | `BRASIL_ORCHESTRATOR_AGENT_ID`, `BRASIL_PREDICTION_AGENT_ID` | — | IDs dos agentes `brasil_orchestrator` e `prediction_agent` publicados no watsonx (provedor `watsonx`) |
@@ -100,8 +102,8 @@ Valor inválido impede a API de subir, com mensagem que nomeia a variável.
 pip install pytest httpx                            # só para desenvolvimento
 pytest                                              # unitários e de API, sem rede
 # E2E no navegador (precisa de rede para Leaflet/fontes):
-BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 python -m middleware.brasil.semear_teste
-# suba API e frontend com o mesmo BRASIL_DB_PATH e BRASIL_DEV_LOGIN=1, depois:
+BRASIL_DB_PATH=data/brasil-e2e.db CRISIS_MODO_DEV=1 BRASIL_DEV_LOGIN=1 python -m middleware.brasil.semear_teste
+# suba API e frontend com o mesmo BRASIL_DB_PATH, CRISIS_MODO_DEV=1 e BRASIL_DEV_LOGIN=1, depois:
 BASE_URL=http://localhost:5000 node --test --test-concurrency=1 frontend/brasil/tests/e2e/app.spec.mjs
 node --test frontend/brasil/tests/visao.test.mjs          # regras do mapa, sem navegador
 node --test frontend/brasil/tests/estoque.test.mjs        # aviso de possível duplicado no estoque

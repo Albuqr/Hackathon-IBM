@@ -569,7 +569,8 @@ Lista completa e padrões em [`.env.example`](.env.example). Variáveis do núcl
 | `WATSONX_APIKEY` | Chave de API do IBM watsonx AI (para Granite) | IBM watsonx AI API key | `your-api-key` |
 | `WATSONX_PROJECT_ID` | ID do projeto no watsonx AI | watsonx AI project ID | `uuid-v4` |
 | `TG_TOKEN` | Token do bot Telegram (obtido no BotFather) | Telegram Bot token | `1234567890:ABC...` |
-| `SECRET_KEY` | Chave secreta para sessões Flask | Flask session secret key | `random-hex-string` |
+| `SECRET_KEY` | Obrigatória (32+ caracteres), igual na API, no frontend e no bot; sem ela nenhum sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"` | Required (32+ chars), same in API, frontend and bot; none of them starts without it | `random-hex-string` |
+| `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
 | `STADIA_API_KEY` | Chave para tiles Stadia Maps | Stadia Maps tile API key | `your-stadia-key` |
@@ -1142,7 +1143,8 @@ Full list and defaults in [`.env.example`](.env.example). Core variables (no wat
 | `WATSONX_APIKEY` | Chave de API do IBM watsonx AI (para Granite) | IBM watsonx AI API key | `your-api-key` |
 | `WATSONX_PROJECT_ID` | ID do projeto no watsonx AI | watsonx AI project ID | `uuid-v4` |
 | `TG_TOKEN` | Token do bot Telegram (BotFather) | Telegram Bot token | `1234567890:ABC...` |
-| `SECRET_KEY` | Chave secreta para sessões Flask | Flask session secret key | `random-hex-string` |
+| `SECRET_KEY` | Obrigatória (32+ caracteres), igual na API, no frontend e no bot; sem ela nenhum sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"` | Required (32+ chars), same in API, frontend and bot; none of them starts without it | `random-hex-string` |
+| `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
 | `STADIA_API_KEY` | Chave para tiles Stadia Maps | Stadia Maps tile API key | `your-stadia-key` |
