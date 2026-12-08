@@ -2,9 +2,9 @@
 // Crises são marcadores separados (nada é agregado por município). Dois modos de fundo:
 //   Municípios: malha IBGE neutra, nome no hover.   Pixels: cada crise acende os pixels em volta, pela severidade.
 import { PADRAO, lerFiltros, gravarFiltros, filtrosAtivos, filtrar, numeros, opcoes, ordemDeDesenho,
-  raioMarcador, acender, nivel, grupoDe } from "./visao.js";
+  raioMarcador, nivel, grupoDe } from "./visao.js";
 import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO, atualizarStatusColeta } from "./cliente.js";
-import { lerCores, estiloMun, camadaMunicipios, camadaUfs, LADO, CELULA, mascara, gradeNaTela, focosNaTela } from "./camadas.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels } from "./camadas.js";
 
 const CFG = JSON.parse(document.getElementById("br-config").textContent);
 const PAPEL = CFG.papel;
@@ -24,7 +24,7 @@ let CRISES = [], VISIVEIS = [], INSCRITO = new Set();
 let LACUNAS = null;            // ids das crises onde falta gente (só a ONG usa)
 const MINHAS = new Map();      // crise → campanha ativa da ONG
 let M = null, UF_DE = () => null, NOME_DE = () => "";
-let mapa, camadaMun, camadaUf, marcadores, area = null;
+let mapa, camadaMun, camadaUf, marcadores, motor, area = null;
 const POR_ID = new Map();
 
 // ---------- carregamento (FR-013) ----------
@@ -83,7 +83,7 @@ async function carregar() {
   window.__brasil = { mapa, estado: () => ({ ...estado }), visiveis: () => VISIVEIS.map((c) => c.id), abrir: abrirCrise,
     marcadores: () => marcadores.getLayers().map((l) => l.options.criseId),
     area: () => (area ? area.getLayers().length : 0),
-    pixelsAcesos: () => (PIX ? PIX.foco.filter((f) => f >= 0).length : 0) };
+    pixelsAcesos: () => motor.acesos() };
   document.body.dataset.pronto = "1";
 }
 
@@ -111,8 +111,9 @@ function montarMapa() {
   const painelPixels = mapa.createPane("pixels");
   painelPixels.style.zIndex = 450;
   painelPixels.style.pointerEvents = "none";
-  tela.classList.add("leaflet-zoom-animated"); fantasma.classList.add("leaflet-zoom-animated");
-  painelPixels.append(tela, fantasma);  // dentro do mapa: popups ficam por cima dos pixels
+  // dentro do mapa: popups ficam por cima dos pixels
+  motor = motorPixels(mapa, painelPixels, $("pixels"), { feicoes: M.estados.features, passo: 0.04,  // graus (~4 km)
+    crises: () => VISIVEIS, cores: () => CORES, ativo: () => estado.modo === "pixels" });
 
   camadaMun = camadaMunicipios(M.geojson, () => CORES, { renderer: render }).addTo(mapa);
   camadaUf = camadaUfs(M.estados, () => CORES, { renderer: render }).addTo(mapa);
@@ -123,13 +124,9 @@ function montarMapa() {
 
   mapa.on("popupopen", (e) => mostrarArea(e.popup._criseId));
   mapa.on("popupclose", () => mostrarArea(null));
-  // zoom fluido: o quadro acompanha a animação do mapa (zoomanim) e o pinça/scroll sem animação (zoom)
-  mapa.on("zoomanim", (e) => transformar(e.center, e.zoom));
-  mapa.on("zoom", () => transformar(mapa.getCenter(), mapa.getZoom()));
-  mapa.on("moveend resize", pedirPixels);
   mapa.on("mousemove", pairarPixel);
   mapa.on("click", clicarPixel);
-  window.addEventListener("resize", () => { mapa.invalidateSize(); pedirPixels(); });
+  window.addEventListener("resize", () => { mapa.invalidateSize(); motor.pedir(); });
   document.addEventListener("br:tema", () => {
     CORES = lerCores();
     camadaMun.setStyle(() => estiloMun(CORES));
@@ -191,8 +188,8 @@ function desenhar({ voar = false } = {}) {
   $("m-criticas").textContent = n.criticas.toLocaleString("pt-BR");
   $("m-nv").textContent = n.naoVerificadas.toLocaleString("pt-BR");
   const pixels = estado.modo === "pixels";
-  if (pixels) { mapa.removeLayer(camadaMun); marcadores.clearLayers(); desenharPixels(PIX ? "rapida" : "tudo"); }
-  else { if (!mapa.hasLayer(camadaMun)) camadaMun.addTo(mapa); camadaUf.bringToFront(); limparPixels(); desenharMarcadores(); }
+  if (pixels) { mapa.removeLayer(camadaMun); marcadores.clearLayers(); motor.desenhar(); }
+  else { if (!mapa.hasLayer(camadaMun)) camadaMun.addTo(mapa); camadaUf.bringToFront(); motor.limpar(); desenharMarcadores(); }
   if (voar) voarParaUf(estado.uf);
 }
 
@@ -222,177 +219,16 @@ function desenharMarcadores() {
 // (lon por coluna e lat por linha, porque na projeção do mapa elas são independentes) e acende as células
 // perto das crises visíveis na tela.
 // Fluidez: a grade fica presa ao mundo (múltiplos de LADO em pixels do mapa), então arrastar não faz as células pularem.
-// Durante o zoom o canvas acompanha o mapa por transformação CSS, como as camadas do Leaflet; no fim, o quadro novo
-// cresce por baixo do antigo, que esmaece. Animação: as células crescem ao entrar (como na referência) e,
-// no hover, a crise enche e solta um anel; parado, nada se move.
-const tela = $("pixels");
-const fantasma = document.createElement("canvas");   // o quadro anterior, que esmaece depois do zoom
-fantasma.setAttribute("aria-hidden", "true");
-fantasma.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;opacity:0";
-const ctx2d = tela.getContext("2d");
-const REDUZIR = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-let PIX = null;          // { grade, foco, k, focos, gx0, gy0, fundo, acesas, inicio, entradaFundo, centro, zoom, pos }
-let MASCARA = null;      // { w, h, lon0, lat1, passo, dados }
-
-function limparPixels() {
-  pararLaco();
-  ctx2d.clearRect(0, 0, tela.width, tela.height);
-  fantasma.style.opacity = "0";
-  PIX = null; HOVER.f = HOVER.saindo = -1;
-}
-
-// entrada: "tudo" (abriu o modo), "rapida" (zoom ou filtros: cresce do centro de cada crise) ou "nada" (só arrastou)
-function desenharPixels(entrada = "rapida") {
-  const t = mapa.getSize();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (entrada === "rapida" && PIX && !REDUZIR) guardarFantasma();
-  tela.width = Math.round(t.x * dpr); tela.height = Math.round(t.y * dpr);
-  tela.style.width = t.x + "px"; tela.style.height = t.y + "px";
-  const pos = mapa.containerPointToLayerPoint([0, 0]);
-  L.DomUtil.setPosition(tela, pos);
-  MASCARA ||= mascara(M.estados.features, 0.04);  // graus (~4 km)
-  const { grade, gx0, gy0 } = gradeNaTela(mapa, MASCARA, t);
-  const focos = focosNaTela(mapa, VISIVEIS, t, gx0, gy0);
-  const { foco, k } = acender(grade, focos);
-  HOVER.f = HOVER.saindo = -1;  // os índices dos focos mudam a cada desenho
-  // células apagadas: desenhadas uma vez num canvas de fundo; as acesas são pintadas a cada quadro (animação)
-  const fundo = document.createElement("canvas");
-  fundo.width = tela.width; fundo.height = tela.height;
-  const f = fundo.getContext("2d");
-  f.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const apagadas = new Path2D(), base = CELULA.apagada, acesas = [];
-  const { cols, lins } = grade, meio = { x: t.x / 2, y: t.y / 2 }, diag = Math.hypot(t.x, t.y);
-  for (let j = 0; j < lins; j++) for (let i = 0; i < cols; i++) {
-    const idx = j * cols + i;
-    if (!grade.dentro[idx]) continue;
-    const cx = gx0 + i * LADO + LADO / 2, cy = gy0 + j * LADO + LADO / 2;
-    if (foco[idx] < 0) { apagadas.rect(cx - base / 2, cy - base / 2, base, base); continue; }
-    const kk = k[idx];
-    // do centro de cada crise para a borda; na abertura do modo, também da área central para fora (como a referência)
-    const atraso = entrada === "nada" || REDUZIR ? -1e9
-      : entrada === "tudo" ? (Math.hypot(cx - meio.x, cy - meio.y) / diag) * 900 + (1 - kk) * 350 + Math.random() * 220
-      : (1 - kk) * 260;
-    acesas.push({ x: cx, y: cy, f: foco[idx], k: kk, atraso });
-  }
-  f.fillStyle = CORES.pixel;
-  f.fill(apagadas);
-  acesas.sort((a, b) => (focos[a.f].grupo < focos[b.f].grupo ? -1 : focos[a.f].grupo > focos[b.f].grupo ? 1 : 0));  // menos trocas de cor
-  PIX = { grade, foco, k, focos, gx0, gy0, fundo, acesas, dpr, inicio: performance.now(),
-    entradaFundo: entrada === "tudo" && !REDUZIR, centro: mapa.getCenter(), zoom: mapa.getZoom(), pos };
-  pintar(performance.now());
-  if (!REDUZIR) iniciarLaco();
-}
-
-// Hover: a crise sob o mouse cresce até as células ficarem cheias e solta um anel do centro até a borda;
-// ao sair, volta ao tamanho de repouso. Fora do hover e da entrada nada se move, e o laço para.
-const HOVER = { f: -1, desde: 0, saindo: -1, saiu: 0 };
-const ENTRAR_MS = 280, ANEL_MS = 650, SAIR_MS = 220;
-const suave = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
-
-// Pinta um quadro; devolve true enquanto ainda há animação a fazer (entrada ou hover).
-function pintar(agora) {
-  const { dpr, fundo, acesas, focos } = PIX;
-  const t = agora - PIX.inicio;
-  ctx2d.setTransform(1, 0, 0, 1, 0, 0);
-  ctx2d.clearRect(0, 0, tela.width, tela.height);
-  ctx2d.globalAlpha = PIX.entradaFundo ? Math.min(1, t / 600) : 1;
-  ctx2d.drawImage(fundo, 0, 0);
-  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const dentro = REDUZIR ? (HOVER.f >= 0 ? 1 : 0) : suave((agora - HOVER.desde) / ENTRAR_MS);
-  const fora = REDUZIR ? 0 : 1 - suave((agora - HOVER.saiu) / SAIR_MS);
-  const anel = REDUZIR ? 2 : (agora - HOVER.desde) / ANEL_MS;     // 0 → 1: o anel vai do centro à borda
-  let cor = "", pendente = !REDUZIR && (anel < 1.3 || fora > 0 || (PIX.entradaFundo && t < 600));
-  for (const c of acesas) {
-    let e = 1;
-    if (!REDUZIR) {
-      e = Math.min(1, Math.max(0, (t - c.atraso) / 420));
-      if (e < 1) pendente = true;
-      if (e === 0) continue;
-      e = 1 - Math.pow(1 - e, 3);
-    }
-    const F = focos[c.f];
-    const repouso = CELULA.acesa(c.k) * e;
-    let tam = repouso, alfa = CELULA.alfa(c.k);
-    const h = c.f === HOVER.f ? dentro : c.f === HOVER.saindo ? fora : 0;
-    if (h > 0) {
-      const onda = c.f === HOVER.f ? Math.exp(-((((1 - c.k) - anel) / 0.14) ** 2)) : 0;
-      tam = repouso + (LADO - 1 - repouso) * h + LADO * 0.18 * onda;
-      alfa = alfa + (1 - alfa) * h;
-    }
-    if (CORES.tipo[F.grupo] !== cor) { cor = CORES.tipo[F.grupo]; ctx2d.fillStyle = cor; }
-    ctx2d.globalAlpha = Math.min(1, alfa);
-    ctx2d.fillRect(c.x - tam / 2, c.y - tam / 2, tam, tam);
-  }
-  ctx2d.globalAlpha = 1;
-  return pendente;
-}
-
-// laço de animação: roda só enquanto há entrada ou hover em andamento
-let laco = 0;
-function animar(agora) {
-  laco = 0;
-  if (estado.modo !== "pixels" || !PIX) return;
-  if (pintar(agora)) laco = requestAnimationFrame(animar);
-}
-function iniciarLaco() { if (!laco) laco = requestAnimationFrame(animar); }
-function pararLaco() { if (laco) cancelAnimationFrame(laco); laco = 0; }
-
-// O quadro atual vira o fantasma: fica onde está (com a escala do zoom) e esmaece enquanto o novo cresce.
-function guardarFantasma() {
-  fantasma.width = tela.width; fantasma.height = tela.height;
-  fantasma.style.width = tela.style.width; fantasma.style.height = tela.style.height;
-  fantasma.getContext("2d").drawImage(tela, 0, 0);
-  fantasma.style.transform = tela.style.transform;
-  fantasma.style.transition = "none";
-  fantasma.style.opacity = "1";
-  void fantasma.offsetWidth;  // aplica a opacidade antes da transição
-  fantasma.style.transition = "opacity .35s ease-out";
-  fantasma.style.opacity = "0";
-}
-
-// Acompanha o zoom como o L.Renderer do Leaflet: escala e desloca o quadro já desenhado (sem redesenhar).
-function transformar(centro, zoom) {
-  if (!PIX || estado.modo !== "pixels") return;
-  const escala = mapa.getZoomScale(zoom, PIX.zoom);
-  const meio = mapa.getSize().multiplyBy(0.5);
-  const desloc = mapa.project(centro, zoom).subtract(mapa.project(PIX.centro, zoom));
-  L.DomUtil.setTransform(tela, meio.multiplyBy(-escala).add(PIX.pos).add(meio).subtract(desloc), escala);
-  fantasma.style.transition = "none";
-  fantasma.style.opacity = "0";
-}
-
-// Redesenho no fim do movimento, em no máximo um quadro. Só arrastar: sem entrada (a grade é a mesma).
-let pedido = 0;
-function pedirPixels() {
-  if (estado.modo !== "pixels" || pedido) return;
-  pedido = requestAnimationFrame(() => {
-    pedido = 0;
-    desenharPixels(PIX && PIX.zoom === mapa.getZoom() ? "nada" : "rapida");
-  });
-}
-
-function criseNoPixel(e) {
-  if (estado.modo !== "pixels" || !PIX) return null;
-  const { cols, lins, lado } = PIX.grade;
-  const i = Math.floor((e.containerPoint.x - PIX.gx0) / lado), j = Math.floor((e.containerPoint.y - PIX.gy0) / lado);
-  if (i < 0 || j < 0 || i >= cols || j >= lins) return null;
-  const f = PIX.foco[j * cols + i];
-  return f < 0 ? null : { ...PIX.focos[f], indice: f };
-}
+// A grade, a entrada animada, o zoom fluido e o hover animado são o motorPixels (camadas.js), o mesmo do Meu abrigo.
 function pairarPixel(e) {
-  const a = criseNoPixel(e);
+  const a = motor.noPonto(e.containerPoint);
   mapa.getContainer().style.cursor = a ? "pointer" : "";
   if (a) mapa.getContainer().title = POR_ID.get(a.id)?.title || "";
   else mapa.getContainer().removeAttribute("title");
-  const novo = a ? a.indice : -1;
-  if (!PIX || novo === HOVER.f) return;
-  const agora = performance.now();
-  if (HOVER.f >= 0) { HOVER.saindo = HOVER.f; HOVER.saiu = agora; }
-  HOVER.f = novo; HOVER.desde = agora;
-  if (REDUZIR) pintar(agora); else iniciarLaco();
+  motor.pairar(a ? a.indice : -1);
 }
 function clicarPixel(e) {
-  const a = criseNoPixel(e);
+  const a = motor.noPonto(e.containerPoint);
   if (a) abrirCrise(a.id);
 }
 
