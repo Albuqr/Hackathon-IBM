@@ -92,3 +92,23 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** consistência entre os dois mapas. Hoje o modo Pixels do mapa principal não diz o que está sob o ponteiro.
 - **Quem decide / o que destrava:** adiado pelo João (2026-12-08); o cliente vai testar as telas do abrigo, não o mapa
   principal. Não precisa de decisão de produto para fazer.
+
+## 13. Identidade do usuário sem assinatura (`X-Brasil-Usuario`)
+- **O quê:** a identidade do usuário do Brasil viaja da API como um id inteiro puro no cabeçalho `X-Brasil-Usuario`
+  (enviado por `frontend/brasil/api_cliente.py`, lido em `middleware/brasil/acesso.py` por `Acesso.identidade` e
+  `Acesso.exige`). Quem tiver o token da API (`X-Crisis-Token`) age como qualquer usuário, inclusive o admin, só
+  trocando o número. Direção possível (não decidida): assinar a identidade (HMAC com `SECRET_KEY` sobre id + validade)
+  ou derivá-la do token de sessão.
+- **Por quê:** o buraco existe mesmo com um `SECRET_KEY` válido: o papel vem do `brasil.db`, mas nada prova que o id é
+  de quem está logado. Decisão do João (2026-12-08): corrigir numa branch separada.
+- **Quem decide / o que destrava:** o João. **Bloqueia carregar qualquer dado real**; não precisa de decisão de produto
+  para começar.
+
+## 14. Ingestão de crises sem identidade (`POST /brasil/eventos`)
+- **O quê:** a rota `POST /brasil/eventos` (`salvar_eventos` em `middleware/brasil/inteligencia.py`) aceita crises de
+  qualquer chamador com o token da API, sem checar papel. Direção possível (não decidida): exigir admin, como
+  `POST /brasil/ingestao` já faz, ou um token próprio de ingestão.
+- **Por quê:** quem tiver o token grava crises falsas no banco do Dash Brasil. O buraco também existe mesmo com um
+  `SECRET_KEY` válido. Decisão do João (2026-12-08): corrigir numa branch separada.
+- **Quem decide / o que destrava:** o João. **Bloqueia carregar qualquer dado real**; não precisa de decisão de produto
+  para começar.
