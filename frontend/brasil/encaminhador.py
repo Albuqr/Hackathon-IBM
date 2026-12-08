@@ -22,7 +22,7 @@ class Regra(NamedTuple):
 POLITICA: dict[str, Regra] = {
     # mapa e crises
     "crises": Regra("GET", "/crises", TODOS),
-    "status_coleta": Regra("GET", "/ingestao/status", TODOS),
+    "status_coleta": Regra("GET", "/ingestao/status", ("admin",)),
     "inscrever": Regra("POST", "/crises/{crisis_id}/inscrever", ("volunteer", "org")),
     "cancelar": Regra("POST", "/crises/{crisis_id}/cancelar", ("volunteer", "org")),
     "minhas_inscricoes": Regra("GET", "/usuarios/{eu}/inscricoes", ("volunteer", "org")),

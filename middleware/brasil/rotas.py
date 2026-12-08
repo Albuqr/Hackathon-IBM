@@ -257,5 +257,5 @@ def inscricoes(uid: int, u: dict = Depends(ACESSO.identidade)):
 
 # ── ingestão ──────────────────────────────────────────────────────────
 @router.get("/ingestao/status")
-def status_ingestao():
+def status_ingestao(u: dict = Depends(ACESSO.exige("admin"))):
     return ingestao.status(CFG)

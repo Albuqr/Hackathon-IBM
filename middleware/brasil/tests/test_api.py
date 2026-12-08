@@ -127,8 +127,19 @@ def test_ac_023_1_fonte_com_falha_nao_derruba_as_outras(api):
 def test_ac_015_1_status_por_fonte_pela_api(api):
     cli, rotas = api
     ingestao.executar(rotas.CFG, fontes={"cemaden": lambda: [ev("cemaden-1", -30.03, -51.22)]}, agora=AGORA)
-    [s] = cli.get("/brasil/ingestao/status").json()
+    admin = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    [s] = cli.get("/brasil/ingestao/status", headers=como(admin)).json()
     assert s["fonte"] == "cemaden" and s["ok"] == 1 and s["eventos"] == 1 and s["tentativa_em"]
+
+
+def test_status_da_coleta_so_para_o_admin(api):
+    cli, _ = api
+    assert cli.get("/brasil/ingestao/status").status_code == 401
+    for perfil in ("voluntario", "ong", "gestor"):
+        uid = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
+        assert cli.get("/brasil/ingestao/status", headers=como(uid)).status_code == 403, perfil
+    admin = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    assert cli.get("/brasil/ingestao/status", headers=como(admin)).status_code == 200
 
 
 # AC-009.1

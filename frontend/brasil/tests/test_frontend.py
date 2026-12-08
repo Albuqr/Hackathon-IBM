@@ -84,6 +84,19 @@ def test_ac_023_1_politica_do_encaminhador(front, logar, nome, regra, papel):
         assert r.status_code == 403 and api.chamadas == []
 
 
+def test_status_da_coleta_so_para_o_admin(front, logar):
+    cli, api = front
+    assert cli.post("/brasil/acao/status_coleta", json={}).status_code == 401 and api.chamadas == []
+    for papel in ("volunteer", "org", "gestor_abrigo"):
+        logar(cli, papel)
+        assert cli.post("/brasil/acao/status_coleta", json={}).status_code == 403, papel
+    assert api.chamadas == []
+    api.respostas[("GET", "/ingestao/status")] = (200, [])
+    logar(cli, "admin", uid=1)
+    assert cli.post("/brasil/acao/status_coleta", json={}).status_code == 200
+    assert api.chamadas[-1][:3] == ("GET", "/ingestao/status", 1)
+
+
 def test_acao_desconhecida_e_parametro_que_escapa_do_caminho(front, logar):
     cli, api = front
     logar(cli, "admin", uid=1)
