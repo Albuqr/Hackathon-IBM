@@ -236,7 +236,7 @@ def abrigo_estoque(aid):
 @exige_login("gestor_abrigo")
 def abrigo_pessoas(aid):
     """Pessoas do abrigo (ADR 0006): lotação, registrar chegada em etapas, saída e busca por nome.
-    A lista de abrigos diz também se a busca vale para todos (algum abrigo do gestor verificado)."""
+    A busca vale para todos os abrigos só se este abrigo estiver verificado (ADR 0009)."""
     st, lista = como_eu("GET", "/abrigos")
     if st != 200 or not isinstance(lista, list):
         abort(st if st in (401, 403, 404) else 502)
@@ -244,7 +244,7 @@ def abrigo_pessoas(aid):
     a = next((x for x in abrigos if x.get("id") == aid), None)
     if a is None:
         abort(404)
-    return render_template("brasil/pessoas.html", a=a, busca_todos=any(x.get("verificado") for x in abrigos))
+    return render_template("brasil/pessoas.html", a=a, busca_todos=bool(a.get("verificado")))
 
 
 @bp.route("/admin")

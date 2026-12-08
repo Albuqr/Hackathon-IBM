@@ -3,7 +3,8 @@
 Só o gestor de abrigo usa estas rotas, e só nos próprios abrigos (abrigo de outro gestor → 404).
 Nome, nome da mãe e CPF nunca saem para voluntário, ONG, admin, mapa ou log: nada aqui imprime ou loga pessoas.
 
-Busca por nome: se algum abrigo do gestor estiver verificado, procura em todos os abrigos; senão, só nos dele.
+Busca por nome a partir de um abrigo do gestor (ADR 0009): se esse abrigo estiver verificado, procura em todos os
+abrigos; senão, só nele.
 Abrigo sensível (de proteção: mulheres, crianças...) só aparece na busca do próprio gestor (ADR 0008).
 De outros abrigos a busca devolve só o nome e o caminho de contato, e só de quem não saiu; CPF, datas e abrigo
 só aparecem para gente dos próprios abrigos. Em outros abrigos só se busca por nome e sobrenome (2+ palavras de 2+ letras), até 10 resultados e 30 buscas
@@ -20,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db, malha
-from .abrigos import PAPEL, abrigo_do_gestor, gestor_verificado
+from .abrigos import PAPEL, abrigo_do_gestor
 from .acesso import Acesso
 from .config import Config
 
@@ -44,12 +45,14 @@ SQL_PESSOA = ("SELECT id, abrigo_id, familia_id, nome, nome_mae, cpf, entrada_em
 SQL_DO_ABRIGO = ("SELECT id, abrigo_id, familia_id, nome, nome_mae, cpf, entrada_em, saida_em, necessidades "
                  "FROM abrigados WHERE abrigo_id=? AND (? = 0 OR saida_em IS NULL) ORDER BY entrada_em DESC, id")
 # duas consultas, cada uma com seu limite: gente de outros abrigos nunca empurra a própria gente para fora da lista
-SQL_BUSCA_MEUS = (
+_SQL_BUSCA_PROPRIOS = (
     "SELECT p.nome, p.nome_mae, p.cpf, p.entrada_em, p.saida_em, a.id AS abrigo_id, a.nome AS abrigo_nome, "
     "a.municipio_ibge FROM abrigados p JOIN abrigos a ON a.id=p.abrigo_id "
-    "WHERE p.nome_busca LIKE ? ESCAPE '\\' AND a.gestor_id = ? "
+    "WHERE p.nome_busca LIKE ? ESCAPE '\\' AND {filtro} "
     "ORDER BY p.saida_em IS NOT NULL, p.nome_busca, p.id LIMIT ?"
 )
+SQL_BUSCA_MEUS = _SQL_BUSCA_PROPRIOS.format(filtro="a.gestor_id = ?")  # origem verificada: todos os abrigos do gestor
+SQL_BUSCA_ESTE = _SQL_BUSCA_PROPRIOS.format(filtro="a.id = ?")  # origem não verificada: só ela (ADR 0009)
 SQL_BUSCA_OUTROS = (
     "SELECT p.nome FROM abrigados p JOIN abrigos a ON a.id=p.abrigo_id "
     "WHERE p.nome_busca LIKE ? ESCAPE '\\' AND a.gestor_id != ? AND a.sensivel = 0 AND p.saida_em IS NULL "
@@ -252,10 +255,11 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
-    @r.post("/abrigados/busca")
-    def buscar_abrigados(d: Busca, u: dict = Depends(gestor)):
-        """Busca por nome, sem acento e sem diferença de maiúsculas. Gente dos próprios abrigos vem completa (com CPF);
-        de outros abrigos, só o nome e o caminho de contato (ADR 0008)."""
+    @r.post("/abrigos/{abrigo_id}/busca")
+    def buscar_abrigados(abrigo_id: int, d: Busca, u: dict = Depends(gestor)):
+        """Busca por nome a partir de um abrigo do gestor, sem acento e sem diferença de maiúsculas. Gente dos próprios
+        abrigos vem completa (com CPF); de outros abrigos, só o nome e o caminho de contato (ADR 0008). Só abrigo
+        verificado busca fora de si mesmo (ADR 0009)."""
         if len(d.nome) > MAX_NOME_BUSCA:
             raise HTTPException(422, f"Digite no máximo {MAX_NOME_BUSCA} caracteres do nome")
         termo = nome_busca(d.nome)
@@ -264,7 +268,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         padrao = "%" + re.sub(r"([\\%_])", r"\\\1", termo) + "%"
         conn = conectar()
         try:
-            todos = gestor_verificado(conn, u["id"])
+            todos = bool(abrigo_do_gestor(conn, abrigo_id, u)["verificado"])
             aviso = None
             em_outros = todos and pode_buscar_outros(termo)
             if todos and not em_outros:
@@ -277,7 +281,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                 if conn.execute(SQL_BUSCAS_RECENTES, (u["id"], desde)).fetchone()[0] >= BUSCAS_OUTROS_POR_HORA:
                     # busca recusada não consulta nada e, como as outras recusas (ADR 0008), não é registrada
                     raise HTTPException(429, MUITAS_BUSCAS)
-            meus = conn.execute(SQL_BUSCA_MEUS, (padrao, u["id"], LIMITE_BUSCA)).fetchall()
+            meus = conn.execute(SQL_BUSCA_MEUS if todos else SQL_BUSCA_ESTE,
+                                (padrao, u["id"] if todos else abrigo_id, LIMITE_BUSCA)).fetchall()
             outros = conn.execute(SQL_BUSCA_OUTROS, (padrao, u["id"], LIMITE_BUSCA_OUTROS)).fetchall() if em_outros else []
             if em_outros:  # busca entre abrigos: fica registrada, mesmo sem resultado (ADR 0008)
                 # logo depois da consulta, antes de montar a resposta: um erro depois não apaga o rastro.
@@ -294,8 +299,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                                    "entrada_em": x["entrada_em"], "saida_em": x["saida_em"],
                                    "presente": x["saida_em"] is None, "meu_abrigo": True})
             resultados += [{"nome": x["nome"], "meu_abrigo": False, "contato": CONTATO_OUTRO_ABRIGO} for x in outros]
-            resposta = {"escopo": "todos" if todos else "meus_abrigos", "resultados": resultados, "limite": LIMITE_BUSCA}
-            if todos:  # campos novos só no escopo `todos`: a resposta de quem não é verificado não muda
+            resposta = {"escopo": "todos" if todos else "este_abrigo", "resultados": resultados, "limite": LIMITE_BUSCA}
+            if todos:  # campos novos só no escopo `todos`: a resposta de abrigo não verificado não muda
                 resposta["limite_outros"] = LIMITE_BUSCA_OUTROS
                 if aviso:
                     resposta["aviso"] = aviso

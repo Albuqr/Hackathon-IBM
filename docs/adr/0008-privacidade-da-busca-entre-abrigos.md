@@ -1,6 +1,8 @@
 # 0008 — Privacidade da busca entre abrigos (emenda a 0006)
 status: accepted · date: 2026-11-18
 
+> A liberação da busca por gestor foi substituída pela liberação por abrigo verificado: ver [ADR 0009](0009-busca-liberada-por-abrigo-verificado.md).
+
 ## Context
 A ADR 0006 abriu a busca em todos os abrigos para o gestor com algum abrigo verificado, e cada resultado de outro abrigo trazia nome, nome da mãe, abrigo (id, nome, município), entrada, saída e se a pessoa estava presente. Ficaram abertas duas questões: abrigos sensíveis ainda apareciam na busca, e quem já tinha saído também. Para quem está num abrigo de proteção (mulheres, crianças), "onde está" e "desde quando" são exatamente o que não pode vazar: um gestor verificado não é garantia de que quem procura alguém quer o bem dessa pessoa. O João decidiu as regras abaixo. O abrigo não tem campo de tipo (mulheres, crianças...) nem contato público; tem só o `sensivel`, marcado pelo próprio gestor (ADR 0005).
 

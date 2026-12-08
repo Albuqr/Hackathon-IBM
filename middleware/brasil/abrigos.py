@@ -4,7 +4,7 @@ O abrigo funciona assim que é criado, marcado "não verificado". Só o gestor d
 abrigo de outro gestor responde 404 (não revela que existe). A verificação de verdade ainda não existe:
 `POST /dev/abrigos/{id}/verificar` só responde com BRASIL_DEV_LOGIN=1 e sempre 404 em produção.
 
-`abrigo_do_gestor` e `gestor_verificado` são reusados pelos módulos de abrigados e estoque.
+`abrigo_do_gestor` é reusado pelos módulos de abrigados e estoque.
 """
 import math
 from datetime import datetime, timezone
@@ -48,11 +48,6 @@ def abrigo_do_gestor(conn, abrigo_id: int, u: dict) -> dict:
     if not r or r["gestor_id"] != u["id"]:
         raise HTTPException(404, "Abrigo não encontrado")
     return dict(r)
-
-
-def gestor_verificado(conn, uid: int) -> bool:
-    """Verdadeiro se algum abrigo deste gestor estiver verificado."""
-    return conn.execute("SELECT 1 FROM abrigos WHERE gestor_id=? AND verificado=1 LIMIT 1", (uid,)).fetchone() is not None
 
 
 def local(lat: float, lon: float) -> dict:

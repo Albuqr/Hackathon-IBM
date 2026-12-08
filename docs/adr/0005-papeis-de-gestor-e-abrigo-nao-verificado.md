@@ -1,6 +1,8 @@
 # 0005 — Papéis de gestor e abrigo não verificado
 status: accepted · date: 2026-11-18
 
+> A liberação da busca por gestor foi substituída pela liberação por abrigo verificado: ver [ADR 0009](0009-busca-liberada-por-abrigo-verificado.md).
+
 ## Context
 A gestão de abrigos traz um perfil novo: quem coordena um abrigo registra o local, a capacidade, as pessoas que chegam e o estoque. Esse perfil precisa entrar sem convite (a crise não espera um admin aprovar), mas um abrigo recém-criado ainda não foi conferido por ninguém. A handoff também cita gestores regionais e de área, que ainda não serão construídos. O banco do Brasil precisa continuar unificável com o do Crisis (ADR 0002) e toda chamada do navegador passa pela `POLITICA` (ADR 0004).
 
