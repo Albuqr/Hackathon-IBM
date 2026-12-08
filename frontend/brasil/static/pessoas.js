@@ -193,13 +193,13 @@ export function iniciarPessoas({ abrigo, msg }) {
   const busca = document.getElementById("busca");
   const resultados = document.getElementById("resultados");
   const escopo = document.getElementById("escopo");
-  const ESCOPO = { todos: "Buscando em todos os abrigos, menos os sensíveis. De outros abrigos aparece só o nome.", meus_abrigos: "Buscando só nos seus abrigos até um deles ser verificado." };
+  const ESCOPO = { todos: "Buscando em todos os abrigos, menos os sensíveis. De outros abrigos aparece só o nome.", este_abrigo: "Buscando só neste abrigo até ele ser verificado." };
   let t, pedido = 0;
   async function procurar() {
     const termo = busca.value.trim();
     const meu = ++pedido;
     if (termo.length < 2) { resultados.hidden = true; resultados.replaceChildren(); return; }
-    const r = await acao("buscar_abrigados", { corpo: { nome: termo } });
+    const r = await acao("buscar_abrigados", { p: { abrigo_id: abrigo.id }, corpo: { nome: termo } });
     if (meu !== pedido) return;
     resultados.hidden = false;
     if (!r.ok) { resultados.replaceChildren(el("li", { class: "vazio", texto: r.erro })); return; }

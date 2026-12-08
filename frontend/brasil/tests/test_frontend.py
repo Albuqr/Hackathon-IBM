@@ -198,6 +198,7 @@ def test_abrigo_com_abrigos_mostra_o_painel_e_marca_nao_verificado(front, logar,
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
     assert 'id="etapas"' not in html and "Ginásio Fictício" in html and "Porto Alegre · RS" in html
     assert html.count(">Não verificado<") == 1 and html.count(">Verificado<") == 1
+    assert html.count("a busca de pessoas fica restrita a este abrigo até ele ser verificado.") == 1  # ADR 0009
     assert 'href="/brasil/abrigo/4/pessoas"' in html and 'href="/brasil/abrigo/4/estoque"' in html
     assert 'href="/brasil/abrigo/4/editar"' in html and "Novo abrigo" in html
     assert "data-verificar" not in html  # botão de teste só com o login de teste
@@ -312,17 +313,21 @@ def test_pessoas_do_abrigo_mostra_lotacao_etapas_e_escopo_da_busca(front, logar)
     assert r.status_code == 200 and api.chamadas[-1][:3] == ("GET", "/abrigos", 9)
     assert "Ginásio Fictício" in html and "3 de 120" in html and "pessoas.js" in html and "leaflet" not in html.lower()
     assert 'id="lot-aviso" role="status" hidden' in html and "Registrar chegada" in html
-    assert "Buscando só nos seus abrigos até um deles ser verificado." in html
+    assert "Buscando só neste abrigo até ele ser verificado." in html
     assert 'aria-current=page>Meu abrigo<' in html.replace('"', "")
 
 
 def test_pessoas_do_abrigo_lotado_avisa_e_verificado_busca_em_todos(front, logar):
     cli, api = front
     logar(cli, "gestor_abrigo", uid=9)
-    api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "presentes": 125}, {**ABRIGO, "id": 5, "verificado": True}])
+    api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "presentes": 125, "verificado": True}, {**ABRIGO, "id": 5}])
     html = cli.get("/brasil/abrigo/4/pessoas").get_data(as_text=True)
     assert "125 de 120" in html and "Acima da capacidade: 5 pessoas a mais." in html
     assert 'id="lot-aviso" role="status" hidden' not in html and "Buscando em todos os abrigos, menos os sensíveis. De outros abrigos aparece só o nome." in html
+    # ADR 0009: a liberação é do abrigo; outro abrigo verificado do mesmo gestor não libera este
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO, {**ABRIGO, "id": 5, "verificado": True}])
+    html = cli.get("/brasil/abrigo/4/pessoas").get_data(as_text=True)
+    assert "Buscando só neste abrigo até ele ser verificado." in html and "Buscando em todos" not in html
     api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "presentes": 120}])
     html = cli.get("/brasil/abrigo/4/pessoas").get_data(as_text=True)
     assert "Abrigo lotado: não há vagas livres." in html and 'id="lot-aviso" role="status" hidden' not in html
@@ -386,12 +391,12 @@ def test_politica_de_abrigados_so_para_gestor_de_abrigo():
         "pessoas_abrigo": ("GET", "/abrigos/{abrigo_id}/pessoas"),
         "registrar_saida": ("POST", "/abrigados/{pessoa_id}/saida"),
         "lotacao_abrigo": ("GET", "/abrigos/{abrigo_id}/lotacao"),
-        "buscar_abrigados": ("POST", "/abrigados/busca"),
+        "buscar_abrigados": ("POST", "/abrigos/{abrigo_id}/busca"),
     }
     for nome, (metodo, caminho) in esperado.items():
         assert (pol[nome].metodo, pol[nome].caminho, pol[nome].papeis) == (metodo, caminho, ("gestor_abrigo",))
     # nenhuma outra ação alcança as rotas de pessoas
-    assert {n for n, r in pol.items() if "/abrigados" in r.caminho or r.caminho.endswith(("/chegadas", "/pessoas", "/lotacao"))} == set(esperado)
+    assert {n for n, r in pol.items() if "/abrigados" in r.caminho or r.caminho.endswith(("/chegadas", "/pessoas", "/lotacao", "/busca"))} == set(esperado)
 
 
 def test_busca_de_abrigados_vai_no_corpo_e_nunca_na_url(front, logar):
@@ -399,12 +404,13 @@ def test_busca_de_abrigados_vai_no_corpo_e_nunca_na_url(front, logar):
     import os
     cli, api = front
     logar(cli, "gestor_abrigo", uid=9)
-    api.respostas[("POST", "/abrigados/busca")] = (200, {"escopo": "meus_abrigos", "resultados": [], "limite": 50})
-    r = cli.post("/brasil/acao/buscar_abrigados", json={"corpo": {"nome": "Joana Fictícia"}})
+    api.respostas[("POST", "/abrigos/4/busca")] = (200, {"escopo": "este_abrigo", "resultados": [], "limite": 50})
+    r = cli.post("/brasil/acao/buscar_abrigados", json={"p": {"abrigo_id": 4}, "corpo": {"nome": "Joana Fictícia"}})
     assert r.status_code == 200
-    assert api.chamadas[-1] == ("POST", "/abrigados/busca", 9, {"nome": "Joana Fictícia"}, None)
+    assert api.chamadas[-1] == ("POST", "/abrigos/4/busca", 9, {"nome": "Joana Fictícia"}, None)
     js = open(os.path.join(os.path.dirname(__file__), "..", "static", "pessoas.js"), encoding="utf-8").read()
-    assert 'acao("buscar_abrigados", { corpo: { nome: termo } })' in js
+    assert 'acao("buscar_abrigados", { p: { abrigo_id: abrigo.id }, corpo: { nome: termo } })' in js
+    assert 'este_abrigo: "Buscando só neste abrigo até ele ser verificado."' in js and "meus_abrigos:" not in js
     assert 'r.dados.aviso' in js and 'r.dados.limite_outros' in js  # dica de nome e sobrenome; limite de outros abrigos
 
 

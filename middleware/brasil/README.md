@@ -40,9 +40,9 @@ marcado "Não verificado". API em `middleware/brasil/abrigos.py` (`/brasil/abrig
 ### Pessoas do abrigo (ADR 0006)
 Em `/brasil/abrigo/<id>/pessoas` o gestor vê a lotação (presentes x capacidade), registra a chegada em etapas (uma pessoa
 ou um grupo, que vira família; nome e nome da mãe obrigatórios, CPF opcional com 11 dígitos, necessidades especiais),
-registra a saída e busca por nome sem acento. A busca vale para todos os abrigos se algum abrigo do gestor estiver
-verificado; senão só para os dele; CPF só de gente dos próprios abrigos. Voluntário, ONG e admin nunca veem pessoas (403).
-API em `middleware/brasil/abrigados.py` (`/brasil/abrigos/{id}/chegadas|pessoas|lotacao`, `/brasil/abrigados...`).
+registra a saída e busca por nome sem acento. A busca parte do abrigo: se ele estiver verificado, vale para todos os
+abrigos; senão só para ele (ADR 0009); CPF só de gente dos próprios abrigos. Voluntário, ONG e admin nunca veem pessoas (403).
+API em `middleware/brasil/abrigados.py` (`/brasil/abrigos/{id}/chegadas|pessoas|lotacao|busca`, `/brasil/abrigados...`).
 
 ### Estoque do abrigo (ADR 0007)
 Em `/brasil/abrigo/<id>/estoque` o gestor vê o que precisa agora, procura o item ("Que item?", sugestões ao digitar) e marca

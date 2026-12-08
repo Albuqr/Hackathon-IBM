@@ -1,6 +1,8 @@
 # 0006 — Dados de abrigados e escopo da busca
 status: accepted · date: 2026-11-18
 
+> A liberação da busca por gestor foi substituída pela liberação por abrigo verificado: ver [ADR 0009](0009-busca-liberada-por-abrigo-verificado.md).
+
 ## Context
 O gestor de abrigo registra quem chega e quem sai: nome, nome da mãe, CPF quando a pessoa sabe, entrada, saída, grupo familiar e necessidades especiais (idoso, deficiência, saúde, gestante). São dados pessoais de gente em situação vulnerável. Ao mesmo tempo, famílias se separam na crise e o gestor precisa achar alguém pelo nome, inclusive em outros abrigos. Abrigos novos nascem não verificados (ADR 0005), então qualquer pessoa pode se cadastrar como gestor; dar a ela busca em todos os abrigos logo no cadastro abriria os dados de todos. O banco segue unificável com o do Crisis (ADR 0002) e o navegador só chega à API pela `POLITICA` (ADR 0004).
 

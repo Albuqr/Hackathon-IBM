@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from middleware.brasil import db
-from middleware.brasil.abrigos import abrigo_do_gestor, gestor_verificado
+from middleware.brasil.abrigos import abrigo_do_gestor
 
 POA = {"lat": -30.0346, "lon": -51.2177}  # Porto Alegre, 4314902
 
@@ -134,7 +134,7 @@ def test_verificacao_de_teste_alterna_e_edicao_nao_muda_verificado(gestores):
     assert v["verificado"] is True and v["verificado_em"]
     assert cli.put(f"/brasil/abrigos/{a['id']}", json={**novo(), "verificado": False}, headers=como(g1)).json()["verificado"] is True
     conn = db.conectar(rotas.CFG)
-    assert gestor_verificado(conn, g1) is True
+    assert abrigo_do_gestor(conn, a["id"], {"id": g1, "role": "gestor_abrigo"})["verificado"] == 1
     conn.close()
     v = cli.post(f"/brasil/dev/abrigos/{a['id']}/verificar", headers=como(g1)).json()
     assert v["verificado"] is False and v["verificado_em"] is None
@@ -159,9 +159,9 @@ def test_helpers_para_abrigados_e_estoque(gestores):
     conn = db.conectar(rotas.CFG)
     try:
         assert abrigo_do_gestor(conn, a["id"], {"id": g1, "role": "gestor_abrigo"})["nome"] == a["nome"]
+        assert abrigo_do_gestor(conn, a["id"], {"id": g1, "role": "gestor_abrigo"})["verificado"] == 0  # a busca lê daqui (ADR 0009)
         with pytest.raises(Exception) as e:
             abrigo_do_gestor(conn, a["id"], {"id": g2, "role": "gestor_abrigo"})
         assert e.value.status_code == 404
-        assert gestor_verificado(conn, g1) is False and gestor_verificado(conn, g2) is False
     finally:
         conn.close()
