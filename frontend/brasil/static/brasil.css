@@ -115,13 +115,13 @@ body.app { display: grid; grid-template-rows: var(--topo) minmax(0, 1fr) var(--s
 .menu a { position: relative; color: var(--tinta-2); text-decoration: none; padding-block: 4px; white-space: nowrap; }
 .menu a:hover { color: var(--tinta); }
 .menu a[aria-current="page"] { color: var(--tinta); font-weight: 500; }
-.badge { position: absolute; top: -6px; right: -16px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center;
+.badge { position: absolute; top: 6px; right: -16px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center;
   background: var(--acento); color: #fff; font-size: 10px; font-weight: 600; letter-spacing: 0; }
 .quem { display: flex; align-items: center; gap: 10px; color: var(--tinta-2); white-space: nowrap; }
-.avatar { width: 28px; height: 28px; display: grid; place-items: center; background: var(--linha-suave); color: var(--tinta); font-size: 11px;
-  font-weight: 600; letter-spacing: 0; border-radius: 50%; }
 .quem a, .icone { color: var(--tinta-2); text-decoration: none; background: none; border: 0; cursor: pointer; font-size: 13px; padding: 4px; }
 .quem a:hover, .icone:hover { color: var(--tinta); }
+/* área de toque de 44px no cabeçalho em qualquer largura (o topo tem 52px) */
+.marca, .menu a, .quem a, .icone { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
 .menu-botao { display: none; }
 
 .corpo { display: flex; gap: 16px; min-height: 0; min-width: 0; position: relative; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
@@ -419,7 +419,20 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .teste { display: grid; gap: 10px; border-top: 1px solid var(--linha-suave); padding-top: 18px; }
 
 /* ---------- gestor de abrigo ---------- */
-.abrigos { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.escolher-abrigo { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; max-width: 520px; }
+.escolher-abrigo .rotulo { flex: 1 1 240px; }
+.abrigo-painel { display: grid; gap: 12px; }
+.aviso + .abrigo-painel { margin-top: 12px; }
+/* mapa do abrigo: no celular em cima, com 220px; sem nada por cima além dos botões de zoom */
+.abrigo-mapa { height: 220px; border-radius: var(--r-medio); background: var(--mapa-fundo); overflow: hidden; display: grid; place-items: center; }
+.abrigo-mapa.leaflet-container { background: var(--mapa-fundo); font-family: var(--sans); }
+.abrigo-mapa .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
+.marca-abrigo { background: var(--verde); border: 3px solid var(--anel); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.abrigo-crises { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 15px; }
+.abrigo-acoes .botao { flex: 1 1 0; }
+/* 44px de toque nesta tela também no desktop */
+.abrigo .botao, .abrigo-painel + .acoes .botao { min-height: 44px; }
+.abrigo .texto-link, .abrigo-sem-local a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .abrigo { background: var(--cartao); border-radius: var(--r-card); padding: 28px 32px; display: grid; gap: 14px; min-width: 0; }
 .abrigo-topo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
 .abrigo h2 { font-size: 24px; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
@@ -480,7 +493,10 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .lista.grade-cartoes > li { border-radius: var(--r-card); padding: 28px; flex-direction: column; align-items: flex-start; gap: 18px; }
   .lista.grade-cartoes > li .item-texto { flex: none; width: 100%; }
   .lista.grade-cartoes > li.vazio { grid-column: 1 / -1; }
-  .abrigos { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+  /* meu abrigo: resumo à esquerda, mapa à direita */
+  .abrigo-painel:has(.abrigo-mapa) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .abrigo-mapa { order: 2; height: auto; min-height: 420px; }
+  .abrigo-painel:not(:has(.abrigo-mapa)), .abrigo-sem-local { max-width: calc(50% - 8px); }
 }
 
 /* ---------- celular: barra lateral vira gaveta, menu compacto ---------- */

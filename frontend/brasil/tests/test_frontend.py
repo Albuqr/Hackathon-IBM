@@ -196,15 +196,95 @@ def test_abrigo_com_abrigos_mostra_o_painel_e_marca_nao_verificado(front, logar,
     logar(cli, "gestor_abrigo", uid=9)
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO, {**ABRIGO, "id": 5, "nome": "Escola Fictícia", "verificado": True}])
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    # um abrigo por vez: o primeiro, até escolher outro no seletor
     assert 'id="etapas"' not in html and "Ginásio Fictício" in html and "Porto Alegre · RS" in html
-    assert html.count(">Não verificado<") == 1 and html.count(">Verificado<") == 1
-    assert html.count("a busca de pessoas fica restrita a este abrigo até ele ser verificado.") == 1  # ADR 0009
+    assert html.count(">Não verificado<") == 1 and ">Verificado<" not in html
+    assert html.count("não verificado") + html.count("Não verificado") == 1  # um selo, sem repetir no texto
+    assert html.count("A busca de pessoas fica restrita a este abrigo até ele ser verificado.") == 1  # ADR 0009
     assert 'href="/brasil/abrigo/4/pessoas"' in html and 'href="/brasil/abrigo/4/estoque"' in html
     assert 'href="/brasil/abrigo/4/editar"' in html and "Novo abrigo" in html
-    assert "data-verificar" not in html  # botão de teste só com o login de teste
-    monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
-    assert 'data-verificar="4"' in cli.get("/brasil/abrigo").get_data(as_text=True)
+    html = cli.get("/brasil/abrigo?abrigo=5").get_data(as_text=True)
+    assert html.count(">Verificado<") == 1 and "Não verificado" not in html and "restrita a este abrigo" not in html
+    assert 'href="/brasil/abrigo/5/pessoas"' in html and 'href="/brasil/abrigo/4/pessoas"' not in html
+    assert cli.get("/brasil/abrigo?abrigo=77").status_code == 404  # não é dele (a API não devolveu)
     assert 'id="etapas"' in cli.get("/brasil/abrigo?novo=1").get_data(as_text=True)
+
+
+def test_linha_de_teste_so_com_login_de_teste_e_sem_o_nome_da_variavel(front, logar, monkeypatch):
+    monkeypatch.delenv("BRASIL_DEV_LOGIN", raising=False)
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert "data-verificar" not in html and "Marcar como" not in html and "BRASIL_DEV_LOGIN" not in html
+    monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert 'data-verificar="4"' in html and "Marcar como verificado" in html
+    assert "BRASIL_DEV_LOGIN" not in html
+
+
+def test_abrigo_sem_coordenadas_mostra_aviso_com_link_e_nenhum_mapa(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "lat": None, "lon": None}])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert "Este abrigo ainda não tem localização" in html and 'href="/brasil/abrigo/4/editar">Informar o local<' in html
+    assert 'id="mapa-abrigo"' not in html and "leaflet" not in html.lower()
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert 'id="mapa-abrigo" data-abrigo="4"' in html and "leaflet.min.js" in html
+    assert "Este abrigo ainda não tem localização" not in html
+
+
+def test_seletor_de_abrigo_so_com_dois_ou_mais(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert 'name="abrigo"' not in html and ">Meu abrigo</h1>" in html
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO, {**ABRIGO, "id": 5, "nome": "Escola Fictícia"}])
+    html = cli.get("/brasil/abrigo?abrigo=5").get_data(as_text=True)
+    assert '<select name="abrigo" id="escolher-abrigo">' in html and ">Meus abrigos</h1>" in html
+    assert '<option value="4">Ginásio Fictício</option>' in html and '<option value="5" selected>Escola Fictícia</option>' in html
+
+
+def test_resumo_do_abrigo_sem_cidade_repetida_e_crises_com_rotulo(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    crises = [{"id": "c1", "title": "Chuva fictícia POA", "uf": "RS", "severity": 4.0}]
+    api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "endereco": "Rua de Teste, 1 – Porto Alegre", "crises": crises}])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert "Rua de Teste, 1 · Porto Alegre · RS" in html and html.count("Porto Alegre") == 1
+    assert "Crise: Chuva fictícia POA (sev 4)" in html
+    assert 'class="avatar"' not in html  # o nome já aparece no cabeçalho
+
+
+def test_nome_e_endereco_do_abrigo_saem_escapados(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    xss = "<img src=x onerror=alert(1)>"
+    api.respostas[("GET", "/abrigos")] = (200, [{**ABRIGO, "nome": xss, "endereco": f"Rua {xss}"}])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert xss not in html
+    assert "&lt;img src=x onerror=alert(1)&gt;" in html
+
+
+@pytest.mark.parametrize("endereco,esperado", [
+    ("Rua de Teste, 1 – Porto Alegre", "Rua de Teste, 1"),
+    ("Av. Fictícia, 5, Porto Alegre/RS", "Av. Fictícia, 5"),
+    ("Rua Porto Alegre, 10", "Rua Porto Alegre, 10"),
+    ("Porto Alegre", ""),
+    ("", ""),
+])
+def test_endereco_sem_o_municipio_no_fim(endereco, esperado):
+    from brasil import sem_municipio
+    assert sem_municipio(endereco, "Porto Alegre", "RS") == esperado
+
+
+def test_politica_do_mapa_do_abrigo_so_para_gestor():
+    from brasil.encaminhador import POLITICA
+    r = POLITICA["mapa_abrigo"]
+    assert (r.metodo, r.caminho, r.papeis) == ("GET", "/abrigos/{abrigo_id}/mapa", ("gestor_abrigo",))
 
 
 def test_editar_abrigo_de_outro_gestor_da_404(front, logar):

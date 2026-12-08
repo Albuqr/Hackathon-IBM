@@ -1,0 +1,38 @@
+// Mapa da tela "Meu abrigo" (frontend/brasil/static/abrigo.js). Rodar: node --test frontend/brasil/tests/abrigo.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ZOOM, opcoesDoMapa, marcas, rotuloCrise } from "../static/abrigo.js";
+
+const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
+const LIMITES = [[-30.1244, -51.3216], [-29.9448, -51.1138]];
+const CHUVA = { id: "c1", title: "Chuva fictícia", lat: -30.03, lon: -51.22, severity: 4, crisis_type: "meteorological", verificacao: "verificada" };
+const NOTICIA = { id: "c2", title: "Notícia fictícia", lat: -30.05, lon: -51.18, severity: 2, crisis_type: "hydrological", verificacao: "nao_verificada" };
+
+test("mapa centrado no abrigo, zoom 14 (mínimo 12, máximo 16) e preso aos limites que a API mandou", () => {
+  assert.deepEqual(ZOOM, { inicial: 14, minimo: 12, maximo: 16 });
+  const o = opcoesDoMapa({ abrigo: ABRIGO, limites: LIMITES });
+  assert.deepEqual(o.center, [ABRIGO.lat, ABRIGO.lon]);
+  assert.equal(o.zoom, 14);
+  assert.equal(o.minZoom, 12);
+  assert.equal(o.maxZoom, 16);
+  assert.deepEqual(o.maxBounds, LIMITES);
+  assert.equal(o.maxBoundsViscosity, 1);
+});
+
+test("um só abrigo, por cima de tudo; as crises embaixo, a menos grave primeiro", () => {
+  const m = marcas({ abrigo: ABRIGO, crises: [CHUVA, NOTICIA] });
+  assert.equal(m.filter((x) => x.abrigo).length, 1);
+  assert.deepEqual(m.at(-1), { lat: ABRIGO.lat, lon: ABRIGO.lon, abrigo: true, rotulo: "Ginásio Fictício" });
+  assert.deepEqual(m.slice(0, 2).map((x) => x.rotulo), ["Crise: Notícia fictícia (sev 2)", "Crise: Chuva fictícia (sev 4)"]);
+  assert.deepEqual(m.slice(0, 2).map((x) => [x.grupo, x.tracejada]), [["hidrologico", true], ["meteorologico", false]]);
+});
+
+test("sem crises perto: só o abrigo", () => {
+  assert.equal(marcas({ abrigo: ABRIGO, crises: [] }).length, 1);
+});
+
+test("rótulo da crise: 'Crise: <nome> (sev N)', com a severidade arredondada entre 1 e 5", () => {
+  assert.equal(rotuloCrise({ title: "Chuva", severity: 3.6 }), "Crise: Chuva (sev 4)");
+  assert.equal(rotuloCrise({ title: "Chuva", severity: 9 }), "Crise: Chuva (sev 5)");
+  assert.equal(rotuloCrise({ title: "Chuva", severity: null }), "Crise: Chuva (sev 1)");
+});

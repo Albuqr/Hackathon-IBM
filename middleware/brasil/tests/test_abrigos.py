@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from middleware.brasil import db
-from middleware.brasil.abrigos import abrigo_do_gestor
+from middleware.brasil.abrigos import CAMPOS_CRISE_MAPA, abrigo_do_gestor
 
 POA = {"lat": -30.0346, "lon": -51.2177}  # Porto Alegre, 4314902
 
@@ -165,3 +165,72 @@ def test_helpers_para_abrigados_e_estoque(gestores):
         assert e.value.status_code == 404
     finally:
         conn.close()
+
+
+# ── mapa da tela "Meu abrigo": só o próprio abrigo e as crises ativas perto ──
+def _crise_em(rotas, id_, lat, lon, **kw):
+    campos = {"id": id_, "title": f"Crise fictícia {id_}", "country": "Brasil", "lat": lat, "lon": lon, "severity": 3,
+              "uf": "RS", **kw}
+    conn = db.conectar(rotas.CFG)
+    conn.execute(f"INSERT INTO crises ({', '.join(campos)}) VALUES ({', '.join('?' * len(campos))})", tuple(campos.values()))
+    conn.commit()
+    conn.close()
+
+
+def test_mapa_do_abrigo_traz_so_o_proprio_abrigo_nunca_outro(gestores):
+    cli, rotas, g1, g2 = gestores
+    meu = cli.post("/brasil/abrigos", json=novo(nome="Abrigo Atual Fictício"), headers=como(g1)).json()
+    # outro abrigo do mesmo gestor, verificado e sensível, a poucos metros
+    outro_meu = cli.post("/brasil/abrigos", json=novo(nome="Outro Abrigo Meu Fictício", lat=-30.036, lon=-51.215, sensivel=True),
+                         headers=como(g1)).json()
+    cli.post(f"/brasil/dev/abrigos/{outro_meu['id']}/verificar", headers=como(g1))
+    # abrigo sensível de outro gestor, também a poucos metros
+    alheio = cli.post("/brasil/abrigos", json=novo(nome="Casa Protegida Fictícia", lat=-30.035, lon=-51.218, sensivel=True),
+                      headers=como(g2)).json()
+    _crise_em(rotas, "perto", -30.03, -51.22)
+    r = cli.get(f"/brasil/abrigos/{meu['id']}/mapa", headers=como(g1))
+    assert r.status_code == 200
+    d = r.json()
+    assert set(d) == {"abrigo", "limites", "crises", "municipios"}
+    assert d["abrigo"] == {"id": meu["id"], "nome": "Abrigo Atual Fictício", "lat": POA["lat"], "lon": POA["lon"]}
+    assert [c["id"] for c in d["crises"]] == ["perto"]
+    for c in d["crises"]:
+        assert set(c) == {"id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao"}
+    for outro in (outro_meu, alheio):
+        assert outro["nome"] not in r.text
+    assert 4314902 in [f["properties"]["id"] for f in d["municipios"]["features"]]  # Porto Alegre, para dar contexto
+    # o mapa de cada abrigo é só do dono, sensível ou não
+    assert cli.get(f"/brasil/abrigos/{meu['id']}/mapa", headers=como(g2)).status_code == 404
+    assert cli.get(f"/brasil/abrigos/{alheio['id']}/mapa", headers=como(g1)).status_code == 404
+    vol = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
+    assert cli.get(f"/brasil/abrigos/{meu['id']}/mapa", headers=como(vol)).status_code == 403
+
+
+def test_mapa_do_abrigo_traz_so_crises_ativas_dentro_dos_limites(gestores):
+    cli, rotas, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    _crise_em(rotas, "perto", -30.03, -51.22)
+    _crise_em(rotas, "na-borda", -29.954, -51.2177)        # ~9 km ao norte
+    _crise_em(rotas, "nao-verificada", -30.04, -51.20, verificacao="nao_verificada")
+    _crise_em(rotas, "longe-norte", -29.92, -51.2177)      # ~13 km
+    _crise_em(rotas, "longe-leste", -30.0346, -51.06)      # ~15 km
+    _crise_em(rotas, "expirada", -30.03, -51.21, expira_em="2000-01-01T00:00:00+00:00")
+    _crise_em(rotas, "descartada", -30.04, -51.21, verificacao="descartada")
+    d = cli.get(f"/brasil/abrigos/{a['id']}/mapa", headers=como(g1)).json()
+    assert sorted(c["id"] for c in d["crises"]) == ["na-borda", "nao-verificada", "perto"]
+    (s, w), (n, e) = d["limites"]
+    assert s < POA["lat"] < n and w < POA["lon"] < e
+    assert 9.5 < (n - POA["lat"]) * 111.32 < 10.5  # ~10 km
+    for c in d["crises"]:
+        assert s <= c["lat"] <= n and w <= c["lon"] <= e
+
+
+def test_mapa_do_abrigo_nao_vaza_campos_alem_dos_listados(gestores):
+    cli, rotas, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    _crise_em(rotas, "perto", -30.03, -51.22, link_fonte="https://exemplo.invalid", people_affected=10)
+    d = cli.get(f"/brasil/abrigos/{a['id']}/mapa", headers=como(g1)).json()
+    assert set(d["abrigo"]) == {"id", "nome", "lat", "lon"}
+    assert d["crises"]
+    for c in d["crises"]:
+        assert set(c) == set(CAMPOS_CRISE_MAPA)

@@ -30,7 +30,9 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** quem fizer o merge de `fix/security-backlog` com esta branch; não precisa de decisão
   de produto.
 
-## 4. Link da marca no cabeçalho com altura menor que 44px no celular
+## 4. Link da marca no cabeçalho com altura menor que 44px no celular (feito)
+- **Feito (2026-12-08):** os links do cabeçalho (marca, menu, Tema, Sair) têm 44px de altura e largura em qualquer
+  largura; medido em 390px e 1280px na tela "Meu abrigo".
 - **O quê:** o link da marca no cabeçalho tem cerca de 25px de altura em 390px; as demais áreas de toque já têm 44px.
 - **Por quê:** difícil de tocar com o dedo; achado na conferência final (T11).
 - **Quem decide / o que destrava:** só ajuste de CSS; não precisa de decisão de produto.

@@ -5,6 +5,7 @@ Fala só com a API /brasil/... (nunca abre banco). A sessão usa chaves própria
 O navegador só alcança a API pelo encaminhador (/brasil/acao/<nome>), que aplica a POLITICA.
 """
 import os
+import re
 from functools import wraps
 
 from flask import (Blueprint, Response, abort, current_app, jsonify, redirect, render_template, request,
@@ -64,9 +65,8 @@ def _entrar(usuario: dict):
 
 @bp.context_processor
 def contexto():
-    nome = session.get("br_nome") or ""
-    return {"br_nome": nome, "br_role": session.get("br_role"), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
-            "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
+    return {"br_nome": session.get("br_nome") or "", "br_role": session.get("br_role"),
+            "br_papel": NOME_PAPEL.get(session.get("br_role"), "")}
 
 
 # ── entrada ───────────────────────────────────────────────────────────
@@ -196,15 +196,33 @@ def ong_campanha(cid):
     return render_template("brasil/ong_campanha.html", c=c)
 
 
+def sem_municipio(endereco: str | None, municipio: str | None, uf: str | None) -> str:
+    """Endereço sem o município (e a UF) repetidos no fim: a tela já mostra "Município · UF" ao lado."""
+    e = (endereco or "").strip()
+    if not municipio:
+        return e
+    sufixo = rf"(\s*[,/–—-]\s*{re.escape(uf)})?" if uf else ""
+    return re.sub(rf"(^|[\s,/·–—-]+){re.escape(municipio)}{sufixo}\s*$", "", e, flags=re.IGNORECASE).strip()
+
+
 @bp.route("/abrigo")
 @exige_login("gestor_abrigo")
 def abrigo():
-    """Sem abrigo: cadastro em etapas. Com abrigos: um painel por abrigo (ADR 0005)."""
+    """Sem abrigo: cadastro em etapas. Com abrigos: o painel de um abrigo por vez, com seletor (?abrigo=<id>) e
+    mapa (ADR 0005)."""
     st, lista = como_eu("GET", "/abrigos")
     abrigos = lista if st == 200 and isinstance(lista, list) else []
     erro = None if st == 200 else "Não foi possível carregar seus abrigos agora. Tente de novo."
     criar = not erro and (not abrigos or request.args.get("novo") == "1")
-    return render_template("brasil/abrigo.html", abrigos=abrigos, criar=criar, editar=None, erro=erro,
+    atual = None
+    if abrigos and not criar:
+        escolhido = request.args.get("abrigo", type=int)
+        atual = abrigos[0] if escolhido is None else next((x for x in abrigos if x.get("id") == escolhido), None)
+        if atual is None:
+            abort(404)
+    return render_template("brasil/abrigo.html", abrigos=abrigos, a=atual, criar=criar, editar=None, erro=erro,
+                           endereco=sem_municipio(atual.get("endereco"), atual.get("municipio"), atual.get("uf")) if atual else "",
+                           com_mapa=bool(atual) and atual.get("lat") is not None and atual.get("lon") is not None,
                            dev_login=dev_login_ligado())
 
 

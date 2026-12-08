@@ -1,7 +1,9 @@
-// Dash Brasil — gestor de abrigo (ADR 0005): cadastrar/editar o abrigo em etapas e o botão de verificação de teste.
-// Leve para sinal fraco: sem mapa; o local vem do GPS do navegador ou de lat/lon digitados, e a API devolve o município.
-import { el, acao, avisar } from "./cliente.js";
+// Dash Brasil — gestor de abrigo (ADR 0005): cadastrar/editar o abrigo em etapas; no painel, o seletor de abrigo,
+// o mapa do abrigo e o botão de verificação de teste.
+// Cadastro leve para sinal fraco: sem mapa; o local vem do GPS do navegador ou de lat/lon digitados, e a API devolve o município.
+import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
+import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
@@ -164,7 +166,7 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
           ativo: A.ativo, sensivel: A.sensivel, crises: [...A.crises.keys()] };
         const r = editar ? await acao("editar_abrigo", { p: { abrigo_id: editar.id }, corpo }) : await acao("criar_abrigo", { corpo });
         if (!r.ok) { avisar(msg, r.erro); b.disabled = false; b.textContent = rotuloBotao; return; }
-        location.href = `${painel}?${editar ? "salvo" : "criado"}=${r.dados.id}`;
+        location.href = `${painel}?abrigo=${r.dados.id}&${editar ? "salvo" : "criado"}=1`;
       });
     },
   };
@@ -178,14 +180,66 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
   });
 }
 
-// Botões "Marcar como verificado" (só com o login de teste ligado; a API também confere).
-export function iniciarPainel({ msg }) {
+// ---------- mapa do abrigo ----------
+// A API devolve só este abrigo e as crises ativas a até ~10 km (limites); aqui nada é filtrado, só desenhado.
+export const ZOOM = Object.freeze({ inicial: 14, minimo: 12, maximo: 16 });
+export const rotuloCrise = (c) => `Crise: ${c.title} (sev ${nivel(c.severity)})`;
+
+// Opções do Leaflet: centrado no abrigo e preso aos limites.
+export function opcoesDoMapa({ abrigo, limites }) {
+  return { center: [abrigo.lat, abrigo.lon], zoom: ZOOM.inicial, minZoom: ZOOM.minimo, maxZoom: ZOOM.maximo,
+    maxBounds: limites, maxBoundsViscosity: 1, scrollWheelZoom: false };
+}
+
+// O que desenhar, de baixo para cima: as crises (cor = tipo, tamanho = severidade, como no mapa) e o abrigo por cima,
+// num quadrado verde para não se confundir com as crises, que são círculos.
+export function marcas({ abrigo, crises }) {
+  return [
+    ...ordemDeDesenho(crises).map((c) => ({ lat: c.lat, lon: c.lon, raio: raioMarcador(c.severity), grupo: grupoDe(c.crisis_type),
+      tracejada: c.verificacao === "nao_verificada", rotulo: rotuloCrise(c) })),
+    { lat: abrigo.lat, lon: abrigo.lon, abrigo: true, rotulo: abrigo.nome },
+  ];
+}
+
+async function montarMapa(caixa) {
+  const r = await acao("mapa_abrigo", { p: { abrigo_id: caixa.dataset.abrigo } });
+  if (!r.ok || !window.L) {
+    caixa.replaceChildren(el("p", { class: "dica", texto: r.ok ? "Não foi possível carregar o mapa." : r.erro }));
+    return;
+  }
+  caixa.replaceChildren();
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const mapa = L.map(caixa, opcoesDoMapa(r.dados));
+  mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE · INPE · CEMADEN · INMET");
+  const estiloMun = () => ({ fillColor: css("--mun"), fillOpacity: 1, color: css("--mun-traco"), weight: 1 });
+  const mun = L.geoJSON(r.dados.municipios, { interactive: false, style: estiloMun }).addTo(mapa);
+  const camada = L.layerGroup().addTo(mapa);
+  const icone = L.divIcon({ className: "marca-abrigo", iconSize: [22, 22] });
+  const desenhar = () => {
+    camada.clearLayers();
+    for (const m of marcas(r.dados)) {
+      (m.abrigo
+        ? L.marker([m.lat, m.lon], { icon: icone, keyboard: false })
+        : L.circleMarker([m.lat, m.lon], { radius: m.raio, fillColor: css(`--tipo-${m.grupo}`), fillOpacity: 0.9,
+            color: m.tracejada ? css("--acento") : css("--anel"), weight: m.tracejada ? 1.5 : 1.2, dashArray: m.tracejada ? "3 2" : null }))
+        .bindTooltip(textoSeguro(m.rotulo), { direction: "top", offset: [0, -8] })
+        .addTo(camada);
+    }
+  };
+  desenhar();
+  document.addEventListener("br:tema", () => { mun.setStyle(estiloMun); desenhar(); });
+}
+
+// Painel: seletor de abrigo, mapa e os botões "Marcar como verificado" (só com o login de teste ligado; a API também confere).
+export function iniciarPainel({ msg, mapa }) {
+  document.getElementById("escolher-abrigo")?.addEventListener("change", (e) => e.target.form.submit());
+  if (mapa) montarMapa(mapa);
   for (const b of document.querySelectorAll("[data-verificar]")) {
     b.addEventListener("click", async () => {
       b.disabled = true;
       const r = await acao("dev_verificar_abrigo", { p: { abrigo_id: b.dataset.verificar } });
       if (!r.ok) { avisar(msg, r.erro); b.disabled = false; return; }
-      location.href = location.pathname;  // sem ?criado=, que fala em "não verificado"
+      location.href = `${location.pathname}?abrigo=${b.dataset.verificar}`;  // sem ?criado=, que fala em "não verificado"
     });
   }
 }
