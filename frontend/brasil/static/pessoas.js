@@ -158,7 +158,7 @@ export function iniciarPessoas({ abrigo, msg }) {
       const rotulo = P.length > 1 ? `Registrar ${P.length} pessoas` : "Registrar chegada";
       const b = continuar(rotulo);
       c.append(
-        P.length > 1 ? el("p", { class: "dica", texto: "Elas ficam juntas como um grupo familiar." }) : null,
+        ...(P.length > 1 ? [el("p", { class: "dica", texto: "Elas ficam juntas como um grupo familiar." })] : []),  // append(null) escreveria "null"
         dl,
         linhaAcoes(b, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar })),
       );
