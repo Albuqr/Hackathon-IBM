@@ -233,6 +233,7 @@ def test_abrigo_sem_coordenadas_mostra_aviso_com_link_e_nenhum_mapa(front, logar
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
     assert 'id="mapa-abrigo" data-abrigo="4"' in html and "leaflet.min.js" in html
+    assert ">Crises ativas a até 10 km</h3>" in html and 'id="crises-perto"' in html  # a lista vem dos dados do mapa
     assert "Este abrigo ainda não tem localização" not in html
 
 

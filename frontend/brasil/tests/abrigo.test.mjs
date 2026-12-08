@@ -1,7 +1,7 @@
 // Mapa da tela "Meu abrigo" (frontend/brasil/static/abrigo.js). Rodar: node --test frontend/brasil/tests/abrigo.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ZOOM, opcoesDoMapa, marcas, rotuloCrise } from "../static/abrigo.js";
+import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto } from "../static/abrigo.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
 const LIMITES = [[-30.1244, -51.3216], [-29.9448, -51.1138]];
@@ -35,4 +35,18 @@ test("rótulo da crise: 'Crise: <nome> (sev N)', com a severidade arredondada en
   assert.equal(rotuloCrise({ title: "Chuva", severity: 3.6 }), "Crise: Chuva (sev 4)");
   assert.equal(rotuloCrise({ title: "Chuva", severity: 9 }), "Crise: Chuva (sev 5)");
   assert.equal(rotuloCrise({ title: "Chuva", severity: null }), "Crise: Chuva (sev 1)");
+});
+
+test("distância em km entre dois pontos (haversine)", () => {
+  assert.equal(distanciaKm({ lat: 0, lon: 0 }, { lat: 0, lon: 0 }), 0);
+  assert.ok(Math.abs(distanciaKm({ lat: 0, lon: 0 }, { lat: 1, lon: 0 }) - 111.19) < 0.05);
+  // Porto Alegre → Canoas, ~13 km
+  assert.ok(Math.abs(distanciaKm({ lat: -30.0346, lon: -51.2177 }, { lat: -29.9177, lon: -51.1836 }) - 13.4) < 0.2);
+});
+
+test("crises perto: só até 10 km, da mais perto para a mais longe, com a distância em uma casa", () => {
+  const quina = { ...CHUVA, id: "c3", title: "Na quina da caixa", lat: -29.9448, lon: -51.1138 };  // ~14 km
+  const lista = crisesPerto({ abrigo: ABRIGO, crises: [NOTICIA, quina, CHUVA] });
+  assert.deepEqual(lista.map((c) => c.texto), ["Chuva fictícia · sev 4 · 0,6 km", "Notícia fictícia · sev 2 · 4,0 km"]);
+  assert.deepEqual(crisesPerto({ abrigo: ABRIGO, crises: [quina] }), []);
 });

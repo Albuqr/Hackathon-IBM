@@ -431,6 +431,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .abrigo-mapa .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
 .marca-abrigo { background: var(--verde); border: 3px solid var(--anel); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .abrigo-crises { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 15px; }
+.abrigo-lado { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.abrigo-perto { display: grid; gap: 8px; padding: 0 4px; overflow-wrap: anywhere; }
+.abrigo-perto h3 { font-size: 15px; font-weight: 600; color: var(--tinta-2); }
 .abrigo-acoes .botao { flex: 1 1 0; }
 /* 44px de toque nesta tela também no desktop */
 .abrigo .botao, .abrigo-painel + .acoes .botao { min-height: 44px; }
@@ -497,7 +500,8 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .lista.grade-cartoes > li.vazio { grid-column: 1 / -1; }
   /* meu abrigo: resumo à esquerda, mapa à direita */
   .abrigo-painel:has(.abrigo-mapa) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-  .abrigo-mapa { order: 2; height: auto; min-height: 420px; }
+  .abrigo-lado { order: 2; }
+  .abrigo-mapa { height: 420px; }
   .abrigo-painel:not(:has(.abrigo-mapa)), .abrigo-sem-local { max-width: calc(50% - 8px); }
 }
 

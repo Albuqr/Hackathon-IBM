@@ -191,6 +191,21 @@ export function opcoesDoMapa({ abrigo, limites }) {
     maxBounds: limites, maxBoundsViscosity: 1, scrollWheelZoom: false };
 }
 
+// Distância em km entre dois pontos {lat, lon} (haversine).
+export function distanciaKm(a, b) {
+  const rad = (g) => (g * Math.PI) / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+// Lista embaixo do mapa: só as crises a até 10 km (a caixa da API é quadrada, então a quina chega a ~14 km),
+// da mais perto para a mais longe.
+const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export function crisesPerto({ abrigo, crises }, km = 10) {
+  return crises.map((c) => ({ c, km: distanciaKm(abrigo, c) })).filter((x) => x.km <= km).sort((x, y) => x.km - y.km)
+    .map(({ c, km: d }) => ({ id: c.id, texto: `${c.title} · sev ${nivel(c.severity)} · ${umaCasa.format(d)} km` }));
+}
+
 // O que desenhar, de baixo para cima: as crises (cor = tipo, tamanho = severidade, como no mapa) e o abrigo por cima,
 // num quadrado verde para não se confundir com as crises, que são círculos.
 export function marcas({ abrigo, crises }) {
@@ -205,9 +220,14 @@ async function montarMapa(caixa) {
   const r = await acao("mapa_abrigo", { p: { abrigo_id: caixa.dataset.abrigo } });
   if (!r.ok || !window.L) {
     caixa.replaceChildren(el("p", { class: "dica", texto: r.ok ? "Não foi possível carregar o mapa." : r.erro }));
+    document.querySelector(".abrigo-perto")?.setAttribute("hidden", "");
     return;
   }
   caixa.replaceChildren();
+  const perto = crisesPerto(r.dados);
+  document.getElementById("crises-perto")?.replaceChildren(...(perto.length
+    ? perto.map((x) => el("li", { texto: x.texto }))
+    : [el("li", { class: "dica", texto: "Nenhuma crise ativa a até 10 km" })]));
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const mapa = L.map(caixa, opcoesDoMapa(r.dados));
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE · INPE · CEMADEN · INMET");

@@ -24,7 +24,13 @@
   {% if not com_mapa %}<p class="aviso abrigo-sem-local">Este abrigo ainda não tem localização. <a href="{{ url_for('brasil.abrigo_editar', aid=a.id) }}">Informar o local</a></p>{% endif %}
   <div class="abrigo-painel">
     {% if com_mapa %}
-    <div class="abrigo-mapa" id="mapa-abrigo" data-abrigo="{{ a.id }}" role="region" aria-label="Mapa do abrigo e das crises ativas perto dele"><p class="dica">Carregando o mapa…</p></div>
+    <div class="abrigo-lado">
+      <div class="abrigo-mapa" id="mapa-abrigo" data-abrigo="{{ a.id }}" role="region" aria-label="Mapa do abrigo e das crises ativas perto dele"><p class="dica">Carregando o mapa…</p></div>
+      <section class="abrigo-perto" aria-labelledby="t-perto">
+        <h3 id="t-perto">Crises ativas a até 10 km</h3>
+        <ul class="abrigo-crises" id="crises-perto" aria-live="polite"></ul>
+      </section>
+    </div>
     {% endif %}
     <section class="abrigo" aria-labelledby="t-abrigo">
       <div class="abrigo-topo">
