@@ -434,6 +434,8 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .abrigo-lado { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .abrigo-perto { display: grid; gap: 8px; padding: 0 4px; overflow-wrap: anywhere; }
 .abrigo-perto h3 { font-size: 15px; font-weight: 600; color: var(--tinta-2); }
+.abrigo-lado .status-legenda { margin-left: 0; padding: 0 4px; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--tinta-2); }
+.abrigo-lado .status-legenda span { white-space: nowrap; }
 .abrigo-acoes .botao { flex: 1 1 0; }
 /* 44px de toque nesta tela também no desktop */
 .abrigo .botao, .abrigo-painel + .acoes .botao { min-height: 44px; }

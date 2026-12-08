@@ -269,6 +269,19 @@ def test_avatar_em_toda_pagina_e_nome_repetido_so_fora_de_meu_abrigo(front, loga
     assert '<span class="avatar" aria-hidden="true">T</span>' in html and '<span class="quem-nome">Teste</span>' in html
 
 
+def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_nas_outras(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    rodape = html[html.index('<footer class="statusbar">'):]
+    assert "status-legenda" not in rodape
+    assert html.count('class="status-legenda"') == 1
+    assert html.index('id="crises-perto"') < html.index('class="status-legenda"') < html.index('<footer class="statusbar">')
+    html = cli.get("/brasil/mapa").get_data(as_text=True)
+    assert html.count('class="status-legenda"') == 1 and "status-legenda" in html[html.index('<footer class="statusbar">'):]
+
+
 def test_nome_e_endereco_do_abrigo_saem_escapados(front, logar):
     cli, api = front
     logar(cli, "gestor_abrigo", uid=9)
