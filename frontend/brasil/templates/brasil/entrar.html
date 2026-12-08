@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="{{ url_for('brasil.static', filename='brasil.css') }}">
 </head>
 <body class="solta">
+  {% include "_modo_dev.html" %}
   <main class="entrar cartao">
     <a class="marca" href="{{ url_for('brasil.inicio') }}"><span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span></a>
     <h1>Entrar</h1>

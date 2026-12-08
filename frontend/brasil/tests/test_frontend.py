@@ -649,3 +649,50 @@ def test_registro_de_buscas_nao_tem_acao_nem_pagina(front):
     assert "buscar_abrigados" in pol and not [n for n, r in pol.items() if suspeito(n) or suspeito(r.caminho)]
     regras = [r.rule for r in cli.application.url_map.iter_rules() if r.rule.startswith("/brasil")]
     assert regras and not [r for r in regras if suspeito(r)]
+
+
+# ── faixa do modo de desenvolvimento (CRISIS_MODO_DEV=1) ─────────────
+def _paginas(cli, logar):
+    """Uma página de cada molde que não herda de outro: Brasil e o Crisis antigo."""
+    yield "/brasil/entrar", cli.get("/brasil/entrar")
+    yield "/brasil/cadastro", cli.get("/brasil/cadastro")
+    yield "/", cli.get("/")
+    yield "/login", cli.get("/login")
+    yield "/register", cli.get("/register")
+    logar(cli, "admin", uid=1)
+    yield "/brasil/admin", cli.get("/brasil/admin")
+    with cli.session_transaction() as s:
+        s["user_id"], s["role"], s["name"] = 1, "admin", "Admin de Teste"
+    yield "/map", cli.get("/map")
+    yield "/org/campaigns/new", cli.get("/org/campaigns/new")
+
+
+def test_faixa_do_modo_dev_em_todas_as_paginas(front, logar):
+    cli, _ = front
+    for url, r in _paginas(cli, logar):
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200, url
+        assert html.count('class="modo-dev"') == 1 and ">Modo de desenvolvimento<" in html, url
+        assert 'role="note"' in html, url
+
+
+def test_sem_modo_dev_nao_ha_faixa(front, logar, monkeypatch):
+    monkeypatch.delenv("CRISIS_MODO_DEV")
+    cli, _ = front
+    for url, r in _paginas(cli, logar):
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200, url
+        assert "modo-dev" not in html and "Modo de desenvolvimento" not in html, url
+
+
+def test_todo_molde_de_pagina_inclui_a_faixa():
+    """Página nova que não herda de base.html/layout_base.html precisa incluir a faixa também."""
+    import glob
+    import os
+    raiz = os.path.join(os.path.dirname(__file__), "..", "..")
+    moldes = [*glob.glob(os.path.join(raiz, "templates", "*.html")),
+              *glob.glob(os.path.join(raiz, "brasil", "templates", "brasil", "*.html"))]
+    textos = {os.path.relpath(m, raiz): open(m, encoding="utf-8").read() for m in moldes}
+    soltos = [n for n, t in textos.items() if "<body" in t and "{% extends" not in t]
+    assert len(soltos) >= 8
+    assert not [n for n in soltos if '{% include "_modo_dev.html" %}' not in textos[n]]
