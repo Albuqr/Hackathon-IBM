@@ -35,6 +35,7 @@
   --uf: #8b938e;
   --area: #c34517;
   --pixel: #c9c3b5;
+  --contorno-pixels: #a39b8b;  /* traço dos municípios no modo Pixels do abrigo */
   --anel: #ffffff;
   --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mono: var(--sans);
@@ -79,6 +80,7 @@
   --uf: #5c6862;
   --area: #f07d4a;
   --pixel: #2f3b35;
+  --contorno-pixels: #4a5952;
   --anel: #0f1412;
   --sombra: 0 10px 40px rgba(0, 0, 0, .6);
   --sombra-foco: none;

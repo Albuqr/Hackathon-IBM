@@ -1,7 +1,7 @@
 // Mapa da tela "Meu abrigo" (frontend/brasil/static/abrigo.js). Rodar: node --test frontend/brasil/tests/abrigo.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, estiloContorno } from "../static/abrigo.js";
+import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opcoesContorno } from "../static/abrigo.js";
 import { estiloMun } from "../static/camadas.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
@@ -58,11 +58,19 @@ test("crises perto: só até 10 km, da mais perto para a mais longe, com a dist�
   assert.deepEqual(crisesPerto({ abrigo: ABRIGO, crises: [quina] }), []);
 });
 
-test("no modo Pixels os municípios viram só contorno: o mesmo traço do modo Municípios, sem preenchimento", () => {
-  const cores = { mun: "#f6f3ec", munTraco: "#d3cdbf" };
-  const c = estiloContorno(cores), m = estiloMun(cores);
-  assert.equal(c.fill, false);
-  assert.equal(c.color, m.color);
-  assert.equal(c.weight, m.weight);
-  assert.equal(c.opacity, m.opacity);
+test("no modo Pixels os municípios viram só contorno, um pouco mais forte que no modo Municípios; a UF mais forte ainda", () => {
+  const cores = { mun: "#f6f3ec", munTraco: "#d3cdbf", contorno: "#a39b8b", uf: "#8b938e" };
+  const o = opcoesContorno(() => cores);
+  const mun = o.mun.style(), uf = o.uf.style(), antes = estiloMun(cores);
+  for (const c of [o.mun, o.uf]) {
+    assert.equal(c.interactive, false, "sem hover: não esconde o nome da crise nas células acesas");
+    assert.equal(c.pane, "contornos");
+    assert.equal(c.style().fill, false);
+  }
+  assert.equal(mun.color, cores.contorno);
+  assert.notEqual(mun.color, antes.color);
+  assert.ok(mun.weight > antes.weight);
+  assert.ok(mun.opacity >= antes.opacity);
+  assert.equal(uf.color, cores.uf);
+  assert.ok(uf.weight > mun.weight);
 });

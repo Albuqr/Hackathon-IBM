@@ -218,8 +218,16 @@ export function marcas({ abrigo, crises }, { pixels = false } = {}) {
   ];
 }
 
-// No modo Pixels a malha dos municípios sai (o fundo vira a grade); fica só o traço dela, igual ao do modo Municípios.
-export const estiloContorno = (cores) => ({ ...estiloMun(cores), fill: false });
+// No modo Pixels a malha dos municípios sai (o fundo vira a grade); fica só o traço, um pouco mais forte que no modo
+// Municípios para aparecer entre as células, e a UF mais forte ainda. Sem hover: não esconde o nome da crise.
+// cores: função que devolve as cores atuais (o tema pode mudar depois de montar).
+export function opcoesContorno(cores) {
+  const base = { pane: "contornos", interactive: false };
+  return {
+    mun: { ...base, style: () => ({ fill: false, color: cores().contorno, weight: 0.7, opacity: 1 }) },
+    uf: { ...base, style: () => ({ fill: false, color: cores().uf, weight: 1.4, opacity: 1 }) },
+  };
+}
 
 async function montarMapa(caixa) {
   const r = await acao("mapa_abrigo", { p: { abrigo_id: caixa.dataset.abrigo } });
@@ -246,8 +254,8 @@ async function montarMapa(caixa) {
   const painel = mapa.createPane("contornos");
   painel.style.zIndex = 460;
   painel.style.pointerEvents = "none";
-  const contorno = L.geoJSON(r.dados.municipios, { pane: "contornos", interactive: false, style: () => estiloContorno(cores) });
-  const ufsContorno = camadaUfs(r.dados.estados, () => cores, { pane: "contornos" });
+  const oc = opcoesContorno(() => cores);
+  const contorno = L.geoJSON(r.dados.municipios, oc.mun), ufsContorno = L.geoJSON(r.dados.estados, oc.uf);
   const contornos = L.layerGroup([contorno, ufsContorno]);
   let modo = "municipios";
   const desenhar = () => {
@@ -275,7 +283,7 @@ async function montarMapa(caixa) {
   document.addEventListener("br:tema", () => {
     cores = lerCores();
     mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf });
-    contorno.setStyle(() => estiloContorno(cores)); ufsContorno.setStyle({ color: cores.uf }); desenhar();
+    contorno.setStyle(oc.mun.style); ufsContorno.setStyle(oc.uf.style); desenhar();
   });
 }
 

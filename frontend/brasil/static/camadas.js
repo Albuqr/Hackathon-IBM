@@ -10,7 +10,7 @@ export function lerCores() {
   return {
     sev: [1, 2, 3, 4, 5].map((n) => css(`--sev${n}`)),
     mun: css("--mun"), munTraco: css("--mun-traco"), munFoco: css("--mun-foco"), uf: css("--uf"),
-    area: css("--area"), pixel: css("--pixel"), anel: css("--anel"),
+    area: css("--area"), pixel: css("--pixel"), contorno: css("--contorno-pixels"), anel: css("--anel"),
     tipo: Object.fromEntries(GRUPOS.map((g) => [g, css(`--tipo-${g}`)])),
   };
 }
