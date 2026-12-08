@@ -111,15 +111,16 @@ function montarMapa() {
   const painelPixels = mapa.createPane("pixels");
   painelPixels.style.zIndex = 450;
   painelPixels.style.pointerEvents = "none";
-  // dentro do mapa: popups ficam por cima dos pixels
-  motor = motorPixels(mapa, painelPixels, $("pixels"), { feicoes: M.estados.features, passo: 0.04,  // graus (~4 km)
-    crises: () => VISIVEIS, cores: () => CORES, ativo: () => estado.modo === "pixels" });
 
   camadaMun = camadaMunicipios(M.geojson, () => CORES, { renderer: render }).addTo(mapa);
   camadaUf = camadaUfs(M.estados, () => CORES, { renderer: render }).addTo(mapa);
   const limites = camadaMun.getBounds();
   mapa.fitBounds(limites, { padding: [16, 16] });
   mapa.setMaxBounds(limites.pad(0.35));
+  // dentro do mapa: popups ficam por cima dos pixels. Depois do fitBounds: o moveend dele pediria um redesenho
+  // "nada" logo em seguida e cortaria a entrada "tudo" da abertura.
+  motor = motorPixels(mapa, painelPixels, $("pixels"), { feicoes: M.estados.features, passo: 0.04,  // graus (~4 km)
+    crises: () => VISIVEIS, cores: () => CORES, ativo: () => estado.modo === "pixels" });
   marcadores = L.layerGroup().addTo(mapa);
 
   mapa.on("popupopen", (e) => mostrarArea(e.popup._criseId));
