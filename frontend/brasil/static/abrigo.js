@@ -4,6 +4,7 @@
 import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
 import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
@@ -181,8 +182,9 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
 }
 
 // ---------- mapa do abrigo ----------
-// A API devolve só este abrigo e as crises ativas a até ~10 km (limites); aqui nada é filtrado, só desenhado.
-export const ZOOM = Object.freeze({ inicial: 14, minimo: 12, maximo: 16 });
+// A API devolve só este abrigo, as crises ativas a até ~10 km (limites) e a malha de ~40 km em volta;
+// aqui nada é filtrado, só desenhado, com as mesmas camadas de fundo do Mapa.
+export const ZOOM = Object.freeze({ inicial: 11, minimo: 10, maximo: 12 });
 export const rotuloCrise = (c) => `Crise: ${c.title} (sev ${nivel(c.severity)})`;
 
 // Opções do Leaflet: centrado no abrigo e preso aos limites.
@@ -229,10 +231,11 @@ async function montarMapa(caixa) {
     ? perto.map((x) => el("li", { texto: x.texto }))
     : [el("li", { class: "dica", texto: "Nenhuma crise ativa a até 10 km" })]));
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  let cores = lerCores();
   const mapa = L.map(caixa, opcoesDoMapa(r.dados));
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE · INPE · CEMADEN · INMET");
-  const estiloMun = () => ({ fillColor: css("--mun"), fillOpacity: 1, color: css("--mun-traco"), weight: 1 });
-  const mun = L.geoJSON(r.dados.municipios, { interactive: false, style: estiloMun }).addTo(mapa);
+  const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
+  const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   const camada = L.layerGroup().addTo(mapa);
   const icone = L.divIcon({ className: "marca-abrigo", iconSize: [22, 22] });
   const desenhar = () => {
@@ -247,7 +250,10 @@ async function montarMapa(caixa) {
     }
   };
   desenhar();
-  document.addEventListener("br:tema", () => { mun.setStyle(estiloMun); desenhar(); });
+  document.addEventListener("br:tema", () => {
+    cores = lerCores();
+    mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf }); desenhar();
+  });
 }
 
 // Painel: seletor de abrigo, mapa e os botões "Marcar como verificado" (só com o login de teste ligado; a API também confere).

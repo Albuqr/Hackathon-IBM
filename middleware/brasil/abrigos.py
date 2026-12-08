@@ -19,7 +19,8 @@ from .config import Config
 
 PAPEL = "gestor_abrigo"
 TIPOS = ("permanente", "temporario")
-KM_MAPA = 10  # o mapa da tela do abrigo vai até ~10 km dele, para cada lado
+KM_MAPA = 10  # o mapa da tela do abrigo mostra as crises a até ~10 km dele, para cada lado
+KM_MALHA = 40  # e o fundo (municípios e UFs) até ~40 km, para cobrir a tela no zoom inicial
 CAMPOS_CRISE_MAPA = ("id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao")
 
 SQL_ABRIGO = (
@@ -145,8 +146,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.get("/abrigos/{abrigo_id}/mapa")
     def mapa_do_abrigo(abrigo_id: int, u: dict = Depends(gestor)):
-        """Mapa da tela do abrigo: só este abrigo e as crises ativas na caixa de ~10 km em volta.
-        Nenhum outro abrigo (nem outro do mesmo gestor) e nenhuma pessoa, até existir a regra do mapa público."""
+        """Mapa da tela do abrigo: só este abrigo e as crises ativas na caixa de ~10 km em volta,
+        sobre a malha IBGE de ~40 km em volta. Nenhum outro abrigo (nem outro do mesmo gestor) e nenhuma pessoa, até existir a regra do mapa público."""
         conn = conectar()
         try:
             a = abrigo_do_gestor(conn, abrigo_id, u)
@@ -156,8 +157,10 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         crises = [{k: c.get(k) for k in CAMPOS_CRISE_MAPA} for c in ingestao.crises_ativas(cfg)
                   if c.get("lat") is not None and c.get("lon") is not None
                   and sul <= c["lat"] <= norte and oeste <= c["lon"] <= leste]
+        fundo = caixa_em_volta(a["lat"], a["lon"], KM_MALHA)
         return {"abrigo": {k: a[k] for k in ("id", "nome", "lat", "lon")}, "limites": [[sul, oeste], [norte, leste]],
-                "crises": crises, "municipios": malha.carregar().na_caixa(sul, oeste, norte, leste)}
+                "crises": crises, "municipios": malha.carregar().na_caixa(*fundo),
+                "estados": malha.carregar().na_caixa(*fundo, ufs=True)}
 
     @r.put("/abrigos/{abrigo_id}")
     def editar_abrigo(abrigo_id: int, d: DadosAbrigo, u: dict = Depends(gestor)):

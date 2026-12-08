@@ -2,8 +2,9 @@
 // Crises são marcadores separados (nada é agregado por município). Dois modos de fundo:
 //   Municípios: malha IBGE neutra, nome no hover.   Pixels: cada crise acende os pixels em volta, pela severidade.
 import { PADRAO, lerFiltros, gravarFiltros, filtrosAtivos, filtrar, numeros, opcoes, ordemDeDesenho,
-  raioMarcador, raioKm, acender, nivel, grupoDe, GRUPOS } from "./visao.js";
+  raioMarcador, raioKm, acender, nivel, grupoDe } from "./visao.js";
 import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO, atualizarStatusColeta } from "./cliente.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const CFG = JSON.parse(document.getElementById("br-config").textContent);
 const PAPEL = CFG.papel;
@@ -14,14 +15,6 @@ const LADO = 7;  // passo da grade de pixels, em px de tela
 const ESCOLHER = PAPEL === "org" && new URLSearchParams(location.search).get("escolher") === "1";
 
 let CORES = {};
-function lerCores() {
-  CORES = {
-    sev: [1, 2, 3, 4, 5].map((n) => css(`--sev${n}`)),
-    mun: css("--mun"), munTraco: css("--mun-traco"), munFoco: css("--mun-foco"), uf: css("--uf"),
-    area: css("--area"), pixel: css("--pixel"), anel: css("--anel"),
-    tipo: Object.fromEntries(GRUPOS.map((g) => [g, css(`--tipo-${g}`)])),
-  };
-}
 const corSev = (s) => CORES.sev[nivel(s) - 1];
 const corTipo = (tipo) => CORES.tipo[grupoDe(tipo)];
 
@@ -105,7 +98,7 @@ $("tentar").addEventListener("click", carregar);
 
 // ---------- mapa base ----------
 function montarMapa() {
-  lerCores();
+  CORES = lerCores();
   const props = M.geojson.features.map((f) => f.properties);
   const porMun = new Map(props.map((p) => [p.id, p]));
   UF_DE = (cod) => porMun.get(cod)?.uf || null;
@@ -122,19 +115,8 @@ function montarMapa() {
   tela.classList.add("leaflet-zoom-animated"); fantasma.classList.add("leaflet-zoom-animated");
   painelPixels.append(tela, fantasma);  // dentro do mapa: popups ficam por cima dos pixels
 
-  camadaMun = L.geoJSON(M.geojson, {
-    renderer: render,
-    style: () => ({ fillColor: CORES.mun, fillOpacity: 1, color: CORES.munTraco, weight: 0.4, opacity: 1 }),
-    onEachFeature(f, layer) {
-      layer.bindTooltip(textoSeguro(`${f.properties.nome} · ${f.properties.uf}`), { sticky: true, direction: "top", offset: [0, -6] });
-      layer.on({
-        mouseover: () => layer.setStyle({ color: CORES.munFoco, weight: 1.5 }),
-        mouseout: () => camadaMun.resetStyle(layer),
-      });
-    },
-  }).addTo(mapa);
-  camadaUf = L.geoJSON(M.estados, { renderer: render, interactive: false,
-    style: () => ({ fill: false, color: CORES.uf, weight: 0.9, opacity: 0.9 }) }).addTo(mapa);
+  camadaMun = camadaMunicipios(M.geojson, () => CORES, { renderer: render }).addTo(mapa);
+  camadaUf = camadaUfs(M.estados, () => CORES, { renderer: render }).addTo(mapa);
   const limites = camadaMun.getBounds();
   mapa.fitBounds(limites, { padding: [16, 16] });
   mapa.setMaxBounds(limites.pad(0.35));
@@ -150,8 +132,8 @@ function montarMapa() {
   mapa.on("click", clicarPixel);
   window.addEventListener("resize", () => { mapa.invalidateSize(); pedirPixels(); });
   document.addEventListener("br:tema", () => {
-    lerCores();
-    camadaMun.setStyle(() => ({ fillColor: CORES.mun, fillOpacity: 1, color: CORES.munTraco, weight: 0.4, opacity: 1 }));
+    CORES = lerCores();
+    camadaMun.setStyle(() => estiloMun(CORES));
     camadaUf.setStyle({ color: CORES.uf });
     desenhar({});
   });

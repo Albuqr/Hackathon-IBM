@@ -8,13 +8,13 @@ const LIMITES = [[-30.1244, -51.3216], [-29.9448, -51.1138]];
 const CHUVA = { id: "c1", title: "Chuva fictícia", lat: -30.03, lon: -51.22, severity: 4, crisis_type: "meteorological", verificacao: "verificada" };
 const NOTICIA = { id: "c2", title: "Notícia fictícia", lat: -30.05, lon: -51.18, severity: 2, crisis_type: "hydrological", verificacao: "nao_verificada" };
 
-test("mapa centrado no abrigo, zoom 14 (mínimo 12, máximo 16) e preso aos limites que a API mandou", () => {
-  assert.deepEqual(ZOOM, { inicial: 14, minimo: 12, maximo: 16 });
+test("mapa centrado no abrigo, zoom 11 (mínimo 10, máximo 12 como o Mapa) e preso aos limites que a API mandou", () => {
+  assert.deepEqual(ZOOM, { inicial: 11, minimo: 10, maximo: 12 });
   const o = opcoesDoMapa({ abrigo: ABRIGO, limites: LIMITES });
   assert.deepEqual(o.center, [ABRIGO.lat, ABRIGO.lon]);
-  assert.equal(o.zoom, 14);
-  assert.equal(o.minZoom, 12);
-  assert.equal(o.maxZoom, 16);
+  assert.equal(o.zoom, 11);
+  assert.equal(o.minZoom, 10);
+  assert.equal(o.maxZoom, 12);
   assert.deepEqual(o.maxBounds, LIMITES);
   assert.equal(o.maxBoundsViscosity, 1);
 });
