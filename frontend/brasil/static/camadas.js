@@ -141,6 +141,10 @@ export function focoNoPonto(vista, { x, y }) {
   return foco[j * cols + i];
 }
 
+// Opacidade do fundo de células apagadas t ms depois da abertura ("tudo"). O primeiro quadro do requestAnimationFrame
+// pode ter horário anterior ao desenho (t < 0); sem o piso em 0, o canvas ignorava o valor e o fundo piscava cheio.
+export const alfaFundo = (t) => Math.min(1, Math.max(0, t / 600));
+
 const ENTRAR_MS = 280, ANEL_MS = 650, SAIR_MS = 220;
 const suave = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 
@@ -214,7 +218,7 @@ export function motorPixels(mapa, painel, tela, { feicoes, passo, crises, cores,
     const t = agora - PIX.inicio;
     ctx2d.setTransform(1, 0, 0, 1, 0, 0);
     ctx2d.clearRect(0, 0, tela.width, tela.height);
-    ctx2d.globalAlpha = PIX.entradaFundo ? Math.min(1, t / 600) : 1;
+    ctx2d.globalAlpha = PIX.entradaFundo ? alfaFundo(t) : 1;
     ctx2d.drawImage(fundo, 0, 0);
     ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
     const dentro = REDUZIR ? (HOVER.f >= 0 ? 1 : 0) : suave((agora - HOVER.desde) / ENTRAR_MS);

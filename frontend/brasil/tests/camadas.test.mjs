@@ -2,7 +2,7 @@
 // Rodar: node --test frontend/brasil/tests/camadas.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atrasoEntrada, entradaAposMover, focoNoPonto, LADO } from "../static/camadas.js";
+import { atrasoEntrada, entradaAposMover, focoNoPonto, alfaFundo, LADO } from "../static/camadas.js";
 
 const BASE = { dist: 100, diag: 1000, k: 0.5, acaso: 0.5, reduzir: false };
 
@@ -38,4 +38,13 @@ test("o ponto do mouse acha o foco da célula sob ele; fora da grade ou sem dese
   assert.equal(focoNoPonto(vista, { x: -4, y: 2 }), -1);                   // à esquerda da grade
   assert.equal(focoNoPonto(vista, { x: 0, y: 1 + 2 * LADO }), -1);         // abaixo da grade
   assert.equal(focoNoPonto(null, { x: 0, y: 2 }), -1);
+});
+
+test("abertura: o fundo de células apagadas aparece de 0 a 1 em 600 ms, sem piscar cheio no primeiro quadro", () => {
+  // o primeiro quadro do requestAnimationFrame pode ter horário anterior ao do desenho (t < 0)
+  assert.equal(alfaFundo(-5), 0);
+  assert.equal(alfaFundo(0), 0);
+  assert.equal(alfaFundo(300), 0.5);
+  assert.equal(alfaFundo(600), 1);
+  assert.equal(alfaFundo(900), 1);
 });
