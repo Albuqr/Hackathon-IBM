@@ -37,8 +37,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** difícil de tocar com o dedo; achado na conferência final (T11).
 - **Quem decide / o que destrava:** só ajuste de CSS; não precisa de decisão de produto.
 
-## 5. Botões desabilitados com pouco contraste e rodapé em 12px
-- **O quê:** botões desabilitados ficam com contraste baixo e o texto do rodapé usa 12px.
+## 5. Botões desabilitados com pouco contraste e legenda do rodapé em 12px
+- **O quê:** botões desabilitados ficam com contraste baixo e a legenda de cores do rodapé usa 12px (a linha de status "SISTEMA ONLINE · Última coleta" saiu do rodapé).
 - **Por quê:** acessibilidade (legibilidade para quem usa o celular ao ar livre ou tem baixa visão).
 - **Quem decide / o que destrava:** ajuste de CSS; confirmar com o design os valores de cor e tamanho.
 

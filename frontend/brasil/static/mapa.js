@@ -3,7 +3,7 @@
 //   Municípios: malha IBGE neutra, nome no hover.   Pixels: cada crise acende os pixels em volta, pela severidade.
 import { PADRAO, lerFiltros, gravarFiltros, filtrosAtivos, filtrar, numeros, opcoes, ordemDeDesenho,
   raioMarcador, raioKm, acender, nivel, grupoDe, GRUPOS } from "./visao.js";
-import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO, atualizarStatusColeta } from "./cliente.js";
+import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO } from "./cliente.js";
 
 const CFG = JSON.parse(document.getElementById("br-config").textContent);
 const PAPEL = CFG.papel;
@@ -608,7 +608,7 @@ $("atualizar")?.addEventListener("click", async (e) => {
   const r = await acao("atualizar_dados");
   b.disabled = false;
   avisar(msg, r.ok ? `Pronto: ${r.dados.gravadas} crises gravadas em ${r.dados.segundos}s.` : r.erro, r.ok);
-  if (r.ok) { atualizarStatusColeta(); carregar(); }
+  if (r.ok) carregar();
 });
 
 carregar();

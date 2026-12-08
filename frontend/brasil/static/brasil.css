@@ -100,7 +100,7 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .mono { font-variant-numeric: tabular-nums; }
 
 /* ---------- shell: tela cheia, sem rolagem da página (FR-001) ---------- */
-body.app { display: grid; grid-template-rows: var(--topo) minmax(0, 1fr) var(--status); height: 100dvh; overflow: hidden; }
+body.app { display: grid; grid-template-rows: var(--topo) minmax(0, 1fr) auto; height: 100dvh; overflow: hidden; }
 .topo {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
@@ -148,14 +148,10 @@ body.recolhida .alternar-lateral span { display: inline-block; transform: rotate
 body:has(.lateral) .principal { border-radius: var(--r-card); overflow: hidden; }
 .rolagem { height: 100%; overflow-y: auto; }
 .statusbar {
-  display: flex; align-items: center; gap: 18px; min-width: 0; overflow: hidden; white-space: nowrap;
+  display: flex; align-items: center; gap: 18px; min-width: 0; min-height: var(--status); overflow: hidden; white-space: nowrap;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
   background: var(--papel); font-size: 12px; color: var(--tinta-2);
 }
-.status-online { display: flex; align-items: center; gap: 6px; color: var(--ok); }
-.status-online.fora { color: var(--acento); }
-.status-online::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.status-coleta { overflow: hidden; text-overflow: ellipsis; }
 .status-legenda { margin-left: auto; display: flex; align-items: center; gap: 14px; }
 .status-legenda span { display: inline-flex; align-items: center; gap: 6px; }
 .status-legenda i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
@@ -525,7 +521,6 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   body.recolhida .lateral { margin-right: 0; }
   .faixa-escolha { right: 16px; top: 64px; }
   .linha, .form .linha { grid-template-columns: minmax(0, 1fr); }
-  .status-online, .status-coleta { display: none; }
   .statusbar { overflow-x: auto; }
   .status-legenda { margin-left: 0; }
   .pagina { padding-top: 36px; padding-bottom: 80px; }
@@ -605,8 +600,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 
 /* ---------- celular: a legenda da barra de status quebra linha (antes era cortada na borda direita) ---------- */
 @media (max-width: 860px) {
-  body.app { grid-template-rows: var(--topo) minmax(0, 1fr) auto; }
-  .statusbar { flex-wrap: wrap; white-space: normal; overflow: visible; min-height: var(--status);
+  .statusbar { flex-wrap: wrap; white-space: normal; overflow: visible;
     padding-block: 6px max(6px, env(safe-area-inset-bottom, 0px)); }
   .status-legenda { flex-wrap: wrap; gap: 2px 12px; }
   .status-legenda span { white-space: nowrap; }

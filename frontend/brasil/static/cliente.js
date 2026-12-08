@@ -145,20 +145,6 @@ export function iniciarShell() {
       badge.hidden = n === 0;
     });
   }
-  atualizarStatusColeta();
-}
-
-// Barra de status: hora e resultado da última coleta (FR-012).
-export async function atualizarStatusColeta() {
-  const alvo = document.getElementById("status-coleta");
-  if (!alvo) return;
-  const { ok, dados } = await acao("status_coleta");
-  const sis = document.getElementById("status-sistema");
-  if (sis) { sis.textContent = ok ? "SISTEMA ONLINE" : "API INDISPONÍVEL"; sis.classList.toggle("fora", !ok); }
-  if (!ok || !Array.isArray(dados) || !dados.length) { alvo.textContent = ok ? "Nenhuma coleta ainda" : "Status da coleta indisponível"; return; }
-  const ultima = dados.map((s) => s.tentativa_em).filter(Boolean).sort().pop();
-  const okN = dados.filter((s) => s.ok).length;
-  alvo.textContent = `Última coleta ${data(ultima)} · ${okN} de ${dados.length} fontes ok`;
 }
 
 // ---------- chat com o assistente (perfil do voluntário e campanha da ONG) ----------

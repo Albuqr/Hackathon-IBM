@@ -285,10 +285,9 @@ def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_nas_outras(front
     logar(cli, "gestor_abrigo", uid=9)
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
-    rodape = html[html.index('<footer class="statusbar">'):]
-    assert "status-legenda" not in rodape
+    assert "<footer" not in html  # a legenda era a única coisa do rodapé
     assert html.count('class="status-legenda"') == 1
-    assert html.index('id="crises-perto"') < html.index('class="status-legenda"') < html.index('<footer class="statusbar">')
+    assert html.index('id="crises-perto"') < html.index('class="status-legenda"')
     html = cli.get("/brasil/mapa").get_data(as_text=True)
     assert html.count('class="status-legenda"') == 1 and "status-legenda" in html[html.index('<footer class="statusbar">'):]
 
@@ -301,9 +300,30 @@ def test_abrigo_sem_coordenadas_nao_tem_legenda_nem_no_rodape(front, logar):
     assert "Este abrigo ainda não tem localização" in html and "status-legenda" not in html
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
-    assert html.count('class="status-legenda"') == 1
-    assert html.index('id="mapa-abrigo"') < html.index('class="status-legenda"') < html.index('<footer class="statusbar">')
+    assert html.count('class="status-legenda"') == 1 and "<footer" not in html
+    assert html.index('id="mapa-abrigo"') < html.index('class="status-legenda"')
 
+
+@pytest.mark.parametrize("papel,url", [
+    ("volunteer", "/brasil/mapa"), ("org", "/brasil/ong"), ("admin", "/brasil/admin"), ("gestor_abrigo", "/brasil/abrigo"),
+])
+def test_nenhuma_pagina_mostra_a_linha_de_status_do_rodape(front, logar, papel, url):
+    cli, api = front
+    logar(cli, papel, uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    api.respostas[("GET", "/ong/9/painel")] = (200, {"campanhas": [], "habilidades": {}, "voluntarios_disponiveis": 0})
+    html = cli.get(url).get_data(as_text=True)
+    assert 'class="app' in html
+    for texto in ("SISTEMA ONLINE", "status-sistema", "status-coleta"):  # "Última coleta" segue na tabela de fontes do admin
+        assert texto not in html, texto
+
+
+def test_templates_e_scripts_nao_tem_a_linha_de_status_do_rodape():
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parents[2]  # frontend/
+    arquivos = [*raiz.rglob("*.html"), *raiz.rglob("*.js")]
+    assert any(a.name == "base.html" for a in arquivos)
+    assert [str(a) for a in arquivos if "SISTEMA ONLINE" in a.read_text(encoding="utf-8")] == []
 
 def test_nome_e_endereco_do_abrigo_saem_escapados(front, logar):
     cli, api = front

@@ -30,6 +30,7 @@ test("AC-001.1 tela cheia sem rolagem (desktop e celular) e barra lateral lembra
   const page = await entrar("admin");
   assert.ok(await semRolagem(page));
   for (const sel of [".topo", "#lateral", "#mapa", ".statusbar"]) assert.ok(await page.isVisible(sel), sel);
+  assert.equal(await page.$("#status-sistema, #status-coleta"), null);  // a linha "SISTEMA ONLINE · Última coleta" saiu
   await page.click("#alternar-lateral");
   await page.reload(); await pronto(page);
   assert.ok(await page.evaluate(() => document.body.classList.contains("recolhida")));
