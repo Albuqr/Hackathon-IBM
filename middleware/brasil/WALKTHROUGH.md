@@ -24,7 +24,7 @@ Para explicar do começo ao fim o que entrou na branch `feat/brasil-abrigos`. De
 ## Rodar local
 ```bash
 python init_db.py                                 # data/crisis.db com as tabelas, se ainda não existe
-export BRASIL_DEV_LOGIN=1 BRASIL_DB_PATH=data/brasil-e2e.db
+export CRISIS_MODO_DEV=1 BRASIL_DEV_LOGIN=1 BRASIL_DB_PATH=data/brasil-e2e.db
 python -m middleware.brasil.semear_teste          # crises, ONG/voluntários e os abrigos de gestor e gestor2
 uvicorn middleware.main:app --port 8000 &
 API_URL=http://127.0.0.1:8000 python frontend/app.py
@@ -33,7 +33,7 @@ API_URL=http://127.0.0.1:8000 python frontend/app.py
   grava em `data/crisis.db` relativo à pasta de onde é rodado.
 - No Windows, `API_URL` com `127.0.0.1` e não `localhost`: `localhost` tenta `::1` primeiro, o uvicorn só escuta em
   `127.0.0.1`, e cada chamada do Flask para a API leva ~2 s.
-- A semente recusa rodar sem `BRASIL_DB_PATH` e sem `BRASIL_DEV_LOGIN=1`. Pode rodar quantas vezes quiser: apaga e
+- A semente recusa rodar sem `BRASIL_DB_PATH` e sem o login de teste (`CRISIS_MODO_DEV=1` e `BRASIL_DEV_LOGIN=1`). Pode rodar quantas vezes quiser: apaga e
   recria os abrigos de `gestor` e `gestor2` (todos os abrigos desses dois). Imprime só contagens, nunca nomes.
 - Banco semeado antes da busca ignorar pontuação e das datas em UTC: rode a semente de novo para regravar `nome_busca` e as datas.
 - Em http://localhost:5000/brasil/entrar, "Gestor de Abrigo" e "Gestor de Abrigo 2" entram direto em `/brasil/abrigo`.
@@ -105,7 +105,7 @@ regra do mapa público (E4); pessoas nunca. Abrigo sem coordenadas: aviso com li
 | Só o dono vê o abrigo; outro gestor = 404 | `middleware/brasil/abrigos.py`: `abrigo_do_gestor` (usado por abrigados e estoque) |
 | Escopo da busca: a partir de um abrigo do gestor; se ele estiver verificado, todos os abrigos do gestor e os de outros, menos os sensíveis de outros gestores; senão só ele (ADR 0009); de outros abrigos só nome + contato fixo e só quem não saiu; CPF, datas e abrigo só dos próprios; toda busca entre abrigos registrada, sem rota que leia o registro (ADR 0008) | `abrigados.py`: `buscar_abrigados`, `SQL_BUSCA_MEUS`, `SQL_BUSCA_ESTE`, `SQL_BUSCA_OUTROS` (até 50 dos próprios, os primeiros, e 10 de outros; nome e sobrenome; 30 buscas por hora, 429 além disso), `CONTATO_OUTRO_ABRIGO`, `SQL_LOG_BUSCA` |
 | Profissionais e veículos só como pedido (Urgente/Precisa e quantidade > 0) | `middleware/brasil/estoque.py`: `_so_necessidade`, `atualizar_estoque` |
-| Verificação só de teste; 404 sem `BRASIL_DEV_LOGIN=1` | `abrigos.py`: `dev_verificar` |
+| Verificação só de teste; rota só existe com `CRISIS_MODO_DEV=1` e `BRASIL_DEV_LOGIN=1` (senão 404) | `abrigos.py`: `dev_verificar` |
 | Privacidade: listas de abrigo só têm a contagem de presentes; nada imprime/loga pessoas; voluntário/ONG/admin recebem 403 nas rotas de pessoas; abrigados não entram no mapa | `abrigos.py`: `completo`; `abrigados.py` (docstring e rotas); `semear_teste.py`: `abrigos_teste` (resumo só com contagens) |
 
 ## Tabelas novas e o merge (ADR 0002)

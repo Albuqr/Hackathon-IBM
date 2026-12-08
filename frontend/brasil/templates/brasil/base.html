@@ -25,6 +25,7 @@
 {% set tem_lateral = self.lateral() | trim | length > 0 %}
 <body class="app">
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  {% include "_modo_dev.html" %}
   <header class="topo">
     <div class="topo-esq">
       <a class="marca" href="{{ url_for('brasil.inicio') }}" aria-label="Crisis Monitor Brasil, início">

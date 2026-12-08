@@ -22,6 +22,7 @@ from middleware.ingestao_crise import executar_ingestao
 from middleware.llm import LLMIndisponivel
 from middleware.orquestracao_wxo import call_orchestrate  # noqa: F401  (só para middleware/brasil/orquestracao/watsonx.py)
 from middleware.previsao import prever_risco
+from middleware.seguranca import modo_dev
 
 # ── Predictions cache ──
 _predictions_cache = {"data": None, "ts": 0}
@@ -31,7 +32,8 @@ _last_ingest = {"ts": 0, "count": 0}
 
 load_dotenv()
 
-app = FastAPI(title="HKTN26 Crisis API")
+_SEM_DOCS = {} if modo_dev() else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="HKTN26 Crisis API", **_SEM_DOCS)  # /docs e /openapi.json só no modo de desenvolvimento
 # The browser only talks to the Flask frontend (same origin); the frontend calls this API server to
 # server. Cross-origin access is for local development, or set CORS_ORIGINS (comma separated).
 _cors = os.environ.get("CORS_ORIGINS", "http://localhost:5000,http://localhost:5173")

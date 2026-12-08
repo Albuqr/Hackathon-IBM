@@ -6,6 +6,8 @@ mensagem que nomeia a opção, o valor e a faixa válida.
 import os
 from dataclasses import dataclass
 
+from middleware.seguranca import modo_dev
+
 ORQUESTRADORES = ("local", "watsonx", "claude")
 NOTIFICACOES = ("fila", "enviar")
 
@@ -46,6 +48,8 @@ def carregar(env=None) -> Config:
     bruto = env.get("BRASIL_DEV_LOGIN", "")
     if bruto not in ("", "1"):
         print(f"[brasil] aviso: BRASIL_DEV_LOGIN={bruto} é tratado como desligado (só '1' liga)")
+    elif bruto == "1" and not modo_dev(env):
+        print("[brasil] aviso: BRASIL_DEV_LOGIN=1 ignorado; o login de teste só existe com CRISIS_MODO_DEV=1")
 
     auto = env.get("BRASIL_INGESTAO_AUTO_MIN", "0")
     try:
@@ -62,7 +66,7 @@ def carregar(env=None) -> Config:
     return Config(
         db_path=db_path,
         orquestrador=orq,
-        dev_login=bruto == "1",
+        dev_login=bruto == "1" and modo_dev(env),
         ingestao_auto_min=auto_min,
         notificacoes=notif,
         claude_modelo=env.get("BRASIL_CLAUDE_MODELO", "claude-sonnet-5-5"),

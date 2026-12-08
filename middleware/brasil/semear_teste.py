@@ -1,7 +1,7 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
 e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007).
 
-Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 python -m middleware.brasil.semear_teste
+Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 python -m middleware.brasil.semear_teste
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
 """
 import os
@@ -42,9 +42,9 @@ CRISES = [
 def main():
     if not os.environ.get("BRASIL_DB_PATH"):
         sys.exit("defina BRASIL_DB_PATH (ex.: data/brasil-e2e.db)")
-    if os.environ.get("BRASIL_DEV_LOGIN") != "1":
-        sys.exit("defina BRASIL_DEV_LOGIN=1 (a semente usa os usuários de teste)")
     cfg = carregar()
+    if not cfg.dev_login:
+        sys.exit("defina BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1 (a semente usa os usuários de teste)")
     agora = datetime.now(timezone.utc)
     visto = (agora - timedelta(hours=1)).isoformat()
     por_fonte: dict[str, list] = {}

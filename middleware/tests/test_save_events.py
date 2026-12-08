@@ -30,6 +30,7 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(caminho))
     monkeypatch.setenv("BRASIL_DB_PATH", str(tmp_path / "brasil.db"))
     monkeypatch.delenv("SECRET_KEY", raising=False)  # API aberta: sem token nos testes
+    monkeypatch.setenv("CRISIS_MODO_DEV", "1")  # sem SECRET_KEY, a API só sobe no modo de desenvolvimento
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
     sys.path.insert(0, os.path.join(RAIZ, "tools"))
     import middleware.main as main
