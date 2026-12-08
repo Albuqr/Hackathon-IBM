@@ -32,6 +32,7 @@ def ambiente(tmp_path, monkeypatch):
     crisis.write_bytes(b"")
     monkeypatch.setenv("DB_PATH", str(crisis))
     monkeypatch.setenv("BRASIL_DB_PATH", str(tmp_path / "brasil.db"))
+    monkeypatch.setenv("CRISIS_MODO_DEV", "1")  # sem SECRET_KEY, a API só sobe no modo de desenvolvimento
     monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
     for k in ("BRASIL_ORQUESTRADOR", "BRASIL_INGESTAO_AUTO_MIN", "BRASIL_NOTIFICACOES"):
         monkeypatch.delenv(k, raising=False)

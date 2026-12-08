@@ -46,6 +46,7 @@ def app_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(caminho))
     monkeypatch.setenv("BRASIL_DB_PATH", str(tmp_path / "brasil.db"))
     monkeypatch.delenv("SECRET_KEY", raising=False)
+    monkeypatch.setenv("CRISIS_MODO_DEV", "1")  # sem SECRET_KEY, a API só sobe no modo de desenvolvimento
     monkeypatch.delenv("MONITORING_AGENT_ID", raising=False)
     monkeypatch.delenv("ORCHESTRATOR_AGENT_ID", raising=False)
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)
