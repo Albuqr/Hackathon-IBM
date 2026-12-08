@@ -39,13 +39,13 @@ export const camadaUfs = (geojson, cores, opcoes = {}) =>
 // ---------- grade do modo Pixels ----------
 export const LADO = 7;  // passo da grade de pixels, em px de tela
 // célula apagada; acesa em repouso, maior e mais opaca conforme a intensidade k (0–1)
-export const CELULA = Object.freeze({ apagada: LADO * 0.3, acesa: (k) => LADO * (0.56 + 0.26 * k), alfa: (k) => 0.55 + 0.35 * k });
+const CELULA = Object.freeze({ apagada: LADO * 0.3, acesa: (k) => LADO * (0.56 + 0.26 * k), alfa: (k) => 0.55 + 0.35 * k });
 
 // Máscara lat/lon dos polígonos (1 = dentro), calculada uma vez; cada redesenho só lê a máscara.
 // passo em graus: 0.04 (~4 km) para o Brasil inteiro, menor para um mapa local.
 // Cada feição é preenchida à parte (par-ímpar só dentro dela, para os buracos): numa malha de municípios vizinhos,
 // um só caminho par-ímpar apagava as faixas onde dois contornos se sobrepõem um pouco.
-export function mascara(features, passo) {
+function mascara(features, passo) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const porFeicao = [];
   for (const f of features) {
@@ -76,7 +76,7 @@ export function mascara(features, passo) {
 
 // Grade alinhada ao mundo: a primeira coluna começa no múltiplo de LADO logo à esquerda da tela.
 // Na projeção do mapa a lon só depende da coluna e a lat só da linha.
-export function gradeNaTela(mapa, m, t) {
+function gradeNaTela(mapa, m, t) {
   const min = mapa.getPixelBounds().min;
   const gx0 = -(((min.x % LADO) + LADO) % LADO), gy0 = -(((min.y % LADO) + LADO) % LADO);
   const cols = Math.ceil((t.x - gx0) / LADO), lins = Math.ceil((t.y - gy0) / LADO);
@@ -102,7 +102,7 @@ function kmPorPx(mapa) {
 }
 
 // Cada crise projetada na grade (os focos de acender, visao.js); só as que alcançam a tela.
-export function focosNaTela(mapa, crises, t, gx0, gy0) {
+function focosNaTela(mapa, crises, t, gx0, gy0) {
   const escala = kmPorPx(mapa);
   const focos = [];
   for (const c of crises) {
