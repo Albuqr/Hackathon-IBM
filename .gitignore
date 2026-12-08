@@ -53,3 +53,7 @@ testkit-reports/
 testkit/web/node_modules/
 testkit/.bin/
 Crisis/node_modules/
+
+# Documentos do cliente (fora do git) e worktrees dos agentes
+docs-cliente/
+.claude/worktrees/
