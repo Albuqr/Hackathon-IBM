@@ -72,3 +72,13 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** o `white-space: nowrap` do `.cpf` só foi coberto por teste de código; a conferência visual não foi feita
   (2026-11-23). Em amostra funciona no desktop.
 - **Quem decide / o que destrava:** antes de mostrar a usuários reais em celular.
+
+## 11. Quatro testes de tela (e2e) falham por tempo limite de 30s
+- **O quê:** em `frontend/brasil/tests/e2e/app.spec.mjs`, estes quatro testes param no tempo limite de 30s:
+  - "AC-015.2 sair de uma crise pelo perfil devolve o Inscrever-se ao popup"
+  - "AC-006.2 admin vê Confirmar na notícia; ONG vê Criar campanha e não Confirmar · AC-018.1 pré-preenchido"
+  - "AC-019.1 campanha: convidar e remover voluntário, editar e encerrar"
+  - "AC-015.1 perfil sem localização salva o resto (sem erro de local)"
+- **Por quê:** já falhavam em `704d702`, antes do redesenho de Meu abrigo; a causa não é dele. Ainda não foram
+  corrigidos e precisam de investigação.
+- **Quem decide / o que destrava:** quem investigar a suíte e2e; não precisa de decisão de produto.
