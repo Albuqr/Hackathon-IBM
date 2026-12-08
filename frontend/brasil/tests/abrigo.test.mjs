@@ -1,7 +1,8 @@
 // Mapa da tela "Meu abrigo" (frontend/brasil/static/abrigo.js). Rodar: node --test frontend/brasil/tests/abrigo.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto } from "../static/abrigo.js";
+import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, estiloContorno } from "../static/abrigo.js";
+import { estiloMun } from "../static/camadas.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
 const LIMITES = [[-30.1244, -51.3216], [-29.9448, -51.1138]];
@@ -55,4 +56,13 @@ test("crises perto: só até 10 km, da mais perto para a mais longe, com a dist�
   const lista = crisesPerto({ abrigo: ABRIGO, crises: [NOTICIA, quina, CHUVA] });
   assert.deepEqual(lista.map((c) => c.texto), ["Chuva fictícia · sev 4 · 0,6 km", "Notícia fictícia · sev 2 · 4,0 km"]);
   assert.deepEqual(crisesPerto({ abrigo: ABRIGO, crises: [quina] }), []);
+});
+
+test("no modo Pixels os municípios viram só contorno: o mesmo traço do modo Municípios, sem preenchimento", () => {
+  const cores = { mun: "#f6f3ec", munTraco: "#d3cdbf" };
+  const c = estiloContorno(cores), m = estiloMun(cores);
+  assert.equal(c.fill, false);
+  assert.equal(c.color, m.color);
+  assert.equal(c.weight, m.weight);
+  assert.equal(c.opacity, m.opacity);
 });

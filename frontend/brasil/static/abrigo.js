@@ -218,6 +218,9 @@ export function marcas({ abrigo, crises }, { pixels = false } = {}) {
   ];
 }
 
+// No modo Pixels a malha dos municípios sai (o fundo vira a grade); fica só o traço dela, igual ao do modo Municípios.
+export const estiloContorno = (cores) => ({ ...estiloMun(cores), fill: false });
+
 async function montarMapa(caixa) {
   const r = await acao("mapa_abrigo", { p: { abrigo_id: caixa.dataset.abrigo } });
   if (!r.ok || !window.L) {
@@ -239,11 +242,18 @@ async function montarMapa(caixa) {
   const camada = L.layerGroup().addTo(mapa);
   const icone = L.divIcon({ className: "marca-abrigo", iconSize: [22, 22] });
   const pixels = camadaPixels(mapa, r.dados, () => cores);
+  // por cima da grade e embaixo do abrigo; sem hover, para não esconder o nome da crise nas células acesas
+  const painel = mapa.createPane("contornos");
+  painel.style.zIndex = 460;
+  painel.style.pointerEvents = "none";
+  const contorno = L.geoJSON(r.dados.municipios, { pane: "contornos", interactive: false, style: () => estiloContorno(cores) });
+  const ufsContorno = camadaUfs(r.dados.estados, () => cores, { pane: "contornos" });
+  const contornos = L.layerGroup([contorno, ufsContorno]);
   let modo = "municipios";
   const desenhar = () => {
     camada.clearLayers();
-    if (modo === "pixels") mapa.removeLayer(mun);
-    else if (!mapa.hasLayer(mun)) { mun.addTo(mapa); ufs.bringToFront(); }
+    if (modo === "pixels") { mapa.removeLayer(mun); mapa.removeLayer(ufs); contornos.addTo(mapa); }
+    else if (!mapa.hasLayer(mun)) { mapa.removeLayer(contornos); mun.addTo(mapa); ufs.addTo(mapa); }
     pixels.ligar(modo === "pixels");
     for (const m of marcas(r.dados, { pixels: modo === "pixels" })) {
       (m.abrigo
@@ -264,7 +274,8 @@ async function montarMapa(caixa) {
   botoes[0]?.parentElement.removeAttribute("hidden");
   document.addEventListener("br:tema", () => {
     cores = lerCores();
-    mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf }); desenhar();
+    mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf });
+    contorno.setStyle(() => estiloContorno(cores)); ufsContorno.setStyle({ color: cores.uf }); desenhar();
   });
 }
 
