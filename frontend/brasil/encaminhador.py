@@ -58,6 +58,7 @@ POLITICA: dict[str, Regra] = {
     "municipio_abrigo": Regra("GET", "/abrigos/municipio", ("gestor_abrigo",)),
     "abrigo": Regra("GET", "/abrigos/{abrigo_id}", ("gestor_abrigo",)),
     "editar_abrigo": Regra("PUT", "/abrigos/{abrigo_id}", ("gestor_abrigo",)),
+    "mapa_abrigo": Regra("GET", "/abrigos/{abrigo_id}/mapa", ("gestor_abrigo",)),
     "dev_verificar_abrigo": Regra("POST", "/dev/abrigos/{abrigo_id}/verificar", ("gestor_abrigo",)),
     # estoque e necessidades do abrigo (ADR 0007)
     "sugerir_itens": Regra("GET", "/itens/sugestoes", ("gestor_abrigo",)),

@@ -13,12 +13,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db, malha
+from . import db, ingestao, malha
 from .acesso import Acesso
 from .config import Config
 
 PAPEL = "gestor_abrigo"
 TIPOS = ("permanente", "temporario")
+KM_MAPA = 10  # o mapa da tela do abrigo vai até ~10 km dele, para cada lado
+CAMPOS_CRISE_MAPA = ("id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao")
 
 SQL_ABRIGO = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
@@ -82,11 +84,18 @@ def completo(conn, a: dict) -> dict:
     info = malha.carregar().info(a["municipio_ibge"]) if a.get("municipio_ibge") else None
     a["municipio"] = info.get("nome") if info else None
     a["crises"] = [dict(r) for r in conn.execute(
-        """SELECT c.id, c.title, c.uf FROM abrigo_crises ac JOIN crises c ON c.id=ac.crisis_id
+        """SELECT c.id, c.title, c.uf, c.severity FROM abrigo_crises ac JOIN crises c ON c.id=ac.crisis_id
            WHERE ac.abrigo_id=? ORDER BY c.title""", (a["id"],))]
     # abrigados (ADR 0006): só a contagem, nunca dados das pessoas
     a["presentes"] = conn.execute("SELECT COUNT(*) FROM abrigados WHERE abrigo_id=? AND saida_em IS NULL", (a["id"],)).fetchone()[0]
     return a
+
+
+def caixa_em_volta(lat: float, lon: float, km: float = KM_MAPA) -> tuple[float, float, float, float]:
+    """(sul, oeste, norte, leste) da caixa de ~km para cada lado do ponto."""
+    dlat = km / 111.32
+    dlon = km / (111.32 * math.cos(math.radians(lat)))
+    return lat - dlat, lon - dlon, lat + dlat, lon + dlon
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
@@ -133,6 +142,22 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             return completo(conn, abrigo_do_gestor(conn, abrigo_id, u))
         finally:
             conn.close()
+
+    @r.get("/abrigos/{abrigo_id}/mapa")
+    def mapa_do_abrigo(abrigo_id: int, u: dict = Depends(gestor)):
+        """Mapa da tela do abrigo: só este abrigo e as crises ativas na caixa de ~10 km em volta.
+        Nenhum outro abrigo (nem outro do mesmo gestor) e nenhuma pessoa, até existir a regra do mapa público."""
+        conn = conectar()
+        try:
+            a = abrigo_do_gestor(conn, abrigo_id, u)
+        finally:
+            conn.close()
+        sul, oeste, norte, leste = caixa_em_volta(a["lat"], a["lon"])
+        crises = [{k: c.get(k) for k in CAMPOS_CRISE_MAPA} for c in ingestao.crises_ativas(cfg)
+                  if c.get("lat") is not None and c.get("lon") is not None
+                  and sul <= c["lat"] <= norte and oeste <= c["lon"] <= leste]
+        return {"abrigo": {k: a[k] for k in ("id", "nome", "lat", "lon")}, "limites": [[sul, oeste], [norte, leste]],
+                "crises": crises, "municipios": malha.carregar().na_caixa(sul, oeste, norte, leste)}
 
     @r.put("/abrigos/{abrigo_id}")
     def editar_abrigo(abrigo_id: int, d: DadosAbrigo, u: dict = Depends(gestor)):

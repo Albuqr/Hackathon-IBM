@@ -14,9 +14,9 @@ from .merge_brasil import _sql
 
 CRISES = [
     # AC-006.1: duas crises em Porto Alegre (4314902), severidades 2 e 4
-    {"id": "teste-poa-2", "title": "Teste POA sev 2", "lat": -30.03, "lon": -51.22, "severity": 2,
+    {"id": "teste-poa-2", "title": "Teste vendaval fictício em Porto Alegre", "lat": -30.03, "lon": -51.22, "severity": 2,
      "crisis_type": "meteorological", "source": "cemaden", "municipio_ibge": 4314902},
-    {"id": "teste-poa-4", "title": "Teste POA sev 4", "lat": -30.05, "lon": -51.18, "severity": 4,
+    {"id": "teste-poa-4", "title": "Teste enxurrada fictícia em Porto Alegre", "lat": -30.05, "lon": -51.18, "severity": 4,
      "crisis_type": "geological", "source": "cemaden", "municipio_ibge": 4314902},
     # AC-008.1: outra UF e outro tipo
     {"id": "teste-altamira", "title": "Teste Altamira queimada", "lat": -3.2, "lon": -52.2, "severity": 5,
@@ -24,9 +24,9 @@ CRISES = [
     {"id": "teste-caxias", "title": "Teste Caxias do Sul chuva", "lat": -29.17, "lon": -51.18, "severity": 3,
      "crisis_type": "meteorological", "source": "cemaden", "municipio_ibge": 4305108},
     # brasil-app AC-004.1: duas crises na mesma coordenada (Pelotas)
-    {"id": "teste-pelotas-2", "title": "Teste Pelotas sev 2", "lat": -31.77, "lon": -52.34, "severity": 2,
+    {"id": "teste-pelotas-2", "title": "Teste garoa fictícia em Pelotas", "lat": -31.77, "lon": -52.34, "severity": 2,
      "crisis_type": "meteorological", "source": "cemaden", "municipio_ibge": 4314407},
-    {"id": "teste-pelotas-5", "title": "Teste Pelotas sev 5", "lat": -31.77, "lon": -52.34, "severity": 5,
+    {"id": "teste-pelotas-5", "title": "Teste cheia fictícia em Pelotas", "lat": -31.77, "lon": -52.34, "severity": 5,
      "crisis_type": "hydrological", "source": "cemaden", "municipio_ibge": 4314407},
     # brasil-app AC-007.1 / AC-009.1: alerta de área centrado em SC que alcança o RS
     {"id": "teste-aviso-sc-rs", "title": "Teste aviso chuvas SC e RS", "lat": -27.59, "lon": -48.55, "severity": 3,

@@ -30,7 +30,9 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** quem fizer o merge de `fix/security-backlog` com esta branch; não precisa de decisão
   de produto.
 
-## 4. Link da marca no cabeçalho com altura menor que 44px no celular
+## 4. Link da marca no cabeçalho com altura menor que 44px no celular (feito)
+- **Feito (2026-12-08):** os links do cabeçalho (marca, menu, Tema, Sair) têm 44px de altura e largura em qualquer
+  largura; medido em 390px e 1280px na tela "Meu abrigo".
 - **O quê:** o link da marca no cabeçalho tem cerca de 25px de altura em 390px; as demais áreas de toque já têm 44px.
 - **Por quê:** difícil de tocar com o dedo; achado na conferência final (T11).
 - **Quem decide / o que destrava:** só ajuste de CSS; não precisa de decisão de produto.
@@ -70,3 +72,13 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** o `white-space: nowrap` do `.cpf` só foi coberto por teste de código; a conferência visual não foi feita
   (2026-11-23). Em amostra funciona no desktop.
 - **Quem decide / o que destrava:** antes de mostrar a usuários reais em celular.
+
+## 11. Quatro testes de tela (e2e) falham por tempo limite de 30s
+- **O quê:** em `frontend/brasil/tests/e2e/app.spec.mjs`, estes quatro testes param no tempo limite de 30s:
+  - "AC-015.2 sair de uma crise pelo perfil devolve o Inscrever-se ao popup"
+  - "AC-006.2 admin vê Confirmar na notícia; ONG vê Criar campanha e não Confirmar · AC-018.1 pré-preenchido"
+  - "AC-019.1 campanha: convidar e remover voluntário, editar e encerrar"
+  - "AC-015.1 perfil sem localização salva o resto (sem erro de local)"
+- **Por quê:** já falhavam em `704d702`, antes do redesenho de Meu abrigo; a causa não é dele. Ainda não foram
+  corrigidos e precisam de investigação.
+- **Quem decide / o que destrava:** quem investigar a suíte e2e; não precisa de decisão de produto.

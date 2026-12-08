@@ -42,6 +42,7 @@ class Malha:
     def __init__(self, dados: dict):
         self.dados = dados
         self.municipios = {}
+        self._caixas: list[tuple[dict, tuple]] = []
         self._baldes: dict[tuple[int, int], list] = {}
         for f in dados["geojson"]["features"]:
             p = f["properties"]
@@ -49,6 +50,7 @@ class Malha:
             caixa = _caixa(polys)
             item = (p["id"], polys, caixa)
             self.municipios[p["id"]] = p
+            self._caixas.append((f, caixa))
             for x in range(math.floor(caixa[0]), math.floor(caixa[2]) + 1):
                 for y in range(math.floor(caixa[1]), math.floor(caixa[3]) + 1):
                     self._baldes.setdefault((x, y), []).append(item)
@@ -65,6 +67,11 @@ class Malha:
 
     def info(self, cod: int) -> dict | None:
         return self.municipios.get(cod)
+
+    def na_caixa(self, sul: float, oeste: float, norte: float, leste: float) -> dict:
+        """GeoJSON dos municípios cuja caixa cruza a caixa dada (fundo de um mapa pequeno, sem baixar a malha toda)."""
+        return {"type": "FeatureCollection", "features": [
+            f for f, (x0, y0, x1, y1) in self._caixas if x0 <= leste and x1 >= oeste and y0 <= norte and y1 >= sul]}
 
 
 @lru_cache(maxsize=1)

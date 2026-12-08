@@ -62,10 +62,19 @@ Todo `acao(...)` do navegador vai para `POST /brasil/acao/<nome>` e passa pela `
 | POLITICA | API | Tabelas |
 |---|---|---|
 | servidor | `GET /brasil/abrigos`, `GET /brasil/abrigos/{id}` | lê `abrigos`, `abrigo_crises`, `crises`, contagem de `abrigados` |
+| `mapa_abrigo` | `GET /brasil/abrigos/{id}/mapa` | lê `abrigos` (só o dono; outro gestor = 404), `crises` ativas; malha IBGE |
 | `municipio_abrigo` | `GET /brasil/abrigos/municipio` | nenhuma (malha IBGE) |
 | `crises` | `GET /brasil/crises` | lê `crises` |
 | `criar_abrigo`, `editar_abrigo` | `POST /brasil/abrigos`, `PUT /brasil/abrigos/{id}` | escreve `abrigos`, `abrigo_crises` |
 | `dev_verificar_abrigo` | `POST /brasil/dev/abrigos/{id}/verificar` | escreve `abrigos.verificado` |
+
+O painel mostra um abrigo por vez (`?abrigo=<id>`; sem o parâmetro, o primeiro). Com 2+ abrigos aparece o seletor.
+No desktop, resumo à esquerda e mapa à direita; no celular, o mapa em cima (220px). O mapa (Leaflet, como o mapa
+principal, mas sem baixar a malha toda) começa no abrigo com zoom 14 (12 a 16) e não sai da caixa de ~10 km em volta
+dele. A API (`abrigos.py`: `mapa_do_abrigo`) devolve só este abrigo (id, nome, lat, lon), as crises ativas dentro da
+caixa e os municípios IBGE que a cruzam. Nenhum outro abrigo aparece, nem os outros do mesmo gestor, até existir a
+regra do mapa público (E4); pessoas nunca. Abrigo sem coordenadas: aviso com link para editar e nenhum mapa. A linha
+"Marcar como verificado" só aparece com o login de teste ligado e não mostra o nome da variável.
 
 ### `/brasil/abrigo/<id>/pessoas` (`abrigo_pessoas`; `static/pessoas.js`)
 | POLITICA | API | Tabelas |
