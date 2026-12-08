@@ -43,26 +43,31 @@ export const CELULA = Object.freeze({ apagada: LADO * 0.3, acesa: (k) => LADO * 
 
 // Máscara lat/lon dos polígonos (1 = dentro), calculada uma vez; cada redesenho só lê a máscara.
 // passo em graus: 0.04 (~4 km) para o Brasil inteiro, menor para um mapa local.
+// Cada feição é preenchida à parte (par-ímpar só dentro dela, para os buracos): numa malha de municípios vizinhos,
+// um só caminho par-ímpar apagava as faixas onde dois contornos se sobrepõem um pouco.
 export function mascara(features, passo) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const aneis = [];
+  const porFeicao = [];
   for (const f of features) {
-    const g = f.geometry;
+    const g = f.geometry, aneis = [];
     for (const pl of g.type === "Polygon" ? [g.coordinates] : g.coordinates) for (const anel of pl) {
       aneis.push(anel);
       for (const [lon, lat] of anel) { x0 = Math.min(x0, lon); x1 = Math.max(x1, lon); y0 = Math.min(y0, lat); y1 = Math.max(y1, lat); }
     }
+    porFeicao.push(aneis);
   }
   const w = Math.ceil((x1 - x0) / passo) + 1, h = Math.ceil((y1 - y0) / passo) + 1;
   const off = document.createElement("canvas");
   off.width = w; off.height = h;
   const o = off.getContext("2d");
-  o.beginPath();
-  for (const anel of aneis) anel.forEach(([lon, lat], i) => {
-    const x = (lon - x0) / passo, y = (y1 - lat) / passo;
-    i ? o.lineTo(x, y) : o.moveTo(x, y);
-  });
-  o.fill("evenodd");
+  for (const aneis of porFeicao) {
+    o.beginPath();
+    for (const anel of aneis) anel.forEach(([lon, lat], i) => {
+      const x = (lon - x0) / passo, y = (y1 - lat) / passo;
+      i ? o.lineTo(x, y) : o.moveTo(x, y);
+    });
+    o.fill("evenodd");
+  }
   const img = o.getImageData(0, 0, w, h).data;
   const dados = new Uint8Array(w * h);
   for (let p = 0; p < w * h; p++) dados[p] = img[p * 4 + 3] > 0 ? 1 : 0;
