@@ -1,7 +1,8 @@
 // Mapa da tela "Meu abrigo" (frontend/brasil/static/abrigo.js). Rodar: node --test frontend/brasil/tests/abrigo.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opcoesContorno, criseNoPonto } from "../static/abrigo.js";
+import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opcoesContorno, criseNoPonto,
+  municipioNoPonto, alvoDoPonteiro } from "../static/abrigo.js";
 import { estiloMun } from "../static/camadas.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
@@ -85,4 +86,33 @@ test("modo Pixels: o ponto do mouse acha a crise da célula acesa embaixo dele, 
   assert.equal(criseNoPonto(vista, crises, { x: -3, y: 3 }), null);    // fora da grade
   assert.equal(criseNoPonto(vista, crises, { x: 30, y: 3 }), null);
   assert.equal(criseNoPonto(null, crises, { x: 5, y: 7 }), null);      // modo desligado
+});
+
+// dois municípios vizinhos fictícios: um quadrado com um buraco (outro município dentro) e um multipolígono
+const QUADRADO = { type: "Feature", properties: { nome: "Quadrado Fictício", uf: "RS" },
+  geometry: { type: "Polygon", coordinates: [[[-51.3, -30.1], [-51.1, -30.1], [-51.1, -29.9], [-51.3, -29.9], [-51.3, -30.1]],
+    [[-51.22, -30.02], [-51.18, -30.02], [-51.18, -29.98], [-51.22, -29.98], [-51.22, -30.02]]] } };
+const MIOLO = { type: "Feature", properties: { nome: "Miolo Fictício", uf: "RS" },
+  geometry: { type: "MultiPolygon", coordinates: [[[[-51.22, -30.02], [-51.18, -30.02], [-51.18, -29.98], [-51.22, -29.98], [-51.22, -30.02]]],
+    [[[-51.0, -30.1], [-50.9, -30.1], [-50.9, -30.0], [-51.0, -30.1]]]] } };
+
+test("modo Pixels: o município sob o mouse, com buraco e multipolígono; fora da malha, nenhum", () => {
+  const feicoes = [QUADRADO, MIOLO];
+  assert.equal(municipioNoPonto(feicoes, { lat: -30.05, lon: -51.25 }), QUADRADO);
+  assert.equal(municipioNoPonto(feicoes, { lat: -30.0, lon: -51.2 }), MIOLO);       // no buraco do quadrado
+  assert.equal(municipioNoPonto(feicoes, { lat: -30.08, lon: -50.95 }), MIOLO);     // segunda parte do multipolígono
+  assert.equal(municipioNoPonto(feicoes, { lat: -30.05, lon: -51.05 }), null);      // entre os dois
+  assert.equal(municipioNoPonto(feicoes, { lat: -29.5, lon: -51.25 }), null);
+});
+
+test("modo Pixels: a dica é do abrigo em cima dele, da crise na célula acesa e, no resto, do município", () => {
+  // com o mouse, a dica do abrigo é a do próprio marcador; no toque ela fecha sozinha, então vale a nossa
+  assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: true, abrigo: ABRIGO, crise: CHUVA, municipio: QUADRADO }), { tipo: "abrigo" });
+  assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: true, abrigo: ABRIGO, toque: true, crise: CHUVA, municipio: QUADRADO }),
+    { tipo: "abrigo", texto: "Ginásio Fictício" });
+  assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: false, crise: CHUVA, municipio: QUADRADO }),
+    { tipo: "crise", texto: rotuloCrise(CHUVA) });
+  assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: false, crise: null, municipio: QUADRADO }),
+    { tipo: "municipio", texto: "Quadrado Fictício · RS", municipio: QUADRADO });
+  assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: false, crise: null, municipio: null }), { tipo: null });
 });

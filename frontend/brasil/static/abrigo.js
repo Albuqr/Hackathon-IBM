@@ -256,18 +256,6 @@ async function montarMapa(caixa) {
   painelPixels.style.pointerEvents = "none";
   const pixels = motorPixels(mapa, painelPixels, el("canvas", { "aria-hidden": "true", class: "abrigo-pixels" }),
     { feicoes: r.dados.municipios.features, passo: 0.005, crises: () => r.dados.crises, cores: () => cores, ativo: () => modo === "pixels" });
-  // O nome da crise aparece numa dica do Leaflet que segue o mouse (o title do contêiner só aparecia com o mouse
-  // parado); em cima do abrigo vale a dica dele.
-  const dica = L.tooltip({ direction: "top", offset: [0, -8] });
-  mapa.on("mousemove", (e) => {
-    const vista = e.originalEvent.target.closest?.(".marca-abrigo") ? null : pixels.vista();
-    pixels.pairar(focoNoPonto(vista, e.containerPoint));
-    const crise = criseNoPonto(vista, r.dados.crises, e.containerPoint);
-    if (!crise) { mapa.closeTooltip(dica); return; }
-    dica.setLatLng(e.latlng).setContent(textoSeguro(rotuloCrise(crise)));
-    if (!mapa.hasLayer(dica)) mapa.openTooltip(dica);
-  });
-  mapa.on("mouseout zoomstart", () => mapa.closeTooltip(dica));
   // por cima da grade e embaixo do abrigo; sem hover, para não esconder o nome da crise nas células acesas
   const painel = mapa.createPane("contornos");
   painel.style.zIndex = 460;
@@ -275,14 +263,45 @@ async function montarMapa(caixa) {
   const oc = opcoesContorno(() => cores);
   const contorno = L.geoJSON(r.dados.municipios, oc.mun), ufsContorno = L.geoJSON(r.dados.estados, oc.uf);
   const contornos = L.layerGroup([contorno, ufsContorno]);
+  // Pontaria do modo Pixels, num só handler (mouse e toque): o nome numa dica do Leaflet que segue o mouse (o title do
+  // contêiner só aparecia com o mouse parado). Prioridade em alvoDoPonteiro; o município realça como no modo Municípios.
+  const dica = L.tooltip({ direction: "top", offset: [0, -8] });
+  const camadaDe = new Map();
+  contorno.eachLayer((l) => camadaDe.set(l.feature, l));
+  let realce = null;
+  // no toque, o navegador manda mouseout logo depois do click: a dica do toque fica até o próximo toque
+  let toque = false;
+  for (const t of ["pointermove", "pointerdown"]) mapa.getContainer().addEventListener(t, (e) => { toque = e.pointerType !== "mouse"; });
+  const realcar = (camadaMun) => {
+    if (camadaMun === realce) return;
+    if (realce) contorno.resetStyle(realce);
+    realce = camadaMun;
+    realce?.setStyle({ color: cores.munFoco, weight: 1.5 });
+  };
+  const soltar = () => { mapa.closeTooltip(dica); realcar(null); };
+  const apontar = (e) => {
+    if (modo !== "pixels") return soltar();
+    const sobreAbrigo = Boolean(e.originalEvent.target.closest?.(".marca-abrigo"));
+    const vista = sobreAbrigo ? null : pixels.vista();
+    pixels.pairar(focoNoPonto(vista, e.containerPoint));
+    const alvo = alvoDoPonteiro({ sobreAbrigo, abrigo: r.dados.abrigo, toque, crise: criseNoPonto(vista, r.dados.crises, e.containerPoint),
+      municipio: municipioNoPonto(r.dados.municipios.features, { lat: e.latlng.lat, lon: e.latlng.lng }) });
+    realcar(alvo.tipo === "municipio" ? camadaDe.get(alvo.municipio) : null);
+    if (!alvo.texto) { mapa.closeTooltip(dica); return; }
+    dica.setLatLng(e.latlng).setContent(textoSeguro(alvo.texto));
+    if (!mapa.hasLayer(dica)) mapa.openTooltip(dica);
+  };
+  mapa.on("mousemove click", apontar);
+  mapa.on("zoomstart", soltar);
+  mapa.on("mouseout", () => { if (!toque) soltar(); });
   const desenhar = () => {
     camada.clearLayers();
     if (modo === "pixels") { mapa.removeLayer(mun); mapa.removeLayer(ufs); contornos.addTo(mapa); }
     else if (!mapa.hasLayer(mun)) { mapa.removeLayer(contornos); mun.addTo(mapa); ufs.addTo(mapa); }
-    if (modo === "pixels") pixels.desenhar(); else { pixels.limpar(); mapa.closeTooltip(dica); }
+    if (modo === "pixels") pixels.desenhar(); else { pixels.limpar(); soltar(); }
     for (const m of marcas(r.dados, { pixels: modo === "pixels" })) {
       (m.abrigo
-        ? L.marker([m.lat, m.lon], { icon: icone, keyboard: false })
+        ? L.marker([m.lat, m.lon], { icon: icone, keyboard: false }).on("click", apontar)  // o marcador não repassa o click ao mapa
         : L.circleMarker([m.lat, m.lon], { radius: m.raio, fillColor: css(`--tipo-${m.grupo}`), fillOpacity: 0.9,
             color: m.tracejada ? css("--acento") : css("--anel"), weight: m.tracejada ? 1.5 : 1.2, dashArray: m.tracejada ? "3 2" : null }))
         .bindTooltip(textoSeguro(m.rotulo), { direction: "top", offset: [0, -8] })
@@ -300,8 +319,36 @@ async function montarMapa(caixa) {
   document.addEventListener("br:tema", () => {
     cores = lerCores();
     mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf });
-    contorno.setStyle(oc.mun.style); ufsContorno.setStyle(oc.uf.style); desenhar();
+    realce = null; contorno.setStyle(oc.mun.style); ufsContorno.setStyle(oc.uf.style); desenhar();
   });
+}
+
+// O município (feição GeoJSON) que contém o ponto {lat, lon}, ou null. Par-ímpar sobre todos os anéis: buracos ficam fora.
+export function municipioNoPonto(feicoes, { lat, lon }) {
+  const dentroDoAnel = (anel) => {
+    let dentro = false;
+    for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) {
+      const [xi, yi] = anel[i], [xj, yj] = anel[j];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) dentro = !dentro;
+    }
+    return dentro;
+  };
+  for (const f of feicoes) {
+    const g = f.geometry;
+    for (const pl of g.type === "Polygon" ? [g.coordinates] : g.coordinates)
+      if (pl.filter(dentroDoAnel).length % 2 === 1) return f;
+  }
+  return null;
+}
+
+// De quem é a dica no modo Pixels: em cima do abrigo, a dele (a do marcador com o mouse; a nossa no toque, porque a
+// do marcador fecha sozinha); na célula acesa, a da crise; no resto, a do município ("Nome · UF", como no modo
+// Municípios); fora da malha, nenhuma.
+export function alvoDoPonteiro({ sobreAbrigo, abrigo, toque = false, crise, municipio }) {
+  if (sobreAbrigo) return toque ? { tipo: "abrigo", texto: abrigo.nome } : { tipo: "abrigo" };
+  if (crise) return { tipo: "crise", texto: rotuloCrise(crise) };
+  if (municipio) return { tipo: "municipio", texto: `${municipio.properties.nome} · ${municipio.properties.uf}`, municipio };
+  return { tipo: null };
 }
 
 // A crise da célula acesa embaixo do ponto {x, y} (px do mapa), ou null. vista: a última grade desenhada (null = desligado).
