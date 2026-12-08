@@ -574,6 +574,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .pessoa { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 16px 20px; min-width: 0; }
 .grupo .pessoa + .pessoa { border-top: 1px solid var(--linha-suave); }
 .confirma { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.confirma .rotulo, .confirma .erro-campo { flex: 1 1 100%; }  /* data e hora da saída numa linha só dela */
 .pessoa-campos { border: 0; margin: 0; padding: 0 0 18px; display: grid; gap: 12px; min-width: 0; }
 .pessoa-campos + .pessoa-campos { border-top: 1px solid var(--linha-suave); padding-top: 18px; }
 .pessoa-campos legend { font-size: 16px; font-weight: 600; padding: 0; margin-bottom: 4px; }
