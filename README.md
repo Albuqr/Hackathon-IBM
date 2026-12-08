@@ -14,6 +14,33 @@
 
 ---
 
+## Onde paramos (2026-12-08)
+
+**Feito nesta rodada** (em `main` local, ainda sem push):
+- O limite de classificação por ciclo usa as datas de USGS e GDACS (mais recentes primeiro).
+- `.env.example` cobre as variáveis `BRASIL_*`, com teste contra desvio.
+- A busca de abrigados é liberada por abrigo verificado, não por gestor (`docs/adr/0009-busca-liberada-por-abrigo-verificado.md`).
+- Tela Meu abrigo redesenhada. O mapa do abrigo tem zoom 10–12, contornos dos municípios num raio de ~40 km, modos Municípios e Pixels (motor compartilhado com o mapa principal em `frontend/brasil/static/camadas.js`) e mostra o nome da crise e do município ao passar o mouse ou tocar. Não usa servidor de mapas: ninguém de fora vê onde fica o abrigo.
+- Data e hora na chegada e na saída (tela Pessoas). O padrão é "agora"; hora futura é recusada, com folga de 10 min.
+- A linha "SISTEMA ONLINE" saiu de todas as páginas. O status das fontes (`/ingestao/status`) é só para o admin.
+- Os serviços falham fechados: API, frontend e bot não sobem sem `SECRET_KEY` válida (32+ caracteres, diferente da de dev). `/docs` fica desligado fora do modo dev. O login de teste só existe com `CRISIS_MODO_DEV=1` e `BRASIL_DEV_LOGIN=1`. No modo dev, toda página mostra a faixa "Modo de desenvolvimento" (`docs/adr/0004-segredo-da-api-e-encaminhador.md`, atualização 2026-12-08).
+
+**Como rodar local agora:** sem chave, `CRISIS_MODO_DEV=1` é obrigatório. Para o login de teste, também `BRASIL_DEV_LOGIN=1`. Os comandos completos estão em `middleware/brasil/README.md`.
+
+**Testes** (`main` em `8bebec6`): 670 testes Python e 44 Node passando.
+
+**Pendente** (números do `middleware/brasil/BACKLOG.md`):
+- Bloqueiam dados reais: tempo de guarda dos dados de quem saiu (item 1, decisão do cliente sob a LGPD), segurança adiada `fix/security-backlog` (item 9), identidade `X-Brasil-Usuario` sem assinatura (item 13) e `POST /brasil/eventos` sem identidade (item 14).
+- 4 testes e2e falham por tempo limite desde `704d702` (item 11).
+- Modo Pixels do mapa principal sem contornos nem nome ao passar o mouse (item 12, adiado).
+- Decisões pendentes do cliente: CPF opcional, protótipo que precisa de internet, lista de itens maior que a do deck, limites da busca entre abrigos.
+- Não conferido: API real da Anthropic (a camada de LLM nunca foi validada), seletor de data em pt-BR num celular real, CPF em 390px (item 10).
+- O CI não roda os testes Node (`node --test frontend/brasil/tests/*.test.mjs`).
+
+**Próximo passo sugerido:** corrigir os itens 13 e 14 numa branch própria, antes de qualquer dado real. Depois, o teste com o cliente das telas do abrigo.
+
+---
+
 ## Português
 
 ### Índice
