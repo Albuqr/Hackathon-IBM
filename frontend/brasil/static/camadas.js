@@ -303,5 +303,6 @@ export function motorPixels(mapa, painel, tela, { feicoes, passo, crises, cores,
   mapa.on("zoomanim", (e) => transformar(e.center, e.zoom));
   mapa.on("zoom", () => transformar(mapa.getCenter(), mapa.getZoom()));
   mapa.on("moveend resize", pedir);
-  return { desenhar, limpar, pedir, noPonto, pairar, acesos: () => (PIX ? PIX.foco.filter((f) => f >= 0).length : 0) };
+  return { desenhar, limpar, pedir, noPonto, pairar, vista: () => (ativo() ? PIX : null),
+    acesos: () => (PIX ? PIX.foco.filter((f) => f >= 0).length : 0) };
 }

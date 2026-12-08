@@ -3,8 +3,8 @@
 // Cadastro leve para sinal fraco: sem mapa; o local vem do GPS do navegador ou de lat/lon digitados, e a API devolve o município.
 import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
-import { acender, grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
-import { lerCores, estiloMun, camadaMunicipios, camadaUfs, LADO, CELULA, mascara, gradeNaTela, focosNaTela } from "./camadas.js";
+import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPonto } from "./camadas.js";
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
@@ -249,7 +249,25 @@ async function montarMapa(caixa) {
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   const camada = L.layerGroup().addTo(mapa);
   const icone = L.divIcon({ className: "marca-abrigo", iconSize: [22, 22] });
-  const pixels = camadaPixels(mapa, r.dados, () => cores);
+  let modo = "municipios";
+  // Modo Pixels: o mesmo motor do Mapa (camadas.js), com a malha que a API mandou como máscara (~500 m).
+  const painelPixels = mapa.createPane("pixels");
+  painelPixels.style.zIndex = 450;
+  painelPixels.style.pointerEvents = "none";
+  const pixels = motorPixels(mapa, painelPixels, el("canvas", { "aria-hidden": "true", class: "abrigo-pixels" }),
+    { feicoes: r.dados.municipios.features, passo: 0.005, crises: () => r.dados.crises, cores: () => cores, ativo: () => modo === "pixels" });
+  // O nome da crise aparece numa dica do Leaflet que segue o mouse (o title do contêiner só aparecia com o mouse
+  // parado); em cima do abrigo vale a dica dele.
+  const dica = L.tooltip({ direction: "top", offset: [0, -8] });
+  mapa.on("mousemove", (e) => {
+    const vista = e.originalEvent.target.closest?.(".marca-abrigo") ? null : pixels.vista();
+    pixels.pairar(focoNoPonto(vista, e.containerPoint));
+    const crise = criseNoPonto(vista, r.dados.crises, e.containerPoint);
+    if (!crise) { mapa.closeTooltip(dica); return; }
+    dica.setLatLng(e.latlng).setContent(textoSeguro(rotuloCrise(crise)));
+    if (!mapa.hasLayer(dica)) mapa.openTooltip(dica);
+  });
+  mapa.on("mouseout zoomstart", () => mapa.closeTooltip(dica));
   // por cima da grade e embaixo do abrigo; sem hover, para não esconder o nome da crise nas células acesas
   const painel = mapa.createPane("contornos");
   painel.style.zIndex = 460;
@@ -257,12 +275,11 @@ async function montarMapa(caixa) {
   const oc = opcoesContorno(() => cores);
   const contorno = L.geoJSON(r.dados.municipios, oc.mun), ufsContorno = L.geoJSON(r.dados.estados, oc.uf);
   const contornos = L.layerGroup([contorno, ufsContorno]);
-  let modo = "municipios";
   const desenhar = () => {
     camada.clearLayers();
     if (modo === "pixels") { mapa.removeLayer(mun); mapa.removeLayer(ufs); contornos.addTo(mapa); }
     else if (!mapa.hasLayer(mun)) { mapa.removeLayer(contornos); mun.addTo(mapa); ufs.addTo(mapa); }
-    pixels.ligar(modo === "pixels");
+    if (modo === "pixels") pixels.desenhar(); else { pixels.limpar(); mapa.closeTooltip(dica); }
     for (const m of marcas(r.dados, { pixels: modo === "pixels" })) {
       (m.abrigo
         ? L.marker([m.lat, m.lon], { icon: icone, keyboard: false })
@@ -288,61 +305,9 @@ async function montarMapa(caixa) {
 }
 
 // A crise da célula acesa embaixo do ponto {x, y} (px do mapa), ou null. vista: a última grade desenhada (null = desligado).
-export function criseNoPonto(vista, crises, { x, y }) {
-  if (!vista) return null;
-  const { grade, gx0, gy0, foco, focos } = vista;
-  const i = Math.floor((x - gx0) / LADO), j = Math.floor((y - gy0) / LADO);
-  if (i < 0 || j < 0 || i >= grade.cols || j >= grade.lins || foco[j * grade.cols + i] < 0) return null;
-  return crises.find((c) => c.id === focos[foco[j * grade.cols + i]].id) ?? null;
-}
-
-// Modo Pixels: a mesma grade do Mapa (camadas.js), sem a animação; a máscara é a malha que a API mandou.
-// Redesenha no fim de cada movimento e some durante o zoom. O nome da crise aparece no hover, numa dica do Leaflet
-// que segue o mouse: o title do contêiner só aparecia depois de o mouse parar e não trocava de uma crise para outra.
-function camadaPixels(mapa, { municipios, crises }, cores) {
-  const tela = el("canvas", { "aria-hidden": "true", class: "abrigo-pixels" });
-  const painel = mapa.createPane("pixels");
-  painel.style.zIndex = 450;
-  painel.style.pointerEvents = "none";
-  painel.append(tela);
-  const masc = mascara(municipios.features, 0.005);  // graus (~500 m)
-  let ligado = false, vista = null;
-  const dica = L.tooltip({ direction: "top", offset: [0, -8] });
-  function desenhar() {
-    const ctx = tela.getContext("2d");
-    tela.style.visibility = "";
-    if (!ligado) { ctx.clearRect(0, 0, tela.width, tela.height); vista = null; mapa.closeTooltip(dica); return; }
-    const t = mapa.getSize(), dpr = Math.min(window.devicePixelRatio || 1, 2);
-    tela.width = Math.round(t.x * dpr); tela.height = Math.round(t.y * dpr);
-    tela.style.width = t.x + "px"; tela.style.height = t.y + "px";
-    L.DomUtil.setPosition(tela, mapa.containerPointToLayerPoint([0, 0]));
-    const { grade, gx0, gy0 } = gradeNaTela(mapa, masc, t);
-    const focos = focosNaTela(mapa, crises, t, gx0, gy0);
-    const { foco, k } = acender(grade, focos);
-    const c = cores();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    for (let j = 0; j < grade.lins; j++) for (let i = 0; i < grade.cols; i++) {
-      const idx = j * grade.cols + i;
-      if (!grade.dentro[idx]) continue;
-      const acesa = foco[idx] >= 0, tam = acesa ? CELULA.acesa(k[idx]) : CELULA.apagada;
-      ctx.globalAlpha = acesa ? CELULA.alfa(k[idx]) : 1;
-      ctx.fillStyle = acesa ? c.tipo[focos[foco[idx]].grupo] : c.pixel;
-      ctx.fillRect(gx0 + i * LADO + (LADO - tam) / 2, gy0 + j * LADO + (LADO - tam) / 2, tam, tam);
-    }
-    ctx.globalAlpha = 1;
-    vista = { grade, gx0, gy0, foco, focos };
-  }
-  mapa.on("zoomstart", () => { tela.style.visibility = "hidden"; });
-  mapa.on("moveend resize", desenhar);
-  mapa.on("mousemove", (e) => {
-    // em cima do abrigo vale a dica dele
-    const crise = e.originalEvent.target.closest?.(".marca-abrigo") ? null : criseNoPonto(vista, crises, e.containerPoint);
-    if (!crise) { mapa.closeTooltip(dica); return; }
-    dica.setLatLng(e.latlng).setContent(textoSeguro(rotuloCrise(crise)));
-    if (!mapa.hasLayer(dica)) mapa.openTooltip(dica);
-  });
-  mapa.on("mouseout zoomstart", () => mapa.closeTooltip(dica));
-  return { ligar(sim) { ligado = sim; desenhar(); } };
+export function criseNoPonto(vista, crises, ponto) {
+  const f = focoNoPonto(vista, ponto);
+  return f < 0 ? null : crises.find((c) => c.id === vista.focos[f].id) ?? null;
 }
 
 // Painel: seletor de abrigo, mapa e os botões "Marcar como verificado" (só com o login de teste ligado; a API também confere).
