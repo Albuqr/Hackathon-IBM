@@ -3,8 +3,8 @@
 // Cadastro leve para sinal fraco: sem mapa; o local vem do GPS do navegador ou de lat/lon digitados, e a API devolve o município.
 import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
-import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
-import { lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
+import { acender, grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs, LADO, CELULA, mascara, gradeNaTela, focosNaTela } from "./camadas.js";
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
@@ -209,10 +209,10 @@ export function crisesPerto({ abrigo, crises }, km = 10) {
 }
 
 // O que desenhar, de baixo para cima: as crises (cor = tipo, tamanho = severidade, como no mapa) e o abrigo por cima,
-// num quadrado verde para não se confundir com as crises, que são círculos.
-export function marcas({ abrigo, crises }) {
+// num quadrado verde para não se confundir com as crises, que são círculos. No modo Pixels as crises viram pixels.
+export function marcas({ abrigo, crises }, { pixels = false } = {}) {
   return [
-    ...ordemDeDesenho(crises).map((c) => ({ lat: c.lat, lon: c.lon, raio: raioMarcador(c.severity), grupo: grupoDe(c.crisis_type),
+    ...ordemDeDesenho(pixels ? [] : crises).map((c) => ({ lat: c.lat, lon: c.lon, raio: raioMarcador(c.severity), grupo: grupoDe(c.crisis_type),
       tracejada: c.verificacao === "nao_verificada", rotulo: rotuloCrise(c) })),
     { lat: abrigo.lat, lon: abrigo.lon, abrigo: true, rotulo: abrigo.nome },
   ];
@@ -238,9 +238,14 @@ async function montarMapa(caixa) {
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   const camada = L.layerGroup().addTo(mapa);
   const icone = L.divIcon({ className: "marca-abrigo", iconSize: [22, 22] });
+  const pixels = camadaPixels(mapa, r.dados, () => cores);
+  let modo = "municipios";
   const desenhar = () => {
     camada.clearLayers();
-    for (const m of marcas(r.dados)) {
+    if (modo === "pixels") mapa.removeLayer(mun);
+    else if (!mapa.hasLayer(mun)) { mun.addTo(mapa); ufs.bringToFront(); }
+    pixels.ligar(modo === "pixels");
+    for (const m of marcas(r.dados, { pixels: modo === "pixels" })) {
       (m.abrigo
         ? L.marker([m.lat, m.lon], { icon: icone, keyboard: false })
         : L.circleMarker([m.lat, m.lon], { radius: m.raio, fillColor: css(`--tipo-${m.grupo}`), fillOpacity: 0.9,
@@ -250,10 +255,68 @@ async function montarMapa(caixa) {
     }
   };
   desenhar();
+  const botoes = document.querySelectorAll("[data-modo]");
+  for (const b of botoes) b.addEventListener("click", () => {
+    modo = b.dataset.modo;
+    for (const x of botoes) x.setAttribute("aria-pressed", String(x === b));
+    desenhar();
+  });
+  botoes[0]?.parentElement.removeAttribute("hidden");
   document.addEventListener("br:tema", () => {
     cores = lerCores();
     mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf }); desenhar();
   });
+}
+
+// Modo Pixels: a mesma grade do Mapa (camadas.js), sem a animação; a máscara é a malha que a API mandou.
+// Redesenha no fim de cada movimento e some durante o zoom. O nome da crise aparece no hover.
+function camadaPixels(mapa, { municipios, crises }, cores) {
+  const tela = el("canvas", { "aria-hidden": "true", class: "abrigo-pixels" });
+  const painel = mapa.createPane("pixels");
+  painel.style.zIndex = 450;
+  painel.style.pointerEvents = "none";
+  painel.append(tela);
+  const masc = mascara(municipios.features, 0.005);  // graus (~500 m)
+  let ligado = false, vista = null;
+  function desenhar() {
+    const ctx = tela.getContext("2d");
+    tela.style.visibility = "";
+    if (!ligado) { ctx.clearRect(0, 0, tela.width, tela.height); vista = null; return; }
+    const t = mapa.getSize(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+    tela.width = Math.round(t.x * dpr); tela.height = Math.round(t.y * dpr);
+    tela.style.width = t.x + "px"; tela.style.height = t.y + "px";
+    L.DomUtil.setPosition(tela, mapa.containerPointToLayerPoint([0, 0]));
+    const { grade, gx0, gy0 } = gradeNaTela(mapa, masc, t);
+    const focos = focosNaTela(mapa, crises, t, gx0, gy0);
+    const { foco, k } = acender(grade, focos);
+    const c = cores();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let j = 0; j < grade.lins; j++) for (let i = 0; i < grade.cols; i++) {
+      const idx = j * grade.cols + i;
+      if (!grade.dentro[idx]) continue;
+      const acesa = foco[idx] >= 0, tam = acesa ? CELULA.acesa(k[idx]) : CELULA.apagada;
+      ctx.globalAlpha = acesa ? CELULA.alfa(k[idx]) : 1;
+      ctx.fillStyle = acesa ? c.tipo[focos[foco[idx]].grupo] : c.pixel;
+      ctx.fillRect(gx0 + i * LADO + (LADO - tam) / 2, gy0 + j * LADO + (LADO - tam) / 2, tam, tam);
+    }
+    ctx.globalAlpha = 1;
+    vista = { grade, gx0, gy0, foco, focos };
+  }
+  mapa.on("zoomstart", () => { tela.style.visibility = "hidden"; });
+  mapa.on("moveend resize", desenhar);
+  const criseNoPonto = ({ x, y }) => {
+    if (!vista) return null;
+    const { grade, gx0, gy0, foco, focos } = vista;
+    const i = Math.floor((x - gx0) / LADO), j = Math.floor((y - gy0) / LADO);
+    if (i < 0 || j < 0 || i >= grade.cols || j >= grade.lins || foco[j * grade.cols + i] < 0) return null;
+    return crises.find((c) => c.id === focos[foco[j * grade.cols + i]].id);
+  };
+  mapa.on("mousemove", (e) => {
+    const crise = criseNoPonto(e.containerPoint);
+    if (crise) mapa.getContainer().title = rotuloCrise(crise);
+    else mapa.getContainer().removeAttribute("title");
+  });
+  return { ligar(sim) { ligado = sim; desenhar(); } };
 }
 
 // Painel: seletor de abrigo, mapa e os botões "Marcar como verificado" (só com o login de teste ligado; a API também confere).

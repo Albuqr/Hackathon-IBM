@@ -2,15 +2,14 @@
 // Crises são marcadores separados (nada é agregado por município). Dois modos de fundo:
 //   Municípios: malha IBGE neutra, nome no hover.   Pixels: cada crise acende os pixels em volta, pela severidade.
 import { PADRAO, lerFiltros, gravarFiltros, filtrosAtivos, filtrar, numeros, opcoes, ordemDeDesenho,
-  raioMarcador, raioKm, acender, nivel, grupoDe } from "./visao.js";
+  raioMarcador, acender, nivel, grupoDe } from "./visao.js";
 import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO, atualizarStatusColeta } from "./cliente.js";
-import { lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs, LADO, CELULA, mascara, gradeNaTela, focosNaTela } from "./camadas.js";
 
 const CFG = JSON.parse(document.getElementById("br-config").textContent);
 const PAPEL = CFG.papel;
 const $ = (id) => document.getElementById(id);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const LADO = 7;  // passo da grade de pixels, em px de tela
 // ONG escolhendo a crise da nova campanha: o popup troca a ação por "Usar esta crise"
 const ESCOLHER = PAPEL === "org" && new URLSearchParams(location.search).get("escolher") === "1";
 
@@ -235,65 +234,11 @@ const REDUZIR = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let PIX = null;          // { grade, foco, k, focos, gx0, gy0, fundo, acesas, inicio, entradaFundo, centro, zoom, pos }
 let MASCARA = null;      // { w, h, lon0, lat1, passo, dados }
 
-function montarMascara() {
-  const passo = 0.04;  // graus (~4 km)
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const aneis = [];
-  for (const f of M.estados.features) {
-    const g = f.geometry;
-    for (const pl of g.type === "Polygon" ? [g.coordinates] : g.coordinates) for (const anel of pl) {
-      aneis.push(anel);
-      for (const [lon, lat] of anel) { x0 = Math.min(x0, lon); x1 = Math.max(x1, lon); y0 = Math.min(y0, lat); y1 = Math.max(y1, lat); }
-    }
-  }
-  const w = Math.ceil((x1 - x0) / passo) + 1, h = Math.ceil((y1 - y0) / passo) + 1;
-  const off = document.createElement("canvas");
-  off.width = w; off.height = h;
-  const o = off.getContext("2d");
-  o.beginPath();
-  for (const anel of aneis) anel.forEach(([lon, lat], i) => {
-    const x = (lon - x0) / passo, y = (y1 - lat) / passo;
-    i ? o.lineTo(x, y) : o.moveTo(x, y);
-  });
-  o.fill("evenodd");
-  const img = o.getImageData(0, 0, w, h).data;
-  const dados = new Uint8Array(w * h);
-  for (let p = 0; p < w * h; p++) dados[p] = img[p * 4 + 3] > 0 ? 1 : 0;
-  MASCARA = { w, h, lon0: x0, lat1: y1, passo, dados };
-}
-
 function limparPixels() {
   pararLaco();
   ctx2d.clearRect(0, 0, tela.width, tela.height);
   fantasma.style.opacity = "0";
   PIX = null; HOVER.f = HOVER.saindo = -1;
-}
-
-// Grade alinhada ao mundo: a primeira coluna começa no múltiplo de LADO logo à esquerda da tela.
-function gradeNaTela(t) {
-  if (!MASCARA) montarMascara();
-  const min = mapa.getPixelBounds().min;
-  const gx0 = -(((min.x % LADO) + LADO) % LADO), gy0 = -(((min.y % LADO) + LADO) % LADO);
-  const cols = Math.ceil((t.x - gx0) / LADO), lins = Math.ceil((t.y - gy0) / LADO);
-  const colX = new Int32Array(cols), linY = new Int32Array(lins);
-  for (let i = 0; i < cols; i++) colX[i] = Math.floor((mapa.containerPointToLatLng([gx0 + i * LADO + LADO / 2, 0]).lng - MASCARA.lon0) / MASCARA.passo);
-  for (let j = 0; j < lins; j++) linY[j] = Math.floor((MASCARA.lat1 - mapa.containerPointToLatLng([0, gy0 + j * LADO + LADO / 2]).lat) / MASCARA.passo);
-  const dentro = new Uint8Array(cols * lins);
-  for (let j = 0; j < lins; j++) {
-    const y = linY[j];
-    if (y < 0 || y >= MASCARA.h) continue;
-    for (let i = 0; i < cols; i++) {
-      const x = colX[i];
-      if (x >= 0 && x < MASCARA.w) dentro[j * cols + i] = MASCARA.dados[y * MASCARA.w + x];
-    }
-  }
-  return { grade: { cols, lins, lado: LADO, dentro }, gx0, gy0 };
-}
-
-function kmPorPx() {
-  const c = mapa.getSize().divideBy(2);
-  const a = mapa.containerPointToLatLng(c), b = mapa.containerPointToLatLng(c.add([100, 0]));
-  return a.distanceTo(b) / 1000 / 100;
 }
 
 // entrada: "tudo" (abriu o modo), "rapida" (zoom ou filtros: cresce do centro de cada crise) ou "nada" (só arrastou)
@@ -305,16 +250,9 @@ function desenharPixels(entrada = "rapida") {
   tela.style.width = t.x + "px"; tela.style.height = t.y + "px";
   const pos = mapa.containerPointToLayerPoint([0, 0]);
   L.DomUtil.setPosition(tela, pos);
-  const { grade, gx0, gy0 } = gradeNaTela(t);
-  const escala = kmPorPx();
-  const focos = [];
-  for (const c of VISIVEIS) {
-    // alcance em km, mas limitado em px: com zoom alto as crises continuam separadas em vez de inundar a tela
-    const p = mapa.latLngToContainerPoint([c.lat, c.lon]);
-    const r = Math.min(raioKm(c.severity) / escala, LADO * (2.5 + 1.5 * nivel(c.severity)));
-    if (p.x + r < 0 || p.y + r < 0 || p.x - r > t.x || p.y - r > t.y) continue;  // fora da tela
-    focos.push({ id: c.id, sev: c.severity, grupo: grupoDe(c.crisis_type), x: p.x - gx0, y: p.y - gy0, r });
-  }
+  MASCARA ||= mascara(M.estados.features, 0.04);  // graus (~4 km)
+  const { grade, gx0, gy0 } = gradeNaTela(mapa, MASCARA, t);
+  const focos = focosNaTela(mapa, VISIVEIS, t, gx0, gy0);
   const { foco, k } = acender(grade, focos);
   HOVER.f = HOVER.saindo = -1;  // os índices dos focos mudam a cada desenho
   // células apagadas: desenhadas uma vez num canvas de fundo; as acesas são pintadas a cada quadro (animação)
@@ -322,7 +260,7 @@ function desenharPixels(entrada = "rapida") {
   fundo.width = tela.width; fundo.height = tela.height;
   const f = fundo.getContext("2d");
   f.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const apagadas = new Path2D(), base = LADO * 0.3, acesas = [];
+  const apagadas = new Path2D(), base = CELULA.apagada, acesas = [];
   const { cols, lins } = grade, meio = { x: t.x / 2, y: t.y / 2 }, diag = Math.hypot(t.x, t.y);
   for (let j = 0; j < lins; j++) for (let i = 0; i < cols; i++) {
     const idx = j * cols + i;
@@ -373,8 +311,8 @@ function pintar(agora) {
       e = 1 - Math.pow(1 - e, 3);
     }
     const F = focos[c.f];
-    const repouso = LADO * (0.56 + 0.26 * c.k) * e;
-    let tam = repouso, alfa = 0.55 + 0.35 * c.k;
+    const repouso = CELULA.acesa(c.k) * e;
+    let tam = repouso, alfa = CELULA.alfa(c.k);
     const h = c.f === HOVER.f ? dentro : c.f === HOVER.saindo ? fora : 0;
     if (h > 0) {
       const onda = c.f === HOVER.f ? Math.exp(-((((1 - c.k) - anel) / 0.14) ** 2)) : 0;

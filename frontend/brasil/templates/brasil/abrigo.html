@@ -26,7 +26,13 @@
   <div class="abrigo-painel">
     {% if com_mapa %}
     <div class="abrigo-lado">
-      <div class="abrigo-mapa" id="mapa-abrigo" data-abrigo="{{ a.id }}" role="region" aria-label="Mapa do abrigo e das crises ativas perto dele"><p class="dica">Carregando o mapa…</p></div>
+      <div class="abrigo-moldura">
+        <div class="abrigo-mapa" id="mapa-abrigo" data-abrigo="{{ a.id }}" role="region" aria-label="Mapa do abrigo e das crises ativas perto dele"><p class="dica">Carregando o mapa…</p></div>
+        <div class="segmentado modo" role="group" aria-label="Modo do mapa" hidden>
+          <button type="button" data-modo="municipios" aria-pressed="true">Municípios</button>
+          <button type="button" data-modo="pixels" aria-pressed="false">Pixels</button>
+        </div>
+      </div>
       <section class="abrigo-perto" aria-labelledby="t-perto">
         <h3 id="t-perto">Crises ativas a até 10 km</h3>
         <ul class="abrigo-crises" id="crises-perto" aria-live="polite"></ul>

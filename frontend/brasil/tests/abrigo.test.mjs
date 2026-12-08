@@ -31,6 +31,11 @@ test("sem crises perto: só o abrigo", () => {
   assert.equal(marcas({ abrigo: ABRIGO, crises: [] }).length, 1);
 });
 
+test("modo Pixels: as crises viram pixels, então o único marcador é o abrigo", () => {
+  assert.deepEqual(marcas({ abrigo: ABRIGO, crises: [CHUVA, NOTICIA] }, { pixels: true }),
+    [{ lat: ABRIGO.lat, lon: ABRIGO.lon, abrigo: true, rotulo: "Ginásio Fictício" }]);
+});
+
 test("rótulo da crise: 'Crise: <nome> (sev N)', com a severidade arredondada entre 1 e 5", () => {
   assert.equal(rotuloCrise({ title: "Chuva", severity: 3.6 }), "Crise: Chuva (sev 4)");
   assert.equal(rotuloCrise({ title: "Chuva", severity: 9 }), "Crise: Chuva (sev 5)");
