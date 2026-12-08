@@ -198,6 +198,8 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 /* o Leaflet pinta hover e "desligado" (zoom no limite) de #f4f4f4: no escuro virava um bloco branco */
 .leaflet-bar a:hover, .leaflet-bar a:focus { background: var(--cartao-2); }
 .leaflet-bar a.leaflet-disabled { background: var(--cartao); color: var(--tinta-3); }
+/* clicar num município ou numa crise dava foco ao <path> SVG e o Chrome desenhava um retângulo em volta */
+.leaflet-interactive:focus { outline: none; }
 .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--papel-claro) 80%, transparent) !important; color: var(--tinta-3); border-radius: 6px 0 0 0; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--cartao); color: var(--tinta); border-radius: var(--r-medio); box-shadow: var(--sombra); }
 .leaflet-popup-content { margin: 20px; width: 300px !important; font-size: 14px; line-height: 1.45; }
