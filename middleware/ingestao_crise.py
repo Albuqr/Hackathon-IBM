@@ -21,7 +21,7 @@ from middleware.llm import LLMIndisponivel
 log = logging.getLogger(__name__)
 
 LIMITE_POR_CICLO_PADRAO = 30
-_CAMPOS_DATA = ("date", "published", "event_date", "created_at")  # hoje só o EONET traz "date"
+_CAMPOS_DATA = ("date", "published", "event_date", "created_at")  # EONET, USGS e GDACS trazem "date" (UTC, Z)
 
 
 def limite_por_ciclo() -> int:
