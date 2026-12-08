@@ -158,6 +158,19 @@ def test_evento_sem_data_vai_por_ultimo_em_ordem_estavel(app_db, monkeypatch):
     assert vistos == ["t-3", "t-1"]
 
 
+def test_limite_com_coleta_real_classifica_os_mais_recentes_entre_fontes(app_db, rede_gravada, monkeypatch):
+    # Fixtures (2026-11-23): gdacs-WF 16:00:38, usgs-ucz2 15:10:57, gdacs-FL 12:15:51, usgs-ucyd 11:24:31...
+    # O evento no formato do EONET entra no meio; os conflitos fixos não têm data e ficam por último.
+    monkeypatch.setenv("CRISIS_LLM_MAX_POR_CICLO", "4")
+    eonet = {**_evento(0, "2026-11-23T13:00:00Z"), "id": "eonet-1", "source": "eonet"}
+    p = Classificador()
+    r = ingerir(app_db, p, coletar=lambda: app_db._coletar_eventos() + [eonet])
+    vistos = [json.loads(c[1][0].texto.split("<evento_nao_confiavel>")[1].split("</evento_nao_confiavel>")[0])["id"]
+              for c in p.chamadas]
+    assert vistos == ["gdacs-WF1034027", "usgs-us6000ucz2", "eonet-1", "gdacs-FL1104295"]
+    assert r["excedente_por_limite"] == DISTINTOS + 1 - 4
+
+
 def test_ids_existentes_nao_sao_reclassificados_em_ciclos_seguintes(app_db, monkeypatch):
     monkeypatch.setenv("CRISIS_LLM_MAX_POR_CICLO", "2")
     eventos = [_evento(i, f"2026-11-0{i}T00:00:00Z") for i in range(1, 6)]

@@ -9,7 +9,8 @@ import string
 import time
 import asyncio
 import requests
-from datetime import datetime
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import List
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -459,6 +460,29 @@ def save_events(events: List[dict]):
     return {"ok": True, "saved": res["saved"], "errors": res["errors"]}
 
 
+def _data_utc(dt) -> dict:
+    """{"date": ISO 8601 UTC com Z, como o EONET} para ordenar o limite por ciclo; sem data válida -> {}."""
+    if dt is None:
+        return {}
+    if dt.tzinfo is None:  # RFC 822 com "-0000" volta sem fuso; é UTC
+        dt = dt.replace(tzinfo=timezone.utc)
+    return {"date": dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def _data_epoch_ms(ms) -> dict:
+    try:
+        return _data_utc(datetime.fromtimestamp(ms / 1000, timezone.utc))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return {}
+
+
+def _data_rfc822(texto) -> dict:
+    try:
+        return _data_utc(parsedate_to_datetime(texto))
+    except (TypeError, ValueError, IndexError):
+        return {}
+
+
 def _coletar_eventos():
     """Coleta direta (USGS, EONET, GDACS RSS, GDELT e conflitos fixos). Só busca e normaliza: não grava."""
     import defusedxml.ElementTree as ET
@@ -493,7 +517,8 @@ def _coletar_eventos():
                 "urgency": "immediate" if sev >= 4 else "24h",
                 "crisis_type": "seismic",
                 "source": "usgs",
-                "people_affected": 0
+                "people_affected": 0,
+                **_data_epoch_ms(p.get("time")),
             })
         print(f"USGS: {len([e for e in events if e['source']=='usgs'])} eventos")
     except Exception as e:
@@ -572,7 +597,8 @@ def _coletar_eventos():
                 "urgency": "immediate" if sev >= 4 else "24h",
                 "crisis_type": type_map.get(etype, "humanitarian"),
                 "source": "gdacs",
-                "people_affected": 0
+                "people_affected": 0,
+                **_data_rfc822(item.findtext("pubDate", "")),
             })
         print(f"GDACS: {len([e for e in events if e['source']=='gdacs'])} eventos")
     except Exception as e:
