@@ -24,7 +24,7 @@
 {% endblock %}
 {% block scripts %}
 <script type="module">
-import { el, acao, avisar, data as fmt, rotulo, TIPOS, FONTES, atualizarStatusColeta, linkSeguro, toast } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, avisar, data as fmt, rotulo, TIPOS, FONTES, linkSeguro, toast } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
@@ -64,7 +64,7 @@ const etapaColeta = {
       const r = await acao("atualizar_dados");
       prog.hidden = true; b.disabled = false;
       if (!r.ok) return avisar(msg, r.erro);
-      const sc = await acao("status_coleta"); coleta = sc.ok ? sc.dados : coleta; pintarFontes(); atualizarStatusColeta();
+      const sc = await acao("status_coleta"); coleta = sc.ok ? sc.dados : coleta; pintarFontes();
       const falhas = coleta.filter((s) => !s.ok).map((s) => rotulo(FONTES, s.fonte));
       res.replaceChildren(el("div", { class: "numeros" }, [
         el("div", {}, [el("b", { texto: String(r.dados.gravadas) }), el("span", { texto: "crises gravadas" })]),

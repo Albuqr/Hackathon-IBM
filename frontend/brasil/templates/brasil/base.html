@@ -63,11 +63,12 @@
     <main class="principal" id="conteudo">{% block principal %}{% endblock %}</main>
   </div>
 
+  {% set rodape %}{% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}{% endset %}
+  {% if rodape|trim %}
   <footer class="statusbar">
-    <span class="status-online" id="status-sistema">VERIFICANDO…</span>
-    <span class="status-coleta" id="status-coleta">Carregando status da coleta…</span>
-    {% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}
+    {{ rodape }}
   </footer>
+  {% endif %}
 
   <script type="module">
     import { iniciarShell } from "{{ url_for('brasil.static', filename='cliente.js') }}";
