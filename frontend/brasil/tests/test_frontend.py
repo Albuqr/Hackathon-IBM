@@ -42,6 +42,22 @@ def test_dev_login_desligado_da_404(front, monkeypatch):
     assert api.chamadas == []
 
 
+def test_login_de_teste_some_fora_do_modo_dev_mesmo_com_dev_login(front, logar, monkeypatch):
+    monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
+    monkeypatch.delenv("CRISIS_MODO_DEV")
+    cli, api = front
+    html = cli.get("/brasil/entrar").get_data(as_text=True)
+    assert "Só para teste" not in html and "/brasil/dev-login/" not in html
+    assert cli.get("/brasil/dev-login/admin").status_code == 404
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert "data-verificar" not in html and "Marcar como" not in html
+    api.respostas[("POST", "/dev/abrigos/4/verificar")] = (200, {"verificado": True})
+    assert cli.post("/brasil/acao/dev_verificar_abrigo", json={"p": {"abrigo_id": 4}}).status_code == 404
+    assert [c for c in api.chamadas if "/dev/" in c[1]] == []
+
+
 def test_paginas_exigem_login_e_papel(front, logar):
     cli, _ = front
     assert cli.get("/brasil/mapa").headers["Location"].endswith("/brasil/entrar")
@@ -68,7 +84,8 @@ def _casos():
 
 
 @pytest.mark.parametrize("nome,regra,papel", list(_casos()), ids=lambda v: v if isinstance(v, str) else "")
-def test_ac_023_1_politica_do_encaminhador(front, logar, nome, regra, papel):
+def test_ac_023_1_politica_do_encaminhador(front, logar, monkeypatch, nome, regra, papel):
+    monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")  # as ações dev_* só existem com o login de teste
     cli, api = front
     logar(cli, papel, uid=7)
     caminho = regra.caminho.replace("{eu}", "7")

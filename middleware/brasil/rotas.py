@@ -135,9 +135,9 @@ def cadastro(d: Cadastro):
         conn.close()
 
 
-@router.post("/dev/usuario/{perfil}")
 def dev_usuario(perfil: str):
-    """FR-005: cria (se preciso) e devolve o usuário de teste do perfil. Só com BRASIL_DEV_LOGIN=1."""
+    """FR-005: cria (se preciso) e devolve o usuário de teste do perfil. A rota só existe com o login de teste
+    (BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1); a semente de teste chama a função direto."""
     if not CFG.dev_login or perfil not in USUARIOS_TESTE:
         raise HTTPException(404, "Não encontrado")
     t = USUARIOS_TESTE[perfil]
@@ -158,6 +158,10 @@ def dev_usuario(perfil: str):
         return _usuario(conn, uid)
     finally:
         conn.close()
+
+
+if CFG.dev_login:  # fora do modo de desenvolvimento a rota nem existe (404)
+    router.post("/dev/usuario/{perfil}")(dev_usuario)
 
 
 @router.get("/usuarios/{uid}")

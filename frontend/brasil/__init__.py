@@ -11,6 +11,8 @@ from functools import wraps
 from flask import (Blueprint, Response, abort, current_app, jsonify, redirect, render_template, request,
                    session, url_for)
 
+from token_api import modo_dev
+
 from .api_cliente import ApiHttp
 from .encaminhador import Recusa, encaminhar
 
@@ -36,7 +38,8 @@ def como_eu(metodo: str, caminho: str, **kw):
 
 
 def dev_login_ligado() -> bool:
-    return os.environ.get("BRASIL_DEV_LOGIN", "") == "1"
+    """Login de teste: só com BRASIL_DEV_LOGIN=1 e no modo de desenvolvimento (CRISIS_MODO_DEV=1)."""
+    return os.environ.get("BRASIL_DEV_LOGIN", "") == "1" and modo_dev()
 
 
 def exige_login(*papeis):
@@ -111,7 +114,7 @@ def cadastro():
 
 @bp.route("/dev-login/<perfil>")
 def dev_login(perfil):
-    """Login de teste sem senha, só com BRASIL_DEV_LOGIN=1."""
+    """Login de teste sem senha, só com o login de teste ligado (dev_login_ligado)."""
     if not dev_login_ligado() or perfil not in PERFIS:
         abort(404)
     st, d = api()("POST", f"/dev/usuario/{perfil}")
@@ -131,6 +134,8 @@ def sair():
 # ── encaminhador (FR-023) ─────────────────────────────────────────────
 @bp.route("/acao/<nome>", methods=["POST"])
 def acao(nome):
+    if nome.startswith("dev_") and not dev_login_ligado():
+        abort(404)
     if "br_user_id" not in session:
         return jsonify({"detail": "Entre para continuar"}), 401
     if not request.is_json:  # formulário de outro site não chega aqui (CSRF)

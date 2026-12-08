@@ -1,5 +1,5 @@
 // E2E do app Brasil no navegador (Seam 3 da spec brasil-app).
-// Pré-requisito: API + frontend com BRASIL_DEV_LOGIN=1 e o banco semeado por
+// Pré-requisito: API + frontend com CRISIS_MODO_DEV=1 e BRASIL_DEV_LOGIN=1 e o banco semeado por
 // `BRASIL_DB_PATH=… python -m middleware.brasil.semear_teste` (semear antes de cada rodada).
 // Rodar: BASE_URL=http://localhost:5000 node --test --test-concurrency=1 frontend/brasil/tests/e2e/app.spec.mjs
 import { test, before, after } from "node:test";

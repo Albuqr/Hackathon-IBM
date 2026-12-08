@@ -2,7 +2,7 @@
 
 O abrigo funciona assim que é criado, marcado "não verificado". Só o gestor dono vê e edita o abrigo;
 abrigo de outro gestor responde 404 (não revela que existe). A verificação de verdade ainda não existe:
-`POST /dev/abrigos/{id}/verificar` só responde com BRASIL_DEV_LOGIN=1 e sempre 404 em produção.
+`POST /dev/abrigos/{id}/verificar` só existe com BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1; em produção, 404.
 
 `abrigo_do_gestor` é reusado pelos módulos de abrigados e estoque.
 """
@@ -182,13 +182,10 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
-    @r.post("/dev/abrigos/{abrigo_id}/verificar")
     def dev_verificar(abrigo_id: int, x_brasil_usuario: int | None = Header(None)):
-        """Só para testes (BRASIL_DEV_LOGIN=1): alterna verificado/não verificado do próprio abrigo.
-        Sem o login de teste, 404 antes de qualquer outra checagem."""
-        if not cfg.dev_login:
-            raise HTTPException(404, "Não encontrado")
-        u = acesso.identidade(x_brasil_usuario)
+        """Só para testes (login de teste: BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1): alterna verificado/não
+        verificado do próprio abrigo. Sem o login de teste a rota nem é registrada (404)."""
+        u =acesso.identidade(x_brasil_usuario)
         if u["role"] != PAPEL:
             raise HTTPException(404, "Não encontrado")
         conn = conectar()
@@ -202,4 +199,6 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
+    if cfg.dev_login:
+        r.post("/dev/abrigos/{abrigo_id}/verificar")(dev_verificar)
     return r

@@ -56,6 +56,30 @@ def test_ac_005_2_dev_login_desligado_responde_404(api, monkeypatch):
     assert TestClient(app).post("/brasil/dev/usuario/admin").status_code == 404
 
 
+def test_rotas_de_teste_nao_existem_fora_do_modo_dev_mesmo_com_dev_login(api, monkeypatch):
+    import importlib
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
+    monkeypatch.delenv("CRISIS_MODO_DEV")
+    cli, rotas = api
+    def montar():
+        importlib.reload(rotas)  # a API sobe normalmente
+        app = FastAPI()
+        app.include_router(rotas.router)
+        return app
+
+    app = montar()
+    assert not [p for p in app.openapi()["paths"] if "/dev/" in p]  # nem registradas
+    prod = TestClient(app)
+    assert prod.post("/brasil/dev/usuario/admin").status_code == 404
+    assert prod.post("/brasil/dev/abrigos/1/verificar", headers=como(1)).status_code == 404
+    assert prod.get("/brasil/saude").status_code == 200
+    monkeypatch.setenv("CRISIS_MODO_DEV", "1")
+    dev = {"/brasil/dev/usuario/{perfil}", "/brasil/dev/abrigos/{abrigo_id}/verificar"}
+    assert dev <= set(montar().openapi()["paths"])
+
+
 # AC-003.1
 def test_ac_003_1_banco_do_crisis_nao_muda(api, ambiente):
     cli, rotas = api
