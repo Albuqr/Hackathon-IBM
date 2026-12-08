@@ -269,6 +269,32 @@ def test_chegada_sem_pessoas_e_data_invalida_422(cena):
     assert chegar(cli, g1, a1, [{"nome": "Ok Fictício", "nome_mae": "Mãe Ok"}], entrada_em="ontem").status_code == 422
 
 
+FORA_DO_CALENDARIO = ["9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+14:00"]  # em UTC passariam do ano 9999 ou de antes do 1
+
+
+@pytest.mark.parametrize("valor", FORA_DO_CALENDARIO)
+def test_data_fora_do_calendario_em_utc_422_e_nada_e_gravado(cena, valor):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    r = chegar(cli, g1, a1, [{"nome": "Calendário Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=valor)
+    assert r.status_code == 422 and r.json()["detail"].startswith("Data de entrada inválida")
+    pid = cena["chegada"]["pessoas"][0]["id"]
+    s = cli.post(f"/brasil/abrigados/{pid}/saida", json={"saida_em": valor}, headers=como(g1))
+    assert s.status_code == 422 and s.json()["detail"].startswith("Data de saída inválida")
+    assert cli.get(f"/brasil/abrigos/{a1}/lotacao", headers=como(g1)).json()["presentes"] == 3  # nada entrou, ninguém saiu
+
+
+@pytest.mark.parametrize("valor, guardado", [
+    ("2026-11-18T13:05:07.123Z", "2026-11-18T13:05:07+00:00"),
+    ("2026-11-18T09:05:07-04:00", "2026-11-18T13:05:07+00:00"),
+    ("2026-11-18T10:05:07.999999-03:00", "2026-11-18T13:05:07+00:00"),
+])
+def test_entrada_com_z_outro_fuso_ou_fracao_fica_em_utc_com_segundos_inteiros(cena, valor, guardado):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    r = chegar(cli, g1, a1, [{"nome": "Formato Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=valor)
+    assert r.status_code == 200, r.text
+    assert r.json()["pessoas"][0]["entrada_em"] == guardado
+
+
 def test_cpf_em_branco_ou_so_pontuacao_vira_nulo(cena):
     cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
     r = chegar(cli, g1, a1, [{"nome": "Sem Cpf Fictício", "nome_mae": "Mãe Fictícia", "cpf": " .- "}])

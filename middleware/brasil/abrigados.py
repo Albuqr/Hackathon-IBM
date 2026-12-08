@@ -117,7 +117,7 @@ def _data(valor: str | None, campo: str) -> str:
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         d = _em_utc(valor)
-    except ValueError:
+    except (ValueError, OverflowError):  # OverflowError: fuso que leva a data para fora dos anos 1–9999 em UTC
         raise HTTPException(422, f"{campo} inválida: use data e hora ISO (ex.: 2026-11-18T14:30)")
     if d > datetime.now(timezone.utc) + FOLGA_FUTURO:
         raise HTTPException(422, f"A {campo.lower()} não pode estar no futuro")
