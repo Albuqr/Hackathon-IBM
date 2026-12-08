@@ -111,13 +111,16 @@ def _em_utc(iso: str) -> datetime:
 
 def _data(valor: str | None, campo: str) -> str:
     """Data/hora ISO guardada sempre em UTC ("2026-11-18T13:30:00+00:00"), para comparar e ordenar como texto.
-    Vazio = agora; sem fuso = horário de Brasília (é o que o campo de data do navegador manda)."""
+    Vazio = agora; sem fuso = horário de Brasília (a tela manda em UTC, com `Z`). Mais de FOLGA_FUTURO no futuro → 422:
+    uma entrada no futuro deixaria a saída "agora" (padrão) antes dela, e a pessoa não sairia mais."""
     if not valor:
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
         d = _em_utc(valor)
-    except ValueError:
+    except (ValueError, OverflowError):  # OverflowError: fuso que leva a data para fora dos anos 1–9999 em UTC
         raise HTTPException(422, f"{campo} inválida: use data e hora ISO (ex.: 2026-11-18T14:30)")
+    if d > datetime.now(timezone.utc) + FOLGA_FUTURO:
+        raise HTTPException(422, f"A {campo.lower()} não pode estar no futuro")
     return d.isoformat(timespec="seconds")
 
 
@@ -175,9 +178,6 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                 raise HTTPException(422, f"Pessoa {n}: informe o nome e o nome da mãe")
             limpas.append((nome, mae, _cpf(p.cpf, n), list(dict.fromkeys(p.necessidades))))
         entrada = _data(d.entrada_em, "Data de entrada")
-        if _em_utc(entrada) > datetime.now(timezone.utc) + FOLGA_FUTURO:
-            # senão a saída "agora" (padrão) ficaria antes da entrada e a pessoa não sairia mais
-            raise HTTPException(422, "A data de entrada não pode estar no futuro")
         conn = conectar()
         try:
             a = abrigo_do_gestor(conn, abrigo_id, u)

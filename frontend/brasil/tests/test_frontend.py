@@ -540,6 +540,21 @@ def test_busca_de_abrigados_vai_no_corpo_e_nunca_na_url(front, logar):
     assert 'r.dados.aviso' in js and 'r.dados.limite_outros' in js  # dica de nome e sobrenome; limite de outros abrigos
 
 
+def test_data_da_chegada_e_da_saida_passam_pelo_encaminhador_sem_mudar(front, logar):
+    """A tela manda a hora em UTC (`Z`); o encaminhador repassa o corpo como veio, sem tocar na data."""
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("POST", "/abrigos/4/chegadas")] = (200, {"pessoas": [], "lotacao": {}, "avisos": []})
+    api.respostas[("POST", "/abrigados/7/saida")] = (200, {"pessoa": {}, "lotacao": {}})
+    chegada = {"pessoas": [{"nome": "Fulano Fictício", "nome_mae": "Mãe Fictícia", "cpf": None, "necessidades": []}],
+               "entrada_em": "2026-11-18T13:05:00.000Z"}
+    assert cli.post("/brasil/acao/registrar_chegada", json={"p": {"abrigo_id": 4}, "corpo": chegada}).status_code == 200
+    assert api.chamadas[-1] == ("POST", "/abrigos/4/chegadas", 9, chegada, None)
+    saida = {"saida_em": "2026-11-19T10:40:00.000Z"}
+    assert cli.post("/brasil/acao/registrar_saida", json={"p": {"pessoa_id": 7}, "corpo": saida}).status_code == 200
+    assert api.chamadas[-1] == ("POST", "/abrigados/7/saida", 9, saida, None)
+
+
 def test_tela_de_pessoas_nao_usa_dialogos_do_navegador_nem_console():
     import os
     js = open(os.path.join(os.path.dirname(__file__), "..", "static", "pessoas.js"), encoding="utf-8").read()

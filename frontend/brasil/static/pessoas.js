@@ -16,6 +16,35 @@ const juntar = (partes) => partes.filter((p) => p != null && p !== false && p !=
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
 const novaPessoa = () => ({ nome: "", nome_mae: "", cpf: "", necessidades: new Set() });
 
+// ---------- data e hora da chegada e da saída ----------
+// O <input type="datetime-local"> dá a hora local, sem fuso. A tela manda o instante em UTC (toISOString) e a API guarda
+// em UTC: o servidor nunca adivinha o fuso de quem digitou. Campo intocado não manda nada: a API grava a hora do registro.
+export const FOLGA_FUTURO_MS = 10 * 60 * 1000;  // a mesma folga da API (FOLGA_FUTURO): relógio do celular adiantado
+const doisDigitos = (n) => String(n).padStart(2, "0");
+export const valorLocal = (d) =>
+  `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}T${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
+export const atributosDataHora = (agora, desde = null) =>
+  ({ type: "datetime-local", value: valorLocal(agora), max: valorLocal(agora), min: desde ? valorLocal(new Date(desde)) : null, required: true });
+export const dataParaEnviar = (valor, inicial) => (valor === inicial ? null : new Date(valor).toISOString());
+export function erroDataHora(valor, { agora, desde = null, campo }) {
+  const d = new Date(valor);
+  if (!valor || Number.isNaN(d.getTime())) return "Informe a data e a hora.";
+  if (d.getTime() > agora.getTime() + FOLGA_FUTURO_MS) return `A ${campo} não pode estar no futuro.`;
+  if (desde && d < new Date(desde)) return "A saída não pode ser antes da entrada.";
+  return "";
+}
+
+// Campo "Data e hora da <campo>", começando em agora. `valido()` mostra o erro; `valor()` é o que vai para a API.
+function campoDataHora(campo, desde = null) {
+  const attrs = atributosDataHora(new Date(), desde);
+  const input = el("input", attrs);
+  const erro = el("p", { class: "erro-campo", "aria-live": "polite" });
+  const valido = () => !(erro.textContent = erroDataHora(input.value, { agora: new Date(), desde, campo }));
+  input.addEventListener("input", valido);
+  return { nos: [el("label", { class: "rotulo" }, [`Data e hora da ${campo}`, input]), erro], input, valido,
+    valor: () => dataParaEnviar(input.value, attrs.value) };
+}
+
 export function iniciarPessoas({ abrigo, msg }) {
   const lotNum = document.getElementById("lot-num");
   const lotAviso = document.getElementById("lot-aviso");
@@ -37,12 +66,15 @@ export function iniciarPessoas({ abrigo, msg }) {
     botaoSaida.addEventListener("click", () => {
       const sim = el("button", { type: "button", class: "botao botao-primario botao-pequeno", texto: "Confirmar saída" });
       const nao = el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar" });
-      acoes.replaceChildren(el("span", { class: "dica", texto: `Saída de ${p.nome}?` }), sim, nao);
+      const quando = campoDataHora("saída", p.entrada_em);
+      acoes.replaceChildren(el("span", { class: "dica", texto: `Saída de ${p.nome}?` }), ...quando.nos, sim, nao);
       sim.focus();
       nao.addEventListener("click", () => { acoes.replaceChildren(botaoSaida); botaoSaida.focus(); });
       sim.addEventListener("click", async () => {
+        if (!quando.valido()) { quando.input.focus(); return; }
         sim.disabled = true; sim.textContent = "Registrando…";
-        const r = await acao("registrar_saida", { p: { pessoa_id: p.id }, corpo: {} });
+        const saida = quando.valor();
+        const r = await acao("registrar_saida", { p: { pessoa_id: p.id }, corpo: saida ? { saida_em: saida } : {} });
         if (!r.ok) { avisar(msg, r.erro); sim.disabled = false; sim.textContent = "Confirmar saída"; return; }
         avisar(msg, "");
         mostrarLotacao(r.dados.lotacao);
@@ -146,7 +178,7 @@ export function iniciarPessoas({ abrigo, msg }) {
   };
 
   const etapaConfirmar = {
-    nome: "Confirmar", pergunta: "Registrar a chegada?", ajuda: "Confira os nomes. A entrada fica com a hora de agora.",
+    nome: "Confirmar", pergunta: "Registrar a chegada?", ajuda: "Confira os nomes. Se chegaram antes, mude a hora.",
     resumo: () => "",
     corpo(c) {
       const dl = el("dl", { class: "revisao" });
@@ -157,14 +189,19 @@ export function iniciarPessoas({ abrigo, msg }) {
       });
       const rotulo = P.length > 1 ? `Registrar ${P.length} pessoas` : "Registrar chegada";
       const b = continuar(rotulo);
+      const quando = campoDataHora("chegada");
       c.append(
-        P.length > 1 ? el("p", { class: "dica", texto: "Elas ficam juntas como um grupo familiar." }) : null,
+        ...(P.length > 1 ? [el("p", { class: "dica", texto: "Elas ficam juntas como um grupo familiar." })] : []),  // append(null) escreveria "null"
         dl,
+        ...quando.nos,
         linhaAcoes(b, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar })),
       );
       b.addEventListener("click", async () => {
+        if (!quando.valido()) { quando.input.focus(); return; }
         b.disabled = true; b.textContent = "Registrando…";
         const corpo = { pessoas: P.map((p) => ({ nome: p.nome, nome_mae: p.nome_mae, cpf: digitos(p.cpf) || null, necessidades: [...p.necessidades] })) };
+        const entrada = quando.valor();
+        if (entrada) corpo.entrada_em = entrada;
         const r = await acao("registrar_chegada", { p: { abrigo_id: abrigo.id }, corpo });
         if (!r.ok) { avisar(msg, r.erro); b.disabled = false; b.textContent = rotulo; return; }
         const feito = `Chegada registrada: ${plural(r.dados.pessoas.length, "pessoa", "pessoas")}.`;

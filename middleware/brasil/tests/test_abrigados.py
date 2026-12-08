@@ -165,6 +165,73 @@ def test_entrada_no_futuro_422_com_folga_de_10_minutos(cena):
     assert chegar(cli, g1, a1, pessoa, entrada_em=(agora + timedelta(minutes=5)).isoformat()).status_code == 200
 
 
+def _utc(d: datetime) -> str:
+    """Como a API guarda: UTC, até os segundos."""
+    return d.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _iso_navegador(d: datetime) -> str:
+    """Como a tela manda: `Date.toISOString()`, em UTC com milissegundos e `Z`."""
+    return d.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def test_chegada_com_hora_passada_guarda_essa_hora(cena):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    antes = (datetime.now(timezone.utc) - timedelta(hours=3, minutes=20)).replace(second=0, microsecond=0)
+    r = chegar(cli, g1, a1, [{"nome": "Passado Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=_iso_navegador(antes))
+    assert r.status_code == 200, r.text
+    pid = r.json()["pessoas"][0]["id"]
+    assert r.json()["pessoas"][0]["entrada_em"] == _utc(antes)
+    lista = cli.get(f"/brasil/abrigos/{a1}/pessoas", headers=como(g1)).json()["grupos"]
+    assert [p["entrada_em"] for g in lista for p in g["pessoas"] if p["id"] == pid] == [_utc(antes)]
+
+
+def test_saida_com_hora_passada_depois_da_entrada_guarda_essa_hora(cena):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    agora = datetime.now(timezone.utc).replace(microsecond=0)
+    entrada, saida = agora - timedelta(days=2), agora - timedelta(hours=5)
+    r = chegar(cli, g1, a1, [{"nome": "Saída Passada Fictícia", "nome_mae": "Mãe Fictícia"}], entrada_em=_iso_navegador(entrada))
+    pid = r.json()["pessoas"][0]["id"]
+    s = cli.post(f"/brasil/abrigados/{pid}/saida", json={"saida_em": _iso_navegador(saida)}, headers=como(g1))
+    assert s.status_code == 200, s.text
+    assert s.json()["pessoa"]["saida_em"] == _utc(saida) and s.json()["pessoa"]["presente"] is False
+
+
+def test_saida_no_futuro_alem_da_folga_422_e_nada_e_gravado(cena):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    pid = cena["chegada"]["pessoas"][0]["id"]
+    depois = datetime.now(timezone.utc) + timedelta(minutes=11)
+    s = cli.post(f"/brasil/abrigados/{pid}/saida", json={"saida_em": _iso_navegador(depois)}, headers=como(g1))
+    assert s.status_code == 422 and s.json()["detail"] == "A data de saída não pode estar no futuro"
+    assert cli.get(f"/brasil/abrigos/{a1}/lotacao", headers=como(g1)).json()["presentes"] == 3  # continua presente
+    r = chegar(cli, g1, a1, [{"nome": "Futuro Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=_iso_navegador(depois))
+    assert r.status_code == 422 and r.json()["detail"] == "A data de entrada não pode estar no futuro"
+    assert cli.get(f"/brasil/abrigos/{a1}/lotacao", headers=como(g1)).json()["presentes"] == 3
+
+
+def test_hora_futura_dentro_da_folga_vale_na_chegada_e_na_saida(cena):
+    """Celular com o relógio um pouco adiantado: até 10 minutos no futuro ainda vale."""
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    logo = datetime.now(timezone.utc) + timedelta(minutes=9)
+    r = chegar(cli, g1, a1, [{"nome": "Relógio Adiantado Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=_iso_navegador(logo))
+    assert r.status_code == 200, r.text
+    pid = cena["chegada"]["pessoas"][0]["id"]
+    s = cli.post(f"/brasil/abrigados/{pid}/saida", json={"saida_em": _iso_navegador(logo)}, headers=como(g1))
+    assert s.status_code == 200, s.text
+
+
+def test_sem_data_a_chegada_e_a_saida_continuam_sendo_agora(cena):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    antes = datetime.now(timezone.utc).replace(microsecond=0)
+    r = chegar(cli, g1, a1, [{"nome": "Agora Fictício", "nome_mae": "Mãe Fictícia"}])
+    p = r.json()["pessoas"][0]
+    s = cli.post(f"/brasil/abrigados/{p['id']}/saida", headers=como(g1))
+    depois = datetime.now(timezone.utc)
+    assert r.status_code == 200 and s.status_code == 200, (r.text, s.text)
+    for quando in (p["entrada_em"], s.json()["pessoa"]["saida_em"]):
+        assert quando.endswith("+00:00") and antes <= datetime.fromisoformat(quando) <= depois
+
+
 def test_datas_sem_fuso_sao_horario_de_brasilia_e_ficam_em_utc(cena):
     cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
     r = chegar(cli, g1, a1, [{"nome": "Fuso Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em="2026-11-18T10:00-03:00")
@@ -200,6 +267,32 @@ def test_chegada_sem_pessoas_e_data_invalida_422(cena):
     cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
     assert chegar(cli, g1, a1, []).status_code == 422
     assert chegar(cli, g1, a1, [{"nome": "Ok Fictício", "nome_mae": "Mãe Ok"}], entrada_em="ontem").status_code == 422
+
+
+FORA_DO_CALENDARIO = ["9999-12-31T23:59:59-12:00", "0001-01-01T00:00:00+14:00"]  # em UTC passariam do ano 9999 ou de antes do 1
+
+
+@pytest.mark.parametrize("valor", FORA_DO_CALENDARIO)
+def test_data_fora_do_calendario_em_utc_422_e_nada_e_gravado(cena, valor):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    r = chegar(cli, g1, a1, [{"nome": "Calendário Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=valor)
+    assert r.status_code == 422 and r.json()["detail"].startswith("Data de entrada inválida")
+    pid = cena["chegada"]["pessoas"][0]["id"]
+    s = cli.post(f"/brasil/abrigados/{pid}/saida", json={"saida_em": valor}, headers=como(g1))
+    assert s.status_code == 422 and s.json()["detail"].startswith("Data de saída inválida")
+    assert cli.get(f"/brasil/abrigos/{a1}/lotacao", headers=como(g1)).json()["presentes"] == 3  # nada entrou, ninguém saiu
+
+
+@pytest.mark.parametrize("valor, guardado", [
+    ("2026-11-18T13:05:07.123Z", "2026-11-18T13:05:07+00:00"),
+    ("2026-11-18T09:05:07-04:00", "2026-11-18T13:05:07+00:00"),
+    ("2026-11-18T10:05:07.999999-03:00", "2026-11-18T13:05:07+00:00"),
+])
+def test_entrada_com_z_outro_fuso_ou_fracao_fica_em_utc_com_segundos_inteiros(cena, valor, guardado):
+    cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
+    r = chegar(cli, g1, a1, [{"nome": "Formato Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=valor)
+    assert r.status_code == 200, r.text
+    assert r.json()["pessoas"][0]["entrada_em"] == guardado
 
 
 def test_cpf_em_branco_ou_so_pontuacao_vira_nulo(cena):

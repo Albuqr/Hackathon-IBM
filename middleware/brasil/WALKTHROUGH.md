@@ -86,7 +86,7 @@ regra do mapa público (E4); pessoas nunca. Abrigo sem coordenadas: aviso com li
 | `buscar_abrigados` | `POST /brasil/abrigos/{id}/busca` (`{"nome": ...}` no corpo, fora da URL e do log de acesso) | lê `abrigados`, `abrigos`; escreve `buscas_abrigados_log` (só no escopo `todos`) |
 | `lotacao_abrigo` (na política, a tela usa a lotação que vem junto) | `GET /brasil/abrigos/{id}/lotacao` | lê `abrigados` |
 
-`entrada_em` e `saida_em` ficam sempre em UTC (`2026-11-18T13:00:00+00:00`); data sem fuso é horário de Brasília (UTC-03:00). Entrada mais de 10 minutos no futuro é recusada (422), e saída antes da entrada também (422). Chegada em abrigo inativo é recusada (409) com a mensagem para reativar o abrigo antes, e a tela troca o botão "Registrar chegada" pelo link para reativar (decisão c).
+`entrada_em` e `saida_em` ficam sempre em UTC (`2026-11-18T13:00:00+00:00`); data sem fuso é horário de Brasília (UTC-03:00). Entrada ou saída mais de 10 minutos no futuro (`FOLGA_FUTURO`) é recusada (422), e saída antes da entrada também (422). Sem data, vale a hora do registro. A tela tem o campo "Data e hora da chegada" (na etapa Confirmar) e "Data e hora da saída" (na confirmação da saída), começando em agora e com `max` em agora; se o gestor muda a hora, a tela manda o instante em UTC (`toISOString`, com `Z`), e se não mexe, não manda data. Chegada em abrigo inativo é recusada (409) com a mensagem para reativar o abrigo antes, e a tela troca o botão "Registrar chegada" pelo link para reativar (decisão c).
 
 ### `/brasil/abrigo/<id>/estoque` (`abrigo_estoque`; `static/estoque.js`)
 | POLITICA | API | Tabelas |
