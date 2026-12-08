@@ -35,7 +35,7 @@ MIN_LETRAS_PALAVRA = 2  # ...de pelo menos 2 letras cada
 AVISO_NOME_COMPLETO = "Para buscar em outros abrigos, digite nome e sobrenome (pelo menos duas palavras de 2 letras ou mais)."
 MUITAS_BUSCAS = "Você fez muitas buscas em outros abrigos. Tente de novo em até uma hora."
 MAX_NOME_BUSCA = 200  # o mesmo limite do nome no cadastro
-FOLGA_FUTURO = timedelta(minutes=5)  # relógio do celular adiantado; mais que isso é engano
+FOLGA_FUTURO = timedelta(minutes=10)  # relógio do celular adiantado; mais que isso é engano
 INATIVO = "Este abrigo está inativo. Reative o abrigo antes de registrar chegadas."
 # o abrigo não tem contato público: quem achou alguém de outro abrigo fala com a coordenação (ADR 0008)
 CONTATO_OUTRO_ABRIGO = "Entre em contato com a coordenação regional."

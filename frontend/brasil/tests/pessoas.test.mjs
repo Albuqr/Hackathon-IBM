@@ -26,11 +26,11 @@ test("hora mudada vai em UTC: o servidor não adivinha o fuso de quem digitou", 
   assert.equal(dataParaEnviar("2026-11-17T23:15", "2026-11-18T10:07"), "2026-11-18T02:15:00.000Z"); // vira o dia em UTC
 });
 
-test("hora passada vale; futura só até a folga de 5 minutos", () => {
-  assert.equal(FOLGA_FUTURO_MS, 5 * 60 * 1000);
+test("hora passada vale; futura só até a folga de 10 minutos", () => {
+  assert.equal(FOLGA_FUTURO_MS, 10 * 60 * 1000);
   assert.equal(erroDataHora("2026-11-18T08:30", { agora: AGORA, campo: "chegada" }), "");
-  assert.equal(erroDataHora("2026-11-18T10:12", { agora: AGORA, campo: "chegada" }), "");
-  assert.equal(erroDataHora("2026-11-18T10:13", { agora: AGORA, campo: "chegada" }), "A chegada não pode estar no futuro.");
+  assert.equal(erroDataHora("2026-11-18T10:17", { agora: AGORA, campo: "chegada" }), "");
+  assert.equal(erroDataHora("2026-11-18T10:18", { agora: AGORA, campo: "chegada" }), "A chegada não pode estar no futuro.");
   assert.equal(erroDataHora("2026-11-19T10:00", { agora: AGORA, campo: "saída" }), "A saída não pode estar no futuro.");
 });
 

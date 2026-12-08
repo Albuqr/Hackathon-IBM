@@ -155,7 +155,7 @@ def test_abrigo_inativo_de_outro_gestor_continua_404(cena):
     assert chegar(cli, cena["g1"], cena["a2"], [{"nome": "Intruso Fictício", "nome_mae": "Mãe Fictícia"}]).status_code == 404
 
 
-def test_entrada_no_futuro_422_com_folga_de_5_minutos(cena):
+def test_entrada_no_futuro_422_com_folga_de_10_minutos(cena):
     cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
     agora = datetime.now(timezone.utc)
     pessoa = [{"nome": "Futuro Fictício", "nome_mae": "Mãe Fictícia"}]
@@ -200,7 +200,7 @@ def test_saida_com_hora_passada_depois_da_entrada_guarda_essa_hora(cena):
 def test_saida_no_futuro_alem_da_folga_422_e_nada_e_gravado(cena):
     cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
     pid = cena["chegada"]["pessoas"][0]["id"]
-    depois = datetime.now(timezone.utc) + timedelta(minutes=6)
+    depois = datetime.now(timezone.utc) + timedelta(minutes=11)
     s = cli.post(f"/brasil/abrigados/{pid}/saida", json={"saida_em": _iso_navegador(depois)}, headers=como(g1))
     assert s.status_code == 422 and s.json()["detail"] == "A data de saída não pode estar no futuro"
     assert cli.get(f"/brasil/abrigos/{a1}/lotacao", headers=como(g1)).json()["presentes"] == 3  # continua presente
@@ -210,9 +210,9 @@ def test_saida_no_futuro_alem_da_folga_422_e_nada_e_gravado(cena):
 
 
 def test_hora_futura_dentro_da_folga_vale_na_chegada_e_na_saida(cena):
-    """Celular com o relógio um pouco adiantado: até 5 minutos no futuro ainda vale."""
+    """Celular com o relógio um pouco adiantado: até 10 minutos no futuro ainda vale."""
     cli, g1, a1 = cena["cli"], cena["g1"], cena["a1"]
-    logo = datetime.now(timezone.utc) + timedelta(minutes=4)
+    logo = datetime.now(timezone.utc) + timedelta(minutes=9)
     r = chegar(cli, g1, a1, [{"nome": "Relógio Adiantado Fictício", "nome_mae": "Mãe Fictícia"}], entrada_em=_iso_navegador(logo))
     assert r.status_code == 200, r.text
     pid = cena["chegada"]["pessoas"][0]["id"]

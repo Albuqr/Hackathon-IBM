@@ -19,7 +19,7 @@ const novaPessoa = () => ({ nome: "", nome_mae: "", cpf: "", necessidades: new S
 // ---------- data e hora da chegada e da saída ----------
 // O <input type="datetime-local"> dá a hora local, sem fuso. A tela manda o instante em UTC (toISOString) e a API guarda
 // em UTC: o servidor nunca adivinha o fuso de quem digitou. Campo intocado não manda nada: a API grava a hora do registro.
-export const FOLGA_FUTURO_MS = 5 * 60 * 1000;  // a mesma folga da API (FOLGA_FUTURO): relógio do celular adiantado
+export const FOLGA_FUTURO_MS = 10 * 60 * 1000;  // a mesma folga da API (FOLGA_FUTURO): relógio do celular adiantado
 const doisDigitos = (n) => String(n).padStart(2, "0");
 export const valorLocal = (d) =>
   `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}T${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
