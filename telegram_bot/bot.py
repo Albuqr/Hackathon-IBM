@@ -17,7 +17,8 @@ API_URL  = os.environ.get("API_URL", "http://middleware:8000")
 def _sessao_api():
     """Session com o segredo da API (ADR 0004); o token vem do mesmo frontend/token_api.py."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend"))
-    from token_api import cabecalhos
+    from token_api import cabecalhos, conferir_subida
+    conferir_subida(logging.getLogger("crisis.bot"))  # sem SECRET_KEY válida, só sobe no modo de desenvolvimento
     s = _requests.Session()
     s.headers.update(cabecalhos())
     return s

@@ -189,6 +189,20 @@ def test_frontend_no_modo_dev_sobe_sem_chave_com_aviso():
     assert "SUBIU" in out.stdout and "Modo de desenvolvimento" in out.stderr
 
 
+@pytest.mark.parametrize("chave", ["", "hktn26-dev-secret", "curta"])
+def test_bot_nao_sobe_sem_secret_key_valida(chave):
+    from middleware.seguranca import SEM_SEGREDO
+    out = _subir("bot", SECRET_KEY=chave)
+    assert out.returncode != 0 and "SUBIU" not in out.stdout
+    assert SEM_SEGREDO in out.stderr
+
+
+def test_bot_no_modo_dev_sobe_sem_chave_com_aviso_e_sem_token():
+    out = _subir("bot", CRISIS_MODO_DEV="1")
+    assert out.returncode == 0, out.stderr
+    assert "SUBIU -" in out.stdout and "Modo de desenvolvimento" in out.stderr
+
+
 def test_frontend_e_bot_mandam_o_mesmo_token_que_a_api_aceita(monkeypatch):
     """O bot e o frontend usam frontend/token_api.py; a API valida com middleware/seguranca.py."""
     from middleware.seguranca import token
