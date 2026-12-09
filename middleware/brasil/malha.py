@@ -56,6 +56,7 @@ class Malha:
         self.dados = dados
         self.municipios = {}
         self._polys: dict[int, list] = {}
+        self._feicoes: dict[int, dict] = {}
         self._centros: dict[int, tuple[float, float]] = {}
         self._caixas: list[tuple[dict, tuple]] = []
         self._baldes: dict[tuple[int, int], list] = {}
@@ -66,6 +67,7 @@ class Malha:
             item = (p["id"], polys, caixa)
             self.municipios[p["id"]] = p
             self._polys[p["id"]] = polys
+            self._feicoes[p["id"]] = f
             self._caixas.append((f, caixa))
             for x in range(math.floor(caixa[0]), math.floor(caixa[2]) + 1):
                 for y in range(math.floor(caixa[1]), math.floor(caixa[3]) + 1):
@@ -90,6 +92,14 @@ class Malha:
         if cod not in self._centros and cod in self._polys:
             self._centros[cod] = _centroide(self._polys[cod])
         return self._centros.get(cod)
+
+    def feicao(self, cod: int) -> dict | None:
+        """A feição GeoJSON do município, ou None."""
+        return self._feicoes.get(cod)
+
+    def caixa(self, cod: int) -> tuple[float, float, float, float]:
+        """(oeste, sul, leste, norte) do município."""
+        return _caixa(self._polys[cod])
 
     def na_caixa(self, sul: float, oeste: float, norte: float, leste: float, ufs: bool = False) -> dict:
         """GeoJSON dos municípios (ou, com ufs=True, das UFs) cuja caixa cruza a caixa dada

@@ -2,7 +2,7 @@
 
 O Regional escolhe os municípios que cobre (códigos IBGE da malha). Só o Regional confirmado chega aqui.
 
-Quem vê um abrigo (`quem_ve`), com os Regionais confirmados:
+Quem vê um abrigo (`visao`), com os Regionais confirmados:
 - o município do abrigo é coberto: os Regionais que o cobrem;
 - ninguém cobre o município: os Regionais mais próximos, pela distância do abrigo ao centro de área do
   município coberto mais perto (empate só acontece num município dividido);
@@ -26,6 +26,7 @@ from .estoque import normalizar
 
 MUNICIPIOS_POR_REGIONAL = 200
 SUGESTOES = 20
+MARGEM_MAPA = 0.05  # graus em volta da região, para os marcadores não ficarem na borda
 
 
 class Cobertura(BaseModel):
@@ -127,6 +128,18 @@ def _visao_para(v: dict, rid: int) -> dict:
     return d
 
 
+def abrigos_visiveis(conn, rid: int) -> list[tuple[dict, dict]]:
+    """(abrigo, visão) de cada abrigo que o Regional `rid` vê, em ordem de nome."""
+    por_municipio = coberturas(conn)
+    saida = []
+    for linha in conn.execute(SQL_TODOS).fetchall():
+        a = dict(linha)
+        v = visao(conn, a, por_municipio)
+        if rid in v["regionais"]:
+            saida.append((a, v))
+    return saida
+
+
 def abrigo_do_regional(conn, abrigo_id: int, u: dict) -> tuple[dict, dict]:
     """O abrigo e a visão dele, se este Regional o vê. Inexistente ou fora da visão → 404 (não revela)."""
     r = conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone()
@@ -198,19 +211,33 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
+    @r.get("/regional/mapa")
+    def mapa(u: dict = Depends(regional)):
+        """Fundo do mapa do painel: só os municípios cobertos e as UFs em volta, e a vista que cabe a cobertura e os
+        abrigos que o Regional vê (os pontos dos abrigos vêm do painel)."""
+        m = malha.carregar()
+        conn = db.conectar(cfg)
+        try:
+            cods = [x["id"] for x in municipios_do_regional(conn, u["id"])]
+            pontos = [(a["lon"], a["lat"]) for a, _ in abrigos_visiveis(conn, u["id"]) if a["lat"] is not None]
+        finally:
+            conn.close()
+        caixas = [m.caixa(c) for c in cods] + [(x, y, x, y) for x, y in pontos]
+        if not caixas:
+            vazio = {"type": "FeatureCollection", "features": []}
+            return {"municipios": vazio, "estados": vazio, "limites": None}
+        oeste, sul = min(c[0] for c in caixas) - MARGEM_MAPA, min(c[1] for c in caixas) - MARGEM_MAPA
+        leste, norte = max(c[2] for c in caixas) + MARGEM_MAPA, max(c[3] for c in caixas) + MARGEM_MAPA
+        return {"municipios": {"type": "FeatureCollection", "features": [m.feicao(c) for c in cods]},
+                "estados": m.na_caixa(sul, oeste, norte, leste, ufs=True), "limites": [[sul, oeste], [norte, leste]]}
+
     @r.get("/regional/painel")
     def painel(u: dict = Depends(regional)):
         """Abrigos que este Regional vê, com contagens, necessidades, sobras e o motivo de cada um aparecer."""
         conn = db.conectar(cfg)
         try:
-            por_municipio = coberturas(conn)
-            saida = []
-            for linha in conn.execute(SQL_TODOS).fetchall():
-                a = dict(linha)
-                v = visao(conn, a, por_municipio)
-                if u["id"] in v["regionais"]:
-                    saida.append(resumo(conn, a, v, u["id"]))
-            return {"municipios": municipios_do_regional(conn, u["id"]), "abrigos": saida}
+            return {"municipios": municipios_do_regional(conn, u["id"]),
+                    "abrigos": [resumo(conn, a, v, u["id"]) for a, v in abrigos_visiveis(conn, u["id"])]}
         finally:
             conn.close()
 

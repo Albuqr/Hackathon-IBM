@@ -232,6 +232,7 @@ def test_abrigo_fora_da_cobertura_responde_404_igual_ao_inexistente(cena):
 
 
 ROTAS_DO_REGIONAL = [("GET", "/brasil/regional/painel", None), ("GET", "/brasil/regional/municipios", None),
+                     ("GET", "/brasil/regional/mapa", None),
                      ("PUT", "/brasil/regional/municipios", {"municipios": [POA]}),
                      ("GET", "/brasil/municipios/busca?q=porto", None),
                      ("POST", "/brasil/regional/abrigos/{a}/assumir", None),
@@ -285,3 +286,20 @@ def test_cada_inclusao_e_remocao_de_municipio_fica_registrada(cena):
     assert [tuple(x)[:3] for x in linhas] == [(r, CANOAS, "incluiu"), (r, POA, "incluiu"),
                                               (r, ESTEIO, "incluiu"), (r, POA, "removeu")]
     assert all(x["em"] for x in linhas)
+
+
+def test_mapa_do_regional_traz_so_os_municipios_cobertos_e_cabe_os_abrigos(cena):
+    cli, _, ids = cena
+    r = ids["regional"]
+    vazio = cli.get("/brasil/regional/mapa", headers=como(r)).json()
+    assert vazio == {"municipios": {"type": "FeatureCollection", "features": []},
+                     "estados": {"type": "FeatureCollection", "features": []}, "limites": None}
+    cobrir(cli, r, POA, CANOAS)
+    abrigo(cli, ids["gestor"], "eldorado")  # sem Regional: aparece para este, fora da cobertura
+    m = cli.get("/brasil/regional/mapa", headers=como(r)).json()
+    assert {f["properties"]["id"] for f in m["municipios"]["features"]} == {POA, CANOAS}
+    assert "RS" in {f["properties"]["sigla"] for f in m["estados"]["features"]}
+    (sul, oeste), (norte, leste) = m["limites"]
+    for p in (PONTOS["eldorado"], PONTOS["poa"], PONTOS["canoas"]):
+        assert sul < p["lat"] < norte and oeste < p["lon"] < leste
+    assert norte - sul < 2 and leste - oeste < 2  # a região, não o estado inteiro
