@@ -460,7 +460,8 @@ Base URL: `http://localhost:8000` (dev) | `http://middleware:8000` (Docker)
 - Python 3.12 (para desenvolvimento local)
 - (Opcional) `ANTHROPIC_API_KEY` para classificação, chat e previsão; sem ela o núcleo roda degradado. Conta IBM Cloud/watsonx só para o legado (Brasil/tools)
 - Bot Telegram criado via [@BotFather](https://t.me/BotFather)
-- (Opcional) Conta Stadia Maps para tiles de mapa, conta Twilio para WhatsApp
+- Conta Stadia Maps com o domínio de produção cadastrado (o mapa do Crisis não usa chave; veja "Mapa do Crisis" abaixo)
+- (Opcional) Conta Twilio para WhatsApp
 
 #### 1. Clonar e configurar variáveis de ambiente
 
@@ -523,6 +524,20 @@ A suíte roda sem rede e sem chaves (o LLM é substituído por um provedor falso
 #### 5. Deploy em produção com Easypanel
 
 O projeto está configurado para deploy no [Easypanel](https://easypanel.io) com Traefik e Let's Encrypt. O `docker-compose.yml` inclui labels para roteamento automático em `hackathon.albuqr.com`. Certifique-se de que a rede `easypanel-hktn2k26` existe no seu servidor antes de subir.
+
+#### Mapa do Crisis (Stadia Maps)
+
+O mapa do Crisis usa autenticação por domínio da Stadia: a página não leva chave nenhuma. A Stadia só serve o mapa
+para domínios cadastrados no painel dela. Em `localhost` e `127.0.0.1` funciona sem chave e sem cadastro.
+
+Para publicar uma versão sem a antiga `STADIA_API_KEY`, siga esta ordem:
+
+1. Cadastre o domínio de produção (`crisis.albuqr.com`) no painel da Stadia.
+2. Faça o deploy.
+3. Abra o mapa em produção e confira se o fundo do mapa aparece.
+4. Só então revogue a chave antiga no painel da Stadia.
+
+Se o deploy vier antes do cadastro, o mapa fica sem fundo até o cadastro. Acesso pelo IP do servidor não tem mapa.
 
 ---
 
@@ -600,7 +615,6 @@ Lista completa e padrões em [`.env.example`](.env.example). Variáveis do núcl
 | `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
-| `STADIA_API_KEY` | Chave para tiles Stadia Maps | Stadia Maps tile API key | `your-stadia-key` |
 | `VPS_API_URL` | URL base da API de produção (VPS) | Production VPS API base URL | `http://your-server:port` |
 | `TWILIO_ACCOUNT_SID` | Account SID do Twilio (WhatsApp) | Twilio Account SID | `ACxxxxxxxx` |
 | `TWILIO_AUTH_TOKEN` | Auth token do Twilio | Twilio Auth Token | `your-auth-token` |
@@ -1034,7 +1048,8 @@ Base URL: `http://localhost:8000` (dev) | `http://middleware:8000` (Docker)
 - Python 3.12 (for local development)
 - (Optional) `ANTHROPIC_API_KEY` for classification, chat and forecasting; without it the core runs degraded. IBM Cloud/watsonx account only for the legacy parts (Brasil/tools)
 - Telegram bot created via [@BotFather](https://t.me/BotFather)
-- (Optional) Stadia Maps account for map tiles, Twilio account for WhatsApp
+- Stadia Maps account with the production domain registered (the Crisis map uses no key; see "Crisis map" below)
+- (Optional) Twilio account for WhatsApp
 
 #### 1. Clone and configure environment variables
 
@@ -1097,6 +1112,20 @@ The suite runs without network or keys (the LLM is replaced by a fake provider).
 #### 5. Production deployment with Easypanel
 
 The project is configured for deployment on [Easypanel](https://easypanel.io) with Traefik and Let's Encrypt. The `docker-compose.yml` includes routing labels for automatic HTTPS at `hackathon.albuqr.com`. Ensure the `easypanel-hktn2k26` network exists on your server before deploying.
+
+#### Crisis map (Stadia Maps)
+
+The Crisis map uses Stadia's domain-based authentication: the page carries no key. Stadia only serves the map to
+domains registered in its dashboard. On `localhost` and `127.0.0.1` it works with no key and no registration.
+
+To ship a version without the old `STADIA_API_KEY`, follow this order:
+
+1. Register the production domain (`crisis.albuqr.com`) in the Stadia dashboard.
+2. Deploy.
+3. Open the map in production and check that the map background shows.
+4. Only then revoke the old key in the Stadia dashboard.
+
+If you deploy before registering, the map has no background until you register. Access by the server's IP has no map.
 
 ---
 
@@ -1174,7 +1203,6 @@ Full list and defaults in [`.env.example`](.env.example). Core variables (no wat
 | `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
-| `STADIA_API_KEY` | Chave para tiles Stadia Maps | Stadia Maps tile API key | `your-stadia-key` |
 | `VPS_API_URL` | URL base da API de produção (VPS) | Production VPS API base URL | `http://your-server:port` |
 | `TWILIO_ACCOUNT_SID` | Account SID do Twilio (WhatsApp) | Twilio Account SID | `ACxxxxxxxx` |
 | `TWILIO_AUTH_TOKEN` | Auth token do Twilio | Twilio Auth Token | `your-auth-token` |

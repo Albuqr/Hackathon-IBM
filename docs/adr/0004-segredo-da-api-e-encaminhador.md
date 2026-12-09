@@ -1,5 +1,5 @@
 # 0004 — Segredo da API, identidade encaminhada e encaminhador do Brasil
-status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada) e em 2026-12-08 (falha fechada)
+status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador)
 
 ## Context
 A porta da API está publicada (docker-compose `8001:8000`; as tools do watsonx gravam pelo IP público). A API do Crisis e a do Brasil aceitavam qualquer `user_id` no corpo, então quem alcançasse a porta agia como qualquer usuário, inclusive admin. No frontend do Brasil, ~17 rotas JSON rasas repetiam "pôr o usuário da sessão e checar papel" e discordavam da API sobre quem pode o quê (relatório de arquitetura, candidato 2). O dono pediu para corrigir no Brasil e no Crisis original, sem criar variável nova ("a chave já existe no .env").
@@ -35,6 +35,17 @@ A exceção temporária (`TRANSICAO`) foi removida de `middleware/seguranca.py`:
   `/brasil/dev-login/...` e nas ações `dev_*` do encaminhador.
 - A regra está em `middleware/seguranca.py` e na cópia `frontend/token_api.py` (o frontend e o bot não levam o pacote
   `middleware`); um teste garante que as duas concordam.
+
+## Atualização 2026-12-09: nenhuma chave ou token chega ao navegador
+- **Regra:** nenhuma chave ou token chega ao navegador, nunca. Vale para o HTML, o JS e o JSON de toda resposta, para
+  o `br-config` embutido na página e para os cabeçalhos.
+- **Teste:** `frontend/brasil/tests/test_nada_secreto_no_navegador.py` abre todas as páginas GET do Crisis e do Brasil
+  em todos os perfis, os arquivos estáticos e todas as ações do encaminhador. Confere que nenhuma resposta traz o
+  valor do `SECRET_KEY`, do `ANTHROPIC_API_KEY` ou do `X-Crisis-Token`, nem o texto `api_key=`.
+- **Mapa do Crisis:** a `STADIA_API_KEY` ia na URL das imagens do mapa, visível para qualquer visitante. Saiu do código.
+  O mapa usa a autenticação por domínio da Stadia: o domínio de produção precisa estar cadastrado no painel dela. Em
+  `localhost` funciona sem chave. A ordem de deploy (cadastrar, publicar, conferir, revogar a chave antiga) está no
+  README, em "Mapa do Crisis".
 
 ## Consequences
 Positivo: a porta publicada deixa de dar acesso; a política de acesso do Brasil fica numa tabela com um teste por linha. Negativo: frontend, middleware e bot precisam do mesmo `SECRET_KEY`; as tools do watsonx precisam ser republicadas com o token antes de tirar a exceção do `/save_events`. Trocar o `SECRET_KEY` também desloga as sessões do Flask, porque é a mesma chave.
