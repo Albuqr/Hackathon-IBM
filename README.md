@@ -21,6 +21,7 @@
 - O mapa do Crisis não leva mais a `STADIA_API_KEY`: usa a autenticação por domínio da Stadia. A ordem de deploy está em "Mapa do Crisis", abaixo.
 - A identidade do Brasil (`X-Brasil-Usuario`) é assinada pelo frontend com a `BRASIL_IDENTIDADE_KEY` (só na API e no frontend, nunca no bot) e vale por 60 s. A sessão do Flask usa uma chave derivada dela; o cookie é `HttpOnly` e, fora do modo dev, `Secure` (item 13).
 - `POST /brasil/eventos` exige o `BRASIL_INGESTAO_TOKEN`, valida o corpo (422 se um item for inválido), grava notícia sempre como não verificada e só grava e atualiza. Evento sem validade recebe a da fonte (`VALIDADE_POR_FONTE`) (item 14).
+- Uma crise nunca é sobrescrita por evento de outra fonte: o evento é recusado e contado em `fonte_divergente`. Notícia confirmada ou descartada pelo admin fica congelada; a confirmada sai do mapa 7 dias depois da última visita da fonte (item 15).
 
 **Para o próximo deploy:**
 1. Gere a `BRASIL_IDENTIDADE_KEY` e ponha na API e no frontend. Sem ela, os dois não sobem.
@@ -30,11 +31,12 @@
 
 **Como rodar local agora:** `CRISIS_MODO_DEV=1` dispensa as chaves. Para o login de teste, também `BRASIL_DEV_LOGIN=1`. Os comandos completos estão em `middleware/brasil/README.md`.
 
-**Testes** (`main` em `2c13a15`): 758 testes Python e 44 Node passando.
+**Testes** (`main` em `cd98ea0`): 772 testes Python e 44 Node passando.
 
 **Pendente** (números do `middleware/brasil/BACKLOG.md`):
 - Bloqueiam dados reais: tempo de guarda dos dados de quem saiu (item 1, decisão do cliente sob a LGPD) e segurança adiada `fix/security-backlog` (item 9).
-- A gravação de crise não confere a fonte nem protege notícia confirmada (item 15, em desenho).
+- Notícias confirmadas antes do item 15 ficam com validade vazia até a fonte vê-las de novo. Dar validade a todas de uma vez é um UPDATE em massa: precisa de autorização escrita do tech lead.
+- Decidir: a rota do admin confirma e descarta qualquer crise, não só notícia. Recusas por fonte divergente não aparecem na tela do admin.
 - 4 testes e2e falham por tempo limite desde `704d702` (item 11).
 - Modo Pixels do mapa principal sem contornos nem nome ao passar o mouse (item 12, adiado).
 - Decisões pendentes do cliente: CPF opcional, protótipo que precisa de internet, lista de itens maior que a do deck, limites da busca entre abrigos.
@@ -42,7 +44,7 @@
 - O CI não roda os testes Node (`node --test frontend/brasil/tests/*.test.mjs`).
 - O `docker-compose.yml` roteia o frontend para `hackathon.albuqr.com`, e o público usa `crisis.albuqr.com`. Se os dois abrem o Crisis, os dois precisam estar na Stadia.
 
-**Próximo passo sugerido:** item 15. Depois, o teste com o cliente das telas do abrigo.
+**Próximo passo sugerido:** o teste com o cliente das telas do abrigo.
 
 ---
 
