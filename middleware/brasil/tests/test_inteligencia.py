@@ -11,11 +11,12 @@ import yaml
 from middleware.brasil import assistentes, ingestao, noticias, orquestracao
 from middleware.brasil.orquestracao.claude import ClaudeProvedor
 from middleware.brasil.orquestracao.local import LocalProvedor
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 
 def como(uid) -> dict:
     """Cabeçalho de identidade que o encaminhador do frontend manda (ADR 0004)."""
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 AGORA = datetime.now(timezone.utc).replace(microsecond=0)  # relativo a hoje: a rota de não verificadas usa o relógio real

@@ -1,5 +1,5 @@
 # 0004 — Segredo da API, identidade encaminhada e encaminhador do Brasil
-status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador)
+status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador; identidade assinada)
 
 ## Context
 A porta da API está publicada (docker-compose `8001:8000`; as tools do watsonx gravam pelo IP público). A API do Crisis e a do Brasil aceitavam qualquer `user_id` no corpo, então quem alcançasse a porta agia como qualquer usuário, inclusive admin. No frontend do Brasil, ~17 rotas JSON rasas repetiam "pôr o usuário da sessão e checar papel" e discordavam da API sobre quem pode o quê (relatório de arquitetura, candidato 2). O dono pediu para corrigir no Brasil e no Crisis original, sem criar variável nova ("a chave já existe no .env").
@@ -46,6 +46,29 @@ A exceção temporária (`TRANSICAO`) foi removida de `middleware/seguranca.py`:
   O mapa usa a autenticação por domínio da Stadia: o domínio de produção precisa estar cadastrado no painel dela. Em
   `localhost` funciona sem chave. A ordem de deploy (cadastrar, publicar, conferir, revogar a chave antiga) está no
   README, em "Mapa do Crisis".
+
+## Atualização 2026-12-09: identidade do Brasil assinada (item 13 do BACKLOG)
+- **Problema:** `X-Brasil-Usuario` era um id puro. Quem tinha o token da API agia como qualquer usuário, inclusive o
+  admin, só trocando o número.
+- **Chave nova, `BRASIL_IDENTIDADE_KEY`:** 32+ caracteres, diferente do padrão de dev e do `SECRET_KEY`. Fica só na
+  API e no frontend; o bot não tem. Fora do modo dev, sem ela válida, a API e o frontend não sobem; com a API no ar e a
+  chave inválida, as rotas do Brasil que pedem identidade respondem 503. No modo dev vale a chave fixa
+  `hktn26-dev-identidade`.
+- **Formato:** `X-Brasil-Usuario: <id>.<expira>.<hmac>`. O `hmac` é HMAC-SHA256 sobre `<id>|<expira>`, com uma subchave
+  HMAC(`BRASIL_IDENTIDADE_KEY`, "brasil-identidade-v1"). Só o frontend assina (`frontend/token_api.py`), a cada
+  chamada, com validade de 60 s. A API confere com `compare_digest` (`middleware/seguranca.py`, `Acesso.identidade`).
+- **Recusa com 401:** cabeçalho ausente, formato inválido, id trocado, assinatura adulterada ou de outra chave,
+  identidade expirada ou com validade mais de 120 s no futuro.
+- **Sessão do Flask:** a chave passou a ser HMAC(`BRASIL_IDENTIDADE_KEY`, "flask-session-v1"), não mais o `SECRET_KEY`.
+  Assim quem tem só o `SECRET_KEY` (o bot) não forja um cookie de sessão. Cada uso tem a sua subchave. Ao publicar,
+  todo mundo precisa entrar de novo uma vez. Trocar a `BRASIL_IDENTIDADE_KEY` também desloga todo mundo.
+- **Cookie de sessão:** `HttpOnly` e `SameSite=Lax` sempre; `Secure` fora do modo dev (no modo dev, sem `Secure`,
+  para funcionar em `http://localhost`).
+- **Log:** o valor de `X-Brasil-Usuario` nunca vai para o log; as mensagens de erro não o repetem.
+- **O que é preciso para agir como outro usuário:** o token da API e a `BRASIL_IDENTIDADE_KEY`, ou a sessão logada da
+  própria pessoa. Uma identidade capturada vale por até 60 s.
+- **Teste:** `middleware/brasil/tests/test_identidade_assinada.py`; o teste do navegador também confere que nenhuma
+  resposta traz a `BRASIL_IDENTIDADE_KEY`, a chave da sessão ou um `X-Brasil-Usuario` assinado.
 
 ## Consequences
 Positivo: a porta publicada deixa de dar acesso; a política de acesso do Brasil fica numa tabela com um teste por linha. Negativo: frontend, middleware e bot precisam do mesmo `SECRET_KEY`; as tools do watsonx precisam ser republicadas com o token antes de tirar a exceção do `/save_events`. Trocar o `SECRET_KEY` também desloga as sessões do Flask, porque é a mesma chave.

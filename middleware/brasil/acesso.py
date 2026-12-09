@@ -1,9 +1,12 @@
 """Quem está chamando a API do Brasil (ADR 0004, FR-024).
 
-O frontend encaminha a identidade da sessão no cabeçalho X-Brasil-Usuario; a chamada só chega
-aqui com o segredo da API (middleware/seguranca.py). O papel vem do brasil.db, nunca do corpo.
+O frontend encaminha a identidade da sessão no cabeçalho X-Brasil-Usuario, assinada com a
+BRASIL_IDENTIDADE_KEY e válida por 60 s ("<id>.<expira>.<hmac>"); a chamada só chega aqui com o segredo da API
+(middleware/seguranca.py). O papel vem do brasil.db, nunca do corpo. O valor do cabeçalho nunca vai para o log.
 """
 from fastapi import Depends, Header, HTTPException
+
+from middleware.seguranca import chave_identidade, conferir_identidade
 
 from . import db
 from .config import Config
@@ -15,12 +18,18 @@ class Acesso:
     def __init__(self, cfg: Config):
         self.cfg = cfg
 
-        def identidade(x_brasil_usuario: int | None = Header(None)) -> dict:
+        def identidade(x_brasil_usuario: str | None = Header(None)) -> dict:
             if x_brasil_usuario is None:
                 raise HTTPException(401, "Entre para continuar")
+            chave = chave_identidade()  # relida a cada pedido, como o SECRET_KEY
+            if chave is None:
+                raise HTTPException(503, "Serviço indisponível: BRASIL_IDENTIDADE_KEY inválida")
+            uid = conferir_identidade(x_brasil_usuario, chave)
+            if uid is None:
+                raise HTTPException(401, "Identidade inválida ou expirada; entre de novo")
             conn = db.conectar(cfg)
             try:
-                u = conn.execute("SELECT id, role FROM users WHERE id=?", (x_brasil_usuario,)).fetchone()
+                u = conn.execute("SELECT id, role FROM users WHERE id=?", (uid,)).fetchone()
             finally:
                 conn.close()
             if not u:

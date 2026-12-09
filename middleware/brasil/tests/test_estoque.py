@@ -3,12 +3,13 @@ import pytest
 
 from middleware.brasil import db, orquestracao
 from middleware.brasil.estoque import duplicados, normalizar
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 POA = {"lat": -30.0346, "lon": -51.2177}
 
 
 def como(uid) -> dict:
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 
 @pytest.fixture

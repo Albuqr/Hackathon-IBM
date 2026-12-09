@@ -5,6 +5,7 @@ import pytest
 
 from middleware.brasil import db
 from middleware.brasil.abrigados import AVISO_NOME_COMPLETO, MUITAS_BUSCAS, nome_busca
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 POA = {"lat": -30.0346, "lon": -51.2177}      # Porto Alegre
 CANOAS = {"lat": -29.9177, "lon": -51.1836}   # Canoas
@@ -18,7 +19,7 @@ DADOS_PESSOAIS = ("nome_mae", "cpf", "Maria Fictícia", "12345678901", "Pedrinho
 
 
 def como(uid) -> dict:
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 
 def abrigo(cli, uid, capacidade=120, **kw) -> int:

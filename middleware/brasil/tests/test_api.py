@@ -6,11 +6,12 @@ import pytest
 
 
 from middleware.brasil import ingestao
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 
 def como(uid) -> dict:
     """Cabeçalho de identidade que o encaminhador do frontend manda (ADR 0004)."""
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 AGORA = datetime(2026, 10, 16, 12, tzinfo=timezone.utc)
 
@@ -62,6 +63,7 @@ def test_rotas_de_teste_nao_existem_fora_do_modo_dev_mesmo_com_dev_login(api, mo
     from fastapi.testclient import TestClient
     monkeypatch.setenv("BRASIL_DEV_LOGIN", "1")
     monkeypatch.delenv("CRISIS_MODO_DEV")
+    monkeypatch.setenv("BRASIL_IDENTIDADE_KEY", "i" * 40)  # fora do modo dev, a identidade só se assina com a chave
     cli, rotas = api
     def montar():
         importlib.reload(rotas)  # a API sobe normalmente
