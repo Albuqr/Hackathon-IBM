@@ -32,7 +32,7 @@
         <span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span>
       </a>
       <nav class="menu" id="menu" aria-label="Navegação">
-        <a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>Mapa</a>
+        {% if br_role != 'gestor_regional' %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>Mapa</a>{% endif %}
         {% if br_role == 'volunteer' %}
           <a href="{{ url_for('brasil.perfil') }}" {{ 'aria-current=page' if atual == 'brasil.perfil' }}>Começar</a>
           <a href="{{ url_for('brasil.minhas_campanhas') }}" {{ 'aria-current=page' if atual == 'brasil.minhas_campanhas' }}>Minhas campanhas<span class="badge" id="badge-convites" hidden></span></a>
@@ -41,6 +41,8 @@
           <a href="{{ url_for('brasil.ong_nova') }}" {{ 'aria-current=page' if atual == 'brasil.ong_nova' }}>Nova campanha</a>
         {% elif br_role == 'gestor_abrigo' %}
           <a href="{{ url_for('brasil.abrigo') }}" {{ 'aria-current=page' if atual and atual.startswith('brasil.abrigo') }}>Meu abrigo</a>
+        {% elif br_role == 'gestor_regional' %}
+          <a href="{{ url_for('brasil.regional') }}" {{ 'aria-current=page' if atual == 'brasil.regional' }}>Minha região</a>
         {% elif br_role == 'admin' %}
           <a href="{{ url_for('brasil.admin') }}" {{ 'aria-current=page' if atual == 'brasil.admin' }}>Rotina</a>
           <a href="{{ url_for('brasil.previsoes') }}" {{ 'aria-current=page' if atual == 'brasil.previsoes' }}>Previsões</a>

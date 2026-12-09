@@ -79,7 +79,7 @@ def _casos():
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
     pol = import_module("brasil.encaminhador").POLITICA
     for nome, regra in pol.items():
-        for papel in ("volunteer", "org", "admin", "gestor_abrigo"):
+        for papel in ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional"):
             yield nome, regra, papel
 
 

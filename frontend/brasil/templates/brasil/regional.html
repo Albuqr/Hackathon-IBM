@@ -1,0 +1,20 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Minha região · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <div class="pagina-cabeca"><h1>Minha região</h1></div>
+  {% if eu.status == 'confirmado' %}
+  <section class="cartao" aria-labelledby="t-status">
+    <h2 id="t-status">Cadastro confirmado.</h2>
+    <p>{{ eu.orgao }}. Em seguida você escolhe os municípios que cobre e passa a ver os abrigos deles.</p>
+  </section>
+  {% else %}
+  <section class="cartao" aria-labelledby="t-status">
+    <h2 id="t-status">Cadastro em análise.</h2>
+    <p>{{ eu.orgao }}. Seu cadastro de Gestor Regional espera a confirmação da coordenação. Depois de confirmado, você escolhe os municípios que cobre e passa a ver os abrigos deles.</p>
+    <p class="dica">Nada mais aparece aqui até lá.</p>
+  </section>
+  {% endif %}
+</div></div>
+{% endblock %}
