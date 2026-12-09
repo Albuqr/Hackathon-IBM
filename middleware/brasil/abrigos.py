@@ -182,7 +182,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
-    def dev_verificar(abrigo_id: int, x_brasil_usuario: int | None = Header(None)):
+    def dev_verificar(abrigo_id: int, x_brasil_usuario: str | None = Header(None)):
         """Só para testes (login de teste: BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1): alterna verificado/não
         verificado do próprio abrigo. Sem o login de teste a rota nem é registrada (404)."""
         u =acesso.identidade(x_brasil_usuario)

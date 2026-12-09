@@ -93,7 +93,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** adiado pelo João (2026-12-08); o cliente vai testar as telas do abrigo, não o mapa
   principal. Não precisa de decisão de produto para fazer.
 
-## 13. Identidade do usuário sem assinatura (`X-Brasil-Usuario`)
+## 13. Identidade do usuário sem assinatura (`X-Brasil-Usuario`) (feito)
+- **Feito (2026-12-09):** o frontend assina a identidade com a `BRASIL_IDENTIDADE_KEY` (só na API e no frontend),
+  válida por 60 s; a API recusa com 401 id trocado, assinatura adulterada, expirada ou ausente. A sessão do Flask usa
+  uma chave derivada da mesma chave, com rótulo próprio. Detalhes no ADR 0004, atualização 2026-12-09.
 - **O quê:** a identidade do usuário do Brasil viaja da API como um id inteiro puro no cabeçalho `X-Brasil-Usuario`
   (enviado por `frontend/brasil/api_cliente.py`, lido em `middleware/brasil/acesso.py` por `Acesso.identidade` e
   `Acesso.exige`). Quem tiver o token da API (`X-Crisis-Token`) age como qualquer usuário, inclusive o admin, só
@@ -104,7 +107,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** o João. **Bloqueia carregar qualquer dado real**; não precisa de decisão de produto
   para começar.
 
-## 14. Ingestão de crises sem identidade (`POST /brasil/eventos`)
+## 14. Ingestão de crises sem identidade (`POST /brasil/eventos`) (feito)
+- **Feito (2026-12-09):** a rota exige o token próprio `BRASIL_INGESTAO_TOKEN` (cabeçalho `X-Brasil-Ingestao`), valida
+  o corpo com `EventoExterno` (422 se algum item for inválido), decide a verificação (notícia sempre não verificada) e
+  só grava e atualiza. Detalhes no ADR 0004, atualização 2026-12-09.
 - **O quê:** a rota `POST /brasil/eventos` (`salvar_eventos` em `middleware/brasil/inteligencia.py`) aceita crises de
   qualquer chamador com o token da API, sem checar papel. Direção possível (não decidida): exigir admin, como
   `POST /brasil/ingestao` já faz, ou um token próprio de ingestão.
@@ -112,3 +118,14 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   `SECRET_KEY` válido. Decisão do João (2026-12-08): corrigir numa branch separada.
 - **Quem decide / o que destrava:** o João. **Bloqueia carregar qualquer dado real**; não precisa de decisão de produto
   para começar.
+
+## 15. Gravação de crise não confere a fonte nem protege crise confirmada
+- **O quê:** o `ON CONFLICT(id)` de `_gravar` (`middleware/brasil/ingestao.py`) atualiza a crise sem conferir a
+  fonte gravada. Um evento com o id de uma crise de outra fonte sobrescreve título, local, link e severidade dela;
+  uma notícia ainda não verificada pode chegar a severidade 5 assim. Uma notícia já confirmada pelo admin mantém
+  severidade e validade, mas título, local e link ainda são sobrescritos sem nova verificação. Achado na revisão de
+  segurança do item 14 (2026-12-09). Vale para a ingestão interna e para a externa; pela externa, só com o
+  `BRASIL_INGESTAO_TOKEN`.
+- **Direção possível (não decidida):** atualizar só quando `crises.source = excluded.source`; e, numa notícia
+  confirmada, não mexer no conteúdo ou devolvê-la para "não verificada".
+- **Quem decide / o que destrava:** o João. Muda a regra de gravação da ingestão interna também.

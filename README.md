@@ -14,30 +14,35 @@
 
 ---
 
-## Onde paramos (2026-12-08)
+## Onde paramos (2026-12-09)
 
-**Feito nesta rodada** (em `main` local, ainda sem push):
-- O limite de classificação por ciclo usa as datas de USGS e GDACS (mais recentes primeiro).
-- `.env.example` cobre as variáveis `BRASIL_*`, com teste contra desvio.
-- A busca de abrigados é liberada por abrigo verificado, não por gestor (`docs/adr/0009-busca-liberada-por-abrigo-verificado.md`).
-- Tela Meu abrigo redesenhada. O mapa do abrigo tem zoom 10–12, contornos dos municípios num raio de ~40 km, modos Municípios e Pixels (motor compartilhado com o mapa principal em `frontend/brasil/static/camadas.js`) e mostra o nome da crise e do município ao passar o mouse ou tocar. Não usa servidor de mapas: ninguém de fora vê onde fica o abrigo.
-- Data e hora na chegada e na saída (tela Pessoas). O padrão é "agora"; hora futura é recusada, com folga de 10 min.
-- A linha "SISTEMA ONLINE" saiu de todas as páginas. O status das fontes (`/ingestao/status`) é só para o admin.
-- Os serviços falham fechados: API, frontend e bot não sobem sem `SECRET_KEY` válida (32+ caracteres, diferente da de dev). `/docs` fica desligado fora do modo dev. O login de teste só existe com `CRISIS_MODO_DEV=1` e `BRASIL_DEV_LOGIN=1`. No modo dev, toda página mostra a faixa "Modo de desenvolvimento" (`docs/adr/0004-segredo-da-api-e-encaminhador.md`, atualização 2026-12-08).
+**Feito nesta rodada** (na `main`, enviado ao GitHub):
+- Nenhuma chave ou token chega ao navegador. Um teste abre todas as páginas, estáticos e ações do encaminhador e falha se achar uma (`docs/adr/0004-segredo-da-api-e-encaminhador.md`, atualização 2026-12-09).
+- O mapa do Crisis não leva mais a `STADIA_API_KEY`: usa a autenticação por domínio da Stadia. A ordem de deploy está em "Mapa do Crisis", abaixo.
+- A identidade do Brasil (`X-Brasil-Usuario`) é assinada pelo frontend com a `BRASIL_IDENTIDADE_KEY` (só na API e no frontend, nunca no bot) e vale por 60 s. A sessão do Flask usa uma chave derivada dela; o cookie é `HttpOnly` e, fora do modo dev, `Secure` (item 13).
+- `POST /brasil/eventos` exige o `BRASIL_INGESTAO_TOKEN`, valida o corpo (422 se um item for inválido), grava notícia sempre como não verificada e só grava e atualiza. Evento sem validade recebe a da fonte (`VALIDADE_POR_FONTE`) (item 14).
 
-**Como rodar local agora:** sem chave, `CRISIS_MODO_DEV=1` é obrigatório. Para o login de teste, também `BRASIL_DEV_LOGIN=1`. Os comandos completos estão em `middleware/brasil/README.md`.
+**Para o próximo deploy:**
+1. Gere a `BRASIL_IDENTIDADE_KEY` e ponha na API e no frontend. Sem ela, os dois não sobem.
+2. Gere o `BRASIL_INGESTAO_TOKEN` e ponha na API e na conexão da tool no watsonx. Publique a `br_salvar_eventos` de novo. Sem isso, a ingestão pelo watsonx recebe 503.
+3. Cadastre o domínio na Stadia antes do deploy (veja "Mapa do Crisis").
+4. Depois do deploy, todo mundo entra de novo uma vez. O login exige HTTPS.
 
-**Testes** (`main` em `8bebec6`): 670 testes Python e 44 Node passando.
+**Como rodar local agora:** `CRISIS_MODO_DEV=1` dispensa as chaves. Para o login de teste, também `BRASIL_DEV_LOGIN=1`. Os comandos completos estão em `middleware/brasil/README.md`.
+
+**Testes** (`main` em `2c13a15`): 758 testes Python e 44 Node passando.
 
 **Pendente** (números do `middleware/brasil/BACKLOG.md`):
-- Bloqueiam dados reais: tempo de guarda dos dados de quem saiu (item 1, decisão do cliente sob a LGPD), segurança adiada `fix/security-backlog` (item 9), identidade `X-Brasil-Usuario` sem assinatura (item 13) e `POST /brasil/eventos` sem identidade (item 14).
+- Bloqueiam dados reais: tempo de guarda dos dados de quem saiu (item 1, decisão do cliente sob a LGPD) e segurança adiada `fix/security-backlog` (item 9).
+- A gravação de crise não confere a fonte nem protege notícia confirmada (item 15, em desenho).
 - 4 testes e2e falham por tempo limite desde `704d702` (item 11).
 - Modo Pixels do mapa principal sem contornos nem nome ao passar o mouse (item 12, adiado).
 - Decisões pendentes do cliente: CPF opcional, protótipo que precisa de internet, lista de itens maior que a do deck, limites da busca entre abrigos.
-- Não conferido: API real da Anthropic (a camada de LLM nunca foi validada), seletor de data em pt-BR num celular real, CPF em 390px (item 10).
+- Não conferido: API real da Anthropic (a camada de LLM nunca foi validada), seletor de data em pt-BR num celular real, CPF em 390px (item 10), ingestão pelo watsonx com o token novo.
 - O CI não roda os testes Node (`node --test frontend/brasil/tests/*.test.mjs`).
+- O `docker-compose.yml` roteia o frontend para `hackathon.albuqr.com`, e o público usa `crisis.albuqr.com`. Se os dois abrem o Crisis, os dois precisam estar na Stadia.
 
-**Próximo passo sugerido:** corrigir os itens 13 e 14 numa branch própria, antes de qualquer dado real. Depois, o teste com o cliente das telas do abrigo.
+**Próximo passo sugerido:** item 15. Depois, o teste com o cliente das telas do abrigo.
 
 ---
 
@@ -460,7 +465,8 @@ Base URL: `http://localhost:8000` (dev) | `http://middleware:8000` (Docker)
 - Python 3.12 (para desenvolvimento local)
 - (Opcional) `ANTHROPIC_API_KEY` para classificação, chat e previsão; sem ela o núcleo roda degradado. Conta IBM Cloud/watsonx só para o legado (Brasil/tools)
 - Bot Telegram criado via [@BotFather](https://t.me/BotFather)
-- (Opcional) Conta Stadia Maps para tiles de mapa, conta Twilio para WhatsApp
+- Conta Stadia Maps com o domínio de produção cadastrado (o mapa do Crisis não usa chave; veja "Mapa do Crisis" abaixo)
+- (Opcional) Conta Twilio para WhatsApp
 
 #### 1. Clonar e configurar variáveis de ambiente
 
@@ -523,6 +529,20 @@ A suíte roda sem rede e sem chaves (o LLM é substituído por um provedor falso
 #### 5. Deploy em produção com Easypanel
 
 O projeto está configurado para deploy no [Easypanel](https://easypanel.io) com Traefik e Let's Encrypt. O `docker-compose.yml` inclui labels para roteamento automático em `hackathon.albuqr.com`. Certifique-se de que a rede `easypanel-hktn2k26` existe no seu servidor antes de subir.
+
+#### Mapa do Crisis (Stadia Maps)
+
+O mapa do Crisis usa autenticação por domínio da Stadia: a página não leva chave nenhuma. A Stadia só serve o mapa
+para domínios cadastrados no painel dela. Em `localhost` e `127.0.0.1` funciona sem chave e sem cadastro.
+
+Para publicar uma versão sem a antiga `STADIA_API_KEY`, siga esta ordem:
+
+1. Cadastre o domínio de produção (`crisis.albuqr.com`) no painel da Stadia.
+2. Faça o deploy.
+3. Abra o mapa em produção e confira se o fundo do mapa aparece.
+4. Só então revogue a chave antiga no painel da Stadia.
+
+Se o deploy vier antes do cadastro, o mapa fica sem fundo até o cadastro. Acesso pelo IP do servidor não tem mapa.
 
 ---
 
@@ -598,9 +618,10 @@ Lista completa e padrões em [`.env.example`](.env.example). Variáveis do núcl
 | `TG_TOKEN` | Token do bot Telegram (obtido no BotFather) | Telegram Bot token | `1234567890:ABC...` |
 | `SECRET_KEY` | Obrigatória (32+ caracteres), igual na API, no frontend e no bot; sem ela nenhum sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"` | Required (32+ chars), same in API, frontend and bot; none of them starts without it | `random-hex-string` |
 | `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
+| `BRASIL_IDENTIDADE_KEY` | Obrigatória (32+ caracteres, diferente do `SECRET_KEY`), só na API e no frontend, nunca no bot. Assina a identidade do Brasil e a sessão | Required (32+ chars, not the `SECRET_KEY`), API and frontend only, never the bot. Signs the Brasil identity and the session | `random-hex-string` |
+| `BRASIL_INGESTAO_TOKEN` | Token da ingestão externa (`POST /brasil/eventos`), para qualquer orquestrador externo. Na API e no orquestrador; vazio desliga a rota | External ingestion token (`POST /brasil/eventos`), for any external orchestrator. API and orchestrator only; empty turns the route off | `random-hex-string` |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
-| `STADIA_API_KEY` | Chave para tiles Stadia Maps | Stadia Maps tile API key | `your-stadia-key` |
 | `VPS_API_URL` | URL base da API de produção (VPS) | Production VPS API base URL | `http://your-server:port` |
 | `TWILIO_ACCOUNT_SID` | Account SID do Twilio (WhatsApp) | Twilio Account SID | `ACxxxxxxxx` |
 | `TWILIO_AUTH_TOKEN` | Auth token do Twilio | Twilio Auth Token | `your-auth-token` |
@@ -1034,7 +1055,8 @@ Base URL: `http://localhost:8000` (dev) | `http://middleware:8000` (Docker)
 - Python 3.12 (for local development)
 - (Optional) `ANTHROPIC_API_KEY` for classification, chat and forecasting; without it the core runs degraded. IBM Cloud/watsonx account only for the legacy parts (Brasil/tools)
 - Telegram bot created via [@BotFather](https://t.me/BotFather)
-- (Optional) Stadia Maps account for map tiles, Twilio account for WhatsApp
+- Stadia Maps account with the production domain registered (the Crisis map uses no key; see "Crisis map" below)
+- (Optional) Twilio account for WhatsApp
 
 #### 1. Clone and configure environment variables
 
@@ -1097,6 +1119,20 @@ The suite runs without network or keys (the LLM is replaced by a fake provider).
 #### 5. Production deployment with Easypanel
 
 The project is configured for deployment on [Easypanel](https://easypanel.io) with Traefik and Let's Encrypt. The `docker-compose.yml` includes routing labels for automatic HTTPS at `hackathon.albuqr.com`. Ensure the `easypanel-hktn2k26` network exists on your server before deploying.
+
+#### Crisis map (Stadia Maps)
+
+The Crisis map uses Stadia's domain-based authentication: the page carries no key. Stadia only serves the map to
+domains registered in its dashboard. On `localhost` and `127.0.0.1` it works with no key and no registration.
+
+To ship a version without the old `STADIA_API_KEY`, follow this order:
+
+1. Register the production domain (`crisis.albuqr.com`) in the Stadia dashboard.
+2. Deploy.
+3. Open the map in production and check that the map background shows.
+4. Only then revoke the old key in the Stadia dashboard.
+
+If you deploy before registering, the map has no background until you register. Access by the server's IP has no map.
 
 ---
 
@@ -1172,9 +1208,10 @@ Full list and defaults in [`.env.example`](.env.example). Core variables (no wat
 | `TG_TOKEN` | Token do bot Telegram (BotFather) | Telegram Bot token | `1234567890:ABC...` |
 | `SECRET_KEY` | Obrigatória (32+ caracteres), igual na API, no frontend e no bot; sem ela nenhum sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"` | Required (32+ chars), same in API, frontend and bot; none of them starts without it | `random-hex-string` |
 | `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
+| `BRASIL_IDENTIDADE_KEY` | Obrigatória (32+ caracteres, diferente do `SECRET_KEY`), só na API e no frontend, nunca no bot. Assina a identidade do Brasil e a sessão | Required (32+ chars, not the `SECRET_KEY`), API and frontend only, never the bot. Signs the Brasil identity and the session | `random-hex-string` |
+| `BRASIL_INGESTAO_TOKEN` | Token da ingestão externa (`POST /brasil/eventos`), para qualquer orquestrador externo. Na API e no orquestrador; vazio desliga a rota | External ingestion token (`POST /brasil/eventos`), for any external orchestrator. API and orchestrator only; empty turns the route off | `random-hex-string` |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
-| `STADIA_API_KEY` | Chave para tiles Stadia Maps | Stadia Maps tile API key | `your-stadia-key` |
 | `VPS_API_URL` | URL base da API de produção (VPS) | Production VPS API base URL | `http://your-server:port` |
 | `TWILIO_ACCOUNT_SID` | Account SID do Twilio (WhatsApp) | Twilio Account SID | `ACxxxxxxxx` |
 | `TWILIO_AUTH_TOKEN` | Auth token do Twilio | Twilio Auth Token | `your-auth-token` |

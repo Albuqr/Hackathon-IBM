@@ -2,11 +2,12 @@
 import threading
 
 from middleware.brasil import ingestao
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 
 def como(uid) -> dict:
     """Cabeçalho de identidade que o encaminhador do frontend manda (ADR 0004)."""
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 
 def ev(id_, lat, lon, sev=3):

@@ -78,10 +78,12 @@ No Admin, "Atualizar dados" faz a primeira ingestão (≈ 15 s).
 | `BRASIL_NOTIFICACOES` | `fila` | `fila` (nada sai; fila visível ao admin), `enviar` |
 | `BRASIL_CLAUDE_MODELO` | `claude-sonnet-5-5` | id de modelo Claude |
 | `SECRET_KEY` | — (obrigatória) | segredo com 32+ caracteres; deriva o segredo da API (ADR 0004). Precisa ser **o mesmo** no frontend, no middleware e no bot. Sem ela nenhum dos três sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. |
+| `BRASIL_IDENTIDADE_KEY` | — (obrigatória) | segredo com 32+ caracteres, diferente do `SECRET_KEY`. Assina a identidade do usuário (`X-Brasil-Usuario`, válida por 60 s) e deriva a chave da sessão do Flask (ADR 0004). A mesma **só** na API e no frontend; nunca no bot. Sem ela a API e o frontend não sobem. |
 | `CRISIS_MODO_DEV` | desligado | `1` só no desenvolvimento local: sobe sem `SECRET_KEY` (API aberta), abre `/docs`, permite o login de teste e mostra a faixa "Modo de desenvolvimento". Nunca em produção. |
 | `CRISIS_API_TOKEN` | — | só nas conexões das tools do watsonx: o valor de `python -m middleware.seguranca` |
 | `ANTHROPIC_API_KEY` | — | segredo; só para `BRASIL_ORQUESTRADOR=claude` |
 | `BRASIL_ORCHESTRATOR_AGENT_ID`, `BRASIL_PREDICTION_AGENT_ID` | — | IDs dos agentes `brasil_orchestrator` e `prediction_agent` publicados no watsonx (provedor `watsonx`) |
+| `BRASIL_INGESTAO_TOKEN` | — (vazio: ingestão externa desligada, 503) | token próprio da ingestão externa (`POST /brasil/eventos`, cabeçalho `X-Brasil-Ingestao`), para qualquer orquestrador externo, não só o watsonx. Na API e na conexão do orquestrador; nunca no frontend nem no bot. 32+ caracteres, diferente das outras chaves (ADR 0004). |
 | `BRASIL_API_URL` | `http://localhost:8000` | URL da API que o `br_salvar_eventos` usa (provedor `watsonx`) |
 
 Sem a credencial do provedor escolhido, tudo roda no `local` (regras, sem IA generativa) e o motivo aparece no log

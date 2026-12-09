@@ -297,7 +297,7 @@ const minimap = L.map('minimap', {
   zoom: 5, zoomControl:false, dragging:false,
   scrollWheelZoom:false, doubleClickZoom:false
 });
-L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_background/{z}/{x}/{y}{r}.png?api_key={{ stadia_key }}', {
+L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_background/{z}/{x}/{y}{r}.png', {
   attribution:'&copy; Stadia Maps &copy; Stamen Design &copy; OpenStreetMap', className:'base-dim', maxZoom:12
 }).addTo(minimap);
 {% set sev_c = {1:'#4b5563',2:'#22c55e',3:'#eab308',4:'#f97316',5:'#ef4444'} %}

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import assistentes, db, ingestao, notificacoes, orquestracao
+from . import assistentes, db, ingestao, ingestao_externa, notificacoes, orquestracao
 from .acesso import Acesso
 from .config import Config
 
@@ -38,13 +38,13 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         rel = res.dados if isinstance(res.dados, dict) and "fontes" in res.dados else {"fontes": {}, "gravadas": 0, "segundos": 0}
         return {**rel, "texto": res.texto, "provedor": res.provedor, "avisos": res.avisos}
 
-    @r.post("/eventos")
-    def salvar_eventos(eventos: list[dict]):
-        """Usado pela ferramenta br_salvar_eventos (orquestrador no watsonx)."""
-        por_fonte: dict[str, list] = {}
-        for e in eventos:
-            por_fonte.setdefault(str(e.get("source") or "externa"), []).append(e)
-        return ingestao.executar(cfg, fontes={k: (lambda v=v: v) for k, v in por_fonte.items()})
+    @r.post("/eventos", dependencies=[Depends(ingestao_externa.exige_token)])
+    def salvar_eventos(eventos: ingestao_externa.Eventos):
+        """Orquestrador externo (hoje a ferramenta br_salvar_eventos no watsonx), com o token da ingestão."""
+        agora = datetime.now(timezone.utc)
+        por_fonte = ingestao_externa.preparar(eventos, agora)
+        return ingestao.executar(cfg, fontes={k: (lambda v=v: v) for k, v in por_fonte.items()}, agora=agora,
+                                 expirar_ausentes=False)
 
     # ── verificação de crises de notícia (FR-025) ─────────────────────
     @r.get("/crises/nao-verificadas")

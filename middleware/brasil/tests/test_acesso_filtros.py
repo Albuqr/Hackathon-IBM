@@ -1,12 +1,13 @@
 """brasil-app: filtros de /brasil/crises (FR-022, FR-009) e identidade encaminhada (FR-024)."""
 from middleware.brasil import ingestao
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 FLORIANOPOLIS, TORRES, PORTO_ALEGRE = 4205407, 4321501, 4314902
 
 
 def como(uid) -> dict:
     """Cabeçalho de identidade que o encaminhador do frontend manda (ADR 0004)."""
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 
 def semear(rotas):

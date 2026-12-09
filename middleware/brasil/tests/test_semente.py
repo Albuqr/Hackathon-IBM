@@ -2,6 +2,7 @@
 import importlib
 
 from middleware.brasil import db
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 
 def semear():
@@ -64,7 +65,7 @@ def test_semente_pela_api_estoque_lotacao_e_busca_sem_verificar(ambiente):
     app = FastAPI()
     app.include_router(rotas.router)
     cli = TestClient(app)
-    g1 = {"X-Brasil-Usuario": str(rotas.dev_usuario("gestor")["id"])}
+    g1 = identidade(rotas.dev_usuario("gestor")["id"])
     (abrigo,) = cli.get("/brasil/abrigos", headers=g1).json()
     assert abrigo["verificado"] is False and abrigo["capacidade"] == 60 and abrigo["presentes"] == 5
     assert abrigo["municipio"] == "Porto Alegre" and [c["id"] for c in abrigo["crises"]] == ["teste-poa-4"]
@@ -84,8 +85,8 @@ def test_semente_casa_de_acolhimento_e_sensivel_e_fica_fora_da_busca_de_outro_ge
     app = FastAPI()
     app.include_router(rotas.router)
     cli = TestClient(app)
-    g1 = {"X-Brasil-Usuario": str(rotas.dev_usuario("gestor")["id"])}
-    g2 = {"X-Brasil-Usuario": str(rotas.dev_usuario("gestor2")["id"])}
+    g1 = identidade(rotas.dev_usuario("gestor")["id"])
+    g2 = identidade(rotas.dev_usuario("gestor2")["id"])
     casa = [a for a in cli.get("/brasil/abrigos", headers=g2).json() if a["nome"] == "Casa de Acolhimento de Teste"]
     assert len(casa) == 1 and casa[0]["sensivel"] is True
     (abrigo,) = cli.get("/brasil/abrigos", headers=g1).json()
