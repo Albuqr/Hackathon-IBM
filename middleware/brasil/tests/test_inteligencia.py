@@ -91,10 +91,12 @@ def test_ac_025_1_admin_confirma_noticia_e_ela_perde_selo_e_teto(api):
     vol = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
     assert cli.put(f"/brasil/crises/{cid}/verificacao", json={"acao": "confirmar"}, headers=como(vol)).status_code == 403
     r = cli.put(f"/brasil/crises/{cid}/verificacao", json={"acao": "confirmar", "severity": 5}, headers=como(admin)).json()
-    assert r["verificacao"] == "verificada" and r["severity"] == 5 and r["expira_em"] is None
+    assert r["verificacao"] == "verificada" and r["severity"] == 5 and r["expira_em"] is not None
     gravar_noticia(rotas.CFG)  # nova coleta não desfaz a decisão do admin
-    [c] = [x for x in ingestao.crises_ativas(rotas.CFG, AGORA + timedelta(days=10)) if x["id"] == cid]
+    # Item 15 (2026-12-09): a confirmada sai do mapa 7 dias depois da última visita da fonte, não "nunca expira"
+    [c] = [x for x in ingestao.crises_ativas(rotas.CFG, AGORA + timedelta(days=5)) if x["id"] == cid]
     assert c["verificacao"] == "verificada" and c["severity"] == 5
+    assert cid not in [x["id"] for x in ingestao.crises_ativas(rotas.CFG, ingestao.utc(c["expira_em"], AGORA) + timedelta(seconds=1))]
 
 
 def test_fr025_descartada_sai_do_mapa_e_nao_verificada_expira_em_7_dias(api):
