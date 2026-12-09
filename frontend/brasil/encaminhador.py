@@ -9,8 +9,8 @@ import re
 from typing import NamedTuple
 from urllib.parse import quote
 
-# todos os papéis com o mapa de crises; o Gestor Regional fica de fora na fatia 2a (ADR 0010)
-TODOS = ("volunteer", "org", "admin", "gestor_abrigo")
+# Gestor Regional: só o confirmado lê as crises; a API recusa o pendente (ADR 0010)
+TODOS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
 # Quem confirma um Gestor Regional: igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
 QUEM_CONFIRMA_REGIONAL = ("admin",)
 

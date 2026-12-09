@@ -15,6 +15,8 @@ CABECALHO = "X-Brasil-Usuario"
 # Quem confirma um Gestor Regional (ADR 0010). Na fatia 3 passa a ser o Gestor de Área: só esta linha muda
 # (e a linha correspondente da POLITICA do encaminhador, que um teste do frontend compara com esta).
 QUEM_CONFIRMA_REGIONAL = ("admin",)
+PAPEL_REGIONAL = "gestor_regional"
+PENDENTE_MSG = "Cadastro de Regional em análise"
 
 
 class Acesso:
@@ -39,7 +41,17 @@ class Acesso:
                 raise HTTPException(401, "Usuário desconhecido")
             return dict(u)
 
+        def sem_regional_pendente(x_brasil_usuario: str | None = Header(None)) -> None:
+            """Rotas abertas sem identidade (só o segredo da API) continuam abertas. Com identidade, um Gestor
+            Regional ainda não confirmado recebe 403: até a confirmação ele só vê o próprio status (ADR 0010)."""
+            if x_brasil_usuario is None:
+                return
+            u = identidade(x_brasil_usuario)
+            if u["role"] == PAPEL_REGIONAL and not regional_confirmado(cfg, u["id"]):
+                raise HTTPException(403, PENDENTE_MSG)
+
         self.identidade = identidade
+        self.sem_regional_pendente = sem_regional_pendente
 
     def exige(self, *papeis: str):
         """Dependência: usuário identificado e, se dados, com um destes papéis."""
@@ -54,3 +66,12 @@ class Acesso:
         """Só o próprio usuário (ou o admin) acessa dados deste uid."""
         if u["id"] != uid and u["role"] != "admin":
             raise HTTPException(403, "Estes dados são de outro usuário")
+
+
+def regional_confirmado(cfg: Config, uid: int) -> bool:
+    """O papel sozinho não basta: o Regional precisa da linha em `regionais` com status confirmado (ADR 0010)."""
+    conn = db.conectar(cfg)
+    try:
+        return conn.execute("SELECT 1 FROM regionais WHERE user_id=? AND status='confirmado'", (uid,)).fetchone() is not None
+    finally:
+        conn.close()

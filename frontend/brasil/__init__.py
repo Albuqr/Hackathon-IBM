@@ -57,7 +57,7 @@ def exige_login(*papeis):
     return deco
 
 
-PAPEIS_DO_MAPA = ("volunteer", "org", "admin", "gestor_abrigo")  # o Regional só tem a própria tela (ADR 0010)
+PAPEIS_DAS_PREVISOES = ("volunteer", "org", "admin", "gestor_abrigo")  # sem o Gestor Regional (ADR 0010)
 INICIO_POR_PAPEL = {"gestor_abrigo": "brasil.abrigo", "gestor_regional": "brasil.regional"}
 
 
@@ -70,12 +70,14 @@ def _entrar(usuario: dict):
     session["br_user_id"] = usuario["id"]
     session["br_role"] = usuario["role"]
     session["br_nome"] = usuario.get("org_name") or usuario.get("name") or usuario["email"]
+    session.pop("br_regional_confirmado", None)  # de outra conta na mesma sessão
 
 
 @bp.context_processor
 def contexto():
     nome = session.get("br_nome") or ""
-    return {"br_nome": nome, "br_role": session.get("br_role"), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
+    return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": session.get("br_role") != "gestor_regional"
+            or bool(session.get("br_regional_confirmado")), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
             "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
 
 
@@ -148,7 +150,7 @@ def dev_login(perfil):
 
 @bp.route("/sair")
 def sair():
-    for k in ("br_user_id", "br_role", "br_nome"):
+    for k in ("br_user_id", "br_role", "br_nome", "br_regional_confirmado"):
         session.pop(k, None)
     return redirect(url_for("brasil.entrar"))
 
@@ -171,8 +173,11 @@ def acao(nome):
 
 # ── páginas ───────────────────────────────────────────────────────────
 @bp.route("/mapa")
-@exige_login(*PAPEIS_DO_MAPA)
+@exige_login()
 def mapa():
+    """Mapa de crises, só leitura para o Gestor Regional confirmado; o pendente volta para o próprio status."""
+    if session.get("br_role") == "gestor_regional" and not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
     return render_template("brasil/mapa.html")
 
 
@@ -293,14 +298,24 @@ def abrigo_pessoas(aid):
     return render_template("brasil/pessoas.html", a=a, busca_todos=bool(a.get("verificado")))
 
 
+def _status_regional() -> dict:
+    """O status do Regional na API; guarda na sessão só para o menu mostrar ou não o Mapa (quem decide é a API)."""
+    st, eu = como_eu("GET", "/regional/eu")
+    if st != 200 or not isinstance(eu, dict):
+        abort(st if st in (401, 403, 404) else 502)
+    session["br_regional_confirmado"] = eu.get("status") == "confirmado"
+    return eu
+
+
+def _regional_confirmado() -> bool:
+    return _status_regional().get("status") == "confirmado"
+
+
 @bp.route("/regional")
 @exige_login("gestor_regional")
 def regional():
     """Tela do Gestor Regional (ADR 0010). Pendente: só o próprio status."""
-    st, eu = como_eu("GET", "/regional/eu")
-    if st != 200 or not isinstance(eu, dict):
-        abort(st if st in (401, 403, 404) else 502)
-    return render_template("brasil/regional.html", eu=eu)
+    return render_template("brasil/regional.html", eu=_status_regional())
 
 
 @bp.route("/admin")
@@ -310,7 +325,7 @@ def admin():
 
 
 @bp.route("/previsoes")
-@exige_login(*PAPEIS_DO_MAPA)
+@exige_login(*PAPEIS_DAS_PREVISOES)
 def previsoes():
     st, r = como_eu("GET", "/previsoes", timeout=120)
     if st != 200:

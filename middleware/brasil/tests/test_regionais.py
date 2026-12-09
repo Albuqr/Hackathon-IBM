@@ -77,3 +77,12 @@ def test_so_o_regional_ve_o_proprio_status(api, perfil):
     outro = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
     assert cli.get("/brasil/regional/eu", headers=identidade(outro)).status_code == 403
     assert cli.get("/brasil/regional/eu").status_code == 401
+
+
+def test_mapa_de_crises_so_para_o_regional_confirmado(api):
+    cli, _ = api
+    pendente = cli.post("/brasil/dev/usuario/regional_pendente").json()["id"]
+    confirmado = cli.post("/brasil/dev/usuario/regional").json()["id"]
+    assert cli.get("/brasil/crises", headers=identidade(pendente)).status_code == 403
+    assert cli.get("/brasil/crises", headers=identidade(confirmado)).status_code == 200
+    assert cli.get("/brasil/crises").status_code == 200  # sem identidade, como antes (só o segredo da API)

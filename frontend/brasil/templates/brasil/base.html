@@ -32,7 +32,7 @@
         <span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span>
       </a>
       <nav class="menu" id="menu" aria-label="Navegação">
-        {% if br_role != 'gestor_regional' %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>Mapa</a>{% endif %}
+        {% if br_ve_mapa %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>Mapa</a>{% endif %}
         {% if br_role == 'volunteer' %}
           <a href="{{ url_for('brasil.perfil') }}" {{ 'aria-current=page' if atual == 'brasil.perfil' }}>Começar</a>
           <a href="{{ url_for('brasil.minhas_campanhas') }}" {{ 'aria-current=page' if atual == 'brasil.minhas_campanhas' }}>Minhas campanhas<span class="badge" id="badge-convites" hidden></span></a>

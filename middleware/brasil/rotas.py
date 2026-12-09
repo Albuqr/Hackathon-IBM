@@ -248,10 +248,11 @@ def atualizar_usuario(uid: int, p: Perfil, u: dict = Depends(ACESSO.identidade))
 
 
 # ── crises ────────────────────────────────────────────────────────────
-@router.get("/crises")
+@router.get("/crises", dependencies=[Depends(ACESSO.sem_regional_pendente)])
 def listar_crises(sev_min: float = 0, uf: str = "", tipo: str = "", fonte: str = "", verificacao: str = "",
                   q: str = "", limite: int = 0):
-    """FR-022: mesmos filtros do mapa; UF = qualquer município da crise na UF (FR-009)."""
+    """FR-022: mesmos filtros do mapa; UF = qualquer município da crise na UF (FR-009).
+    Regional pendente: 403 (ADR 0010); o confirmado só lê."""
     return ingestao.filtrar(ingestao.crises_ativas(CFG), sev_min=sev_min, uf=uf, tipo=tipo, fonte=fonte,
                             verificacao=verificacao, q=q, limite=limite)
 

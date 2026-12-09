@@ -36,17 +36,36 @@ def test_regional_pendente_ve_so_o_proprio_status(front, logar):
     assert "Cadastro em análise" in html and "Defesa Civil Fictícia" in html
     assert [c[1] for c in api.chamadas] == ["/regional/eu"]  # nada além do próprio status
     assert 'id="mapa' not in html and URL_MAPA not in html
+    assert 'class="status-legenda"' not in html  # nem a legenda do mapa de crises
 
 
-def test_regional_nao_alcanca_o_mapa_de_crises_nem_as_previsoes(front, logar):
-    """Nesta fatia o Regional (pendente ou não) só tem a própria tela: nada do mapa de crises (ADR 0010)."""
+def test_regional_confirmado_ve_o_mapa_de_crises_so_para_ler(front, logar):
     cli, api = front
     logar(cli, "gestor_regional", uid=21)
-    assert cli.get("/brasil/mapa").status_code == 403
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
+    assert URL_MAPA in cli.get("/brasil/regional").get_data(as_text=True)  # o menu passa a ter o Mapa
+    assert cli.get("/brasil/mapa").status_code == 200
+    api.respostas[("GET", "/crises")] = (200, [])
+    assert cli.post("/brasil/acao/crises", json={}).status_code == 200
     assert cli.get("/brasil/previsoes").status_code == 403
-    assert cli.post("/brasil/acao/crises", json={}).status_code == 403
-    assert api.chamadas == []
+
+
+def test_regional_pendente_nao_ve_o_mapa_nem_as_previsoes(front, logar):
+    cli, api = front
+    logar(cli, "gestor_regional", uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente", "orgao": "Defesa Civil Fictícia"})
+    r = cli.get("/brasil/mapa")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
+    assert cli.get("/brasil/previsoes").status_code == 403
+    assert [c[1] for c in api.chamadas] == ["/regional/eu"]  # não buscou crises
     assert cli.get("/brasil/").headers["Location"].endswith("/brasil/regional")
+
+
+def test_regional_so_tem_acoes_de_leitura():
+    """Só leitura: toda ação que o Regional alcança nesta branch é GET."""
+    from brasil.encaminhador import POLITICA
+    do_regional = {n: r.metodo for n, r in POLITICA.items() if "gestor_regional" in r.papeis}
+    assert do_regional == {"crises": "GET", "meu_status_regional": "GET"}
 
 
 def test_regional_confirmado_ve_a_confirmacao(front, logar):
@@ -95,3 +114,15 @@ def test_admin_carrega_a_fila_de_regionais_pela_politica(front, logar):
     api.respostas[("POST", "/admin/regionais/21/confirmar")] = (200, {"id": 21, "status": "confirmado"})
     r = cli.post("/brasil/acao/confirmar_regional", json={"p": {"uid": 21}})
     assert r.status_code == 200 and api.chamadas[-1][:3] == ("POST", "/admin/regionais/21/confirmar", 1)
+
+
+def test_entrar_com_outra_conta_limpa_o_mapa_do_regional(front, logar):
+    cli, api = front
+    logar(cli, "gestor_regional", uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
+    cli.get("/brasil/regional")
+    api.respostas[("POST", "/cadastro/regional")] = (200, {**REGIONAL, "id": 22})
+    cli.post("/brasil/cadastro/regional", data={"nome": "Outra Regional", "email": "o@teste.brasil", "orgao": "Defesa Civil",
+                                                "senha": "senha-forte-1"})
+    with cli.session_transaction() as s:
+        assert s["br_user_id"] == 22 and "br_regional_confirmado" not in s

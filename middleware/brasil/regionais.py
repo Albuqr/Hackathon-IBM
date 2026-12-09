@@ -8,10 +8,9 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from . import db
-from .acesso import QUEM_CONFIRMA_REGIONAL, Acesso
+from .acesso import PAPEL_REGIONAL as PAPEL, QUEM_CONFIRMA_REGIONAL, Acesso
 from .config import Config
 
-PAPEL = "gestor_regional"
 SQL_PENDENTES = (
     "SELECT u.id, u.name, u.email, r.orgao, r.criado_em FROM regionais r JOIN users u ON u.id = r.user_id "
     "WHERE r.status = 'pendente' ORDER BY r.criado_em, u.id"
