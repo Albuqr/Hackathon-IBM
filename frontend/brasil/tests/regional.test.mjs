@@ -32,6 +32,8 @@ test("primeiro quem tem Urgente, depois os não verificados, depois por nome", (
 test("item com e sem quantidade", () => {
   assert.equal(textoItem({ ...URGENTE, quantidade: 1200 }), "Água (1.200 litros)");
   assert.equal(textoItem({ nome: "Equipe de saúde", quantidade: null, unidade: "pessoas" }), "Equipe de saúde");
+  assert.equal(textoItem({ nome: "Ambulância", quantidade: 1, unidade: "veículos" }), "Ambulância (1 veículo)");
+  assert.equal(textoItem({ nome: "Ambulância", quantidade: 2, unidade: "veículos" }), "Ambulância (2 veículos)");
 });
 
 test("o mapa só marca abrigo com local", () => {

@@ -1,6 +1,6 @@
 // Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura e os abrigos que ele vê) e a escolha dos
 // municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
-import { el, acao, avisar, textoSeguro, toast } from "./cliente.js";
+import { el, acao, avisar, textoSeguro, toast, comUnidade } from "./cliente.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -27,8 +27,8 @@ export function ordenarAbrigos(abrigos) {
   });
 }
 
-// "Água (200 litros)" ou só "Equipe de saúde" quando não há quantidade.
-export const textoItem = (x) => (x.quantidade ? `${x.nome} (${num.format(x.quantidade)} ${x.unidade})` : x.nome);
+// "Água (200 litros)", "Ambulância (1 veículo)" ou só "Equipe de saúde" quando não há quantidade.
+export const textoItem = (x) => (x.quantidade ? `${x.nome} (${comUnidade(x.quantidade, x.unidade)})` : x.nome);
 
 // Pontos para o mapa, só dos abrigos com local.
 export const marcasAbrigos = (abrigos) =>
