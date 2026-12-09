@@ -241,6 +241,27 @@ CREATE TABLE IF NOT EXISTS regionais (
     criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
     origem TEXT DEFAULT 'brasil'
 );
+-- cobertura do Gestor Regional (ADR 0011): municípios que ele cobre, abrigo assumido e quem verificou
+CREATE TABLE IF NOT EXISTS regional_municipios (
+    regional_id INTEGER NOT NULL REFERENCES users(id),
+    municipio_ibge INTEGER NOT NULL,
+    origem TEXT DEFAULT 'brasil',
+    PRIMARY KEY (regional_id, municipio_ibge)
+);
+CREATE INDEX IF NOT EXISTS regional_municipios_municipio ON regional_municipios (municipio_ibge);
+CREATE TABLE IF NOT EXISTS abrigo_regional (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    regional_id INTEGER NOT NULL REFERENCES users(id),
+    atribuido_em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+CREATE TABLE IF NOT EXISTS abrigo_verificacoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    regional_id INTEGER NOT NULL REFERENCES users(id),
+    verificado_em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 """
 
 _prontos: set[str] = set()
