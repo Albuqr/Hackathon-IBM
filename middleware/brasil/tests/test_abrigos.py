@@ -7,12 +7,13 @@ from fastapi.testclient import TestClient
 
 from middleware.brasil import db
 from middleware.brasil.abrigos import CAMPOS_CRISE_MAPA, abrigo_do_gestor
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 POA = {"lat": -30.0346, "lon": -51.2177}  # Porto Alegre, 4314902
 
 
 def como(uid) -> dict:
-    return {"X-Brasil-Usuario": str(uid)}
+    return identidade(uid)
 
 
 def novo(**kw) -> dict:

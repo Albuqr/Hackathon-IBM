@@ -93,7 +93,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** adiado pelo João (2026-12-08); o cliente vai testar as telas do abrigo, não o mapa
   principal. Não precisa de decisão de produto para fazer.
 
-## 13. Identidade do usuário sem assinatura (`X-Brasil-Usuario`)
+## 13. Identidade do usuário sem assinatura (`X-Brasil-Usuario`) (feito)
+- **Feito (2026-12-09):** o frontend assina a identidade com a `BRASIL_IDENTIDADE_KEY` (só na API e no frontend),
+  válida por 60 s; a API recusa com 401 id trocado, assinatura adulterada, expirada ou ausente. A sessão do Flask usa
+  uma chave derivada da mesma chave, com rótulo próprio. Detalhes no ADR 0004, atualização 2026-12-09.
 - **O quê:** a identidade do usuário do Brasil viaja da API como um id inteiro puro no cabeçalho `X-Brasil-Usuario`
   (enviado por `frontend/brasil/api_cliente.py`, lido em `middleware/brasil/acesso.py` por `Acesso.identidade` e
   `Acesso.exige`). Quem tiver o token da API (`X-Crisis-Token`) age como qualquer usuário, inclusive o admin, só

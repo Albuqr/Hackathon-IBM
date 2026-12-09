@@ -5,14 +5,17 @@ from flask import (Flask, render_template, request,
                    redirect, session, jsonify)
 from dotenv import load_dotenv
 import logging
-from token_api import PADRAO_DEV, cabecalhos, conferir_subida, modo_dev  # segredo da API (ADR 0004)
+from token_api import cabecalhos, chave_sessao, conferir_subida, conferir_subida_identidade, modo_dev  # ADR 0004
 
 load_dotenv()
 conferir_subida(logging.getLogger("crisis.frontend"))  # sem SECRET_KEY válida, só sobe no modo de desenvolvimento
+conferir_subida_identidade()  # idem para a BRASIL_IDENTIDADE_KEY
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or PADRAO_DEV  # o padrão só chega aqui no modo de desenvolvimento
+app.secret_key = chave_sessao()  # derivada da BRASIL_IDENTIDADE_KEY, não do SECRET_KEY que o bot também tem
+app.config["SESSION_COOKIE_HTTPONLY"] = True  # o JS da página não lê o cookie de sessão
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # cookie de sessão não vai em POST de outro site (CSRF)
+app.config["SESSION_COOKIE_SECURE"] = not modo_dev()  # fora do modo de desenvolvimento, só por HTTPS
 
 @app.context_processor
 def _modo_dev():

@@ -14,7 +14,9 @@ RAIZ = Path(__file__).resolve().parents[3]
 SEGREDOS = {
     "SECRET_KEY": "segredo-de-teste-" + "s" * 40,
     "ANTHROPIC_API_KEY": "sk-ant-teste-" + "a" * 40,
+    "BRASIL_IDENTIDADE_KEY": "identidade-de-teste-" + "i" * 40,
 }
+IDENTIDADE_ASSINADA = re.compile(r"\b\d+\.\d{10}\.[0-9a-f]{64}\b")  # formato do X-Brasil-Usuario assinado
 PAPEIS_CRISIS = ("admin", "volunteer", "org")
 PAPEIS_BRASIL = ("volunteer", "org", "admin", "gestor_abrigo")
 CAMPANHA = {"id": 1, "org_id": 1, "title": "Apoio", "status": "active", "crisis_id": "c1", "skills_needed": "[]",
@@ -41,7 +43,7 @@ def navegador(front, logar, monkeypatch, tmp_path):
     cli, api = front
     import app as crisis_app
     from brasil.encaminhador import POLITICA
-    from token_api import cabecalhos
+    from token_api import cabecalhos, chave_sessao, identidade
 
     banco = tmp_path / "crisis-navegador.db"
     _banco_do_crisis(banco)
@@ -85,7 +87,8 @@ def navegador(front, logar, monkeypatch, tmp_path):
         params = {n: "x1" for n in re.findall(r"\{(\w+)\}", regra.caminho) if n != "eu"}
         guardar(f"POST /brasil/acao/{nome}", cli.post(f"/brasil/acao/{nome}", json={"p": params, "corpo": {}}))
 
-    segredos = dict(SEGREDOS) | {"X-Crisis-Token": cabecalhos()["X-Crisis-Token"]}
+    segredos = dict(SEGREDOS) | {"X-Crisis-Token": cabecalhos()["X-Crisis-Token"], "chave da sessão": chave_sessao(),
+                                 "X-Brasil-Usuario": identidade(1)["X-Brasil-Usuario"]}
     return respostas, segredos
 
 
@@ -96,7 +99,8 @@ def test_a_varredura_cobre_crisis_brasil_estaticos_e_encaminhador(navegador):
         assert esperado in descr
     assert any('id="br-config"' in t for _, t in respostas)  # o br-config embutido na página está na varredura
     assert any("tiles.stadiamaps.com" in t for _, t in respostas)  # o mapa do Crisis também
-    assert set(segredos) >= {"SECRET_KEY", "ANTHROPIC_API_KEY", "X-Crisis-Token"}
+    assert set(segredos) >= {"SECRET_KEY", "ANTHROPIC_API_KEY", "BRASIL_IDENTIDADE_KEY", "X-Crisis-Token",
+                             "chave da sessão", "X-Brasil-Usuario"}
 
 
 def test_nenhuma_resposta_ao_navegador_tem_chave_ou_token(navegador):
@@ -111,3 +115,15 @@ def test_nenhuma_resposta_ao_navegador_tem_api_key_na_url(navegador):
     """O mapa do Crisis usa autenticação por domínio da Stadia; nenhuma URL leva chave."""
     respostas, _ = navegador
     assert [descr for descr, texto in respostas if "api_key=" in texto] == []
+
+
+def test_nenhuma_resposta_ao_navegador_tem_x_brasil_usuario_assinado(navegador):
+    """Qualquer identidade assinada, de qualquer usuário e validade, e não só a do usuário da varredura."""
+    respostas, _ = navegador
+    assert [descr for descr, texto in respostas if IDENTIDADE_ASSINADA.search(texto)] == []
+
+
+def test_o_padrao_reconhece_a_identidade_que_o_frontend_assina(monkeypatch):
+    monkeypatch.setenv("BRASIL_IDENTIDADE_KEY", SEGREDOS["BRASIL_IDENTIDADE_KEY"])
+    from token_api import identidade
+    assert IDENTIDADE_ASSINADA.fullmatch(identidade(123)["X-Brasil-Usuario"])
