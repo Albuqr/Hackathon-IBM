@@ -328,7 +328,7 @@ map.on('zoomend', function() {
 });
 
 // Base tile — CARTO now requires an API key, so use Stadia (white land / black sea) dimmed to dark via CSS
-L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_background/{z}/{x}/{y}{r}.png?api_key={{ stadia_key }}', {
+L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_background/{z}/{x}/{y}{r}.png', {
   attribution: '&copy; Stadia Maps &copy; Stamen Design &copy; OpenStreetMap',
   className: 'base-dim',
   maxZoom: 12,
@@ -336,7 +336,7 @@ L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_background/{z}/{x}/
 }).addTo(map);
 
 // Border overlay
-L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png?api_key={{ stadia_key }}', {
+L.tileLayer('https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png', {
   attribution: '&copy; Stadia Maps &copy; Stamen Design',
   maxZoom: 12,
   minZoom: 2,
