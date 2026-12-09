@@ -231,6 +231,16 @@ CREATE TABLE IF NOT EXISTS buscas_abrigados_log (
     resultados INTEGER NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- Gestor Regional (ADR 0010): nasce pendente; quem confirma está em acesso.QUEM_CONFIRMA_REGIONAL
+CREATE TABLE IF NOT EXISTS regionais (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    orgao TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pendente' CHECK(status IN ('pendente','confirmado')),
+    confirmado_por INTEGER REFERENCES users(id),
+    confirmado_em TEXT,
+    criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+    origem TEXT DEFAULT 'brasil'
+);
 """
 
 _prontos: set[str] = set()

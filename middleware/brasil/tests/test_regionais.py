@@ -1,0 +1,88 @@
+"""Gestor Regional: cadastro pendente e confirmação (ADR 0010), pela API /brasil."""
+import pytest
+
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
+
+
+def regional(**kw) -> dict:
+    return {"name": "Regional Fictícia", "email": "regional.nova@teste.brasil", "senha": "senha-de-teste",
+            "orgao": "Defesa Civil Fictícia de Canoas", **kw}
+
+
+def test_cadastro_de_regional_cria_conta_pendente(api):
+    cli, _ = api
+    u = cli.post("/brasil/cadastro/regional", json=regional()).json()
+    assert u["role"] == "gestor_regional"
+    eu = cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()
+    assert eu == {"status": "pendente", "orgao": "Defesa Civil Fictícia de Canoas"}
+
+
+def test_admin_lista_pendentes_e_confirma(api):
+    cli, _ = api
+    u = cli.post("/brasil/cadastro/regional", json=regional()).json()
+    adm = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    pendentes = cli.get("/brasil/admin/regionais", headers=identidade(adm)).json()
+    assert [(p["id"], p["name"], p["email"], p["orgao"]) for p in pendentes] == [
+        (u["id"], "Regional Fictícia", "regional.nova@teste.brasil", "Defesa Civil Fictícia de Canoas")]
+    r = cli.post(f"/brasil/admin/regionais/{u['id']}/confirmar", headers=identidade(adm))
+    assert r.status_code == 200 and r.json()["status"] == "confirmado"
+    assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()["status"] == "confirmado"
+    assert cli.get("/brasil/admin/regionais", headers=identidade(adm)).json() == []
+
+
+@pytest.mark.parametrize("perfil", ["voluntario", "ong", "gestor"])
+def test_so_quem_confirma_regional_ve_a_fila_e_confirma(api, perfil):
+    cli, _ = api
+    u = cli.post("/brasil/cadastro/regional", json=regional()).json()
+    outro = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
+    assert cli.get("/brasil/admin/regionais", headers=identidade(outro)).status_code == 403
+    assert cli.post(f"/brasil/admin/regionais/{u['id']}/confirmar", headers=identidade(outro)).status_code == 403
+    # o próprio Regional pendente também não se confirma
+    assert cli.post(f"/brasil/admin/regionais/{u['id']}/confirmar", headers=identidade(u["id"])).status_code == 403
+    assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()["status"] == "pendente"
+
+
+def test_confirmar_quem_nao_e_regional_da_404(api):
+    cli, _ = api
+    adm = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    g = cli.post("/brasil/dev/usuario/gestor").json()["id"]
+    assert cli.post(f"/brasil/admin/regionais/{g}/confirmar", headers=identidade(adm)).status_code == 404
+    assert cli.post("/brasil/admin/regionais/99999/confirmar", headers=identidade(adm)).status_code == 404
+
+
+def test_cadastro_ignora_papel_no_corpo_exige_orgao_e_recusa_email_repetido(api):
+    cli, _ = api
+    u = cli.post("/brasil/cadastro/regional", json=regional(role="admin", status="confirmado")).json()
+    assert u["role"] == "gestor_regional"
+    assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()["status"] == "pendente"
+    assert cli.post("/brasil/cadastro/regional", json=regional()).status_code == 409
+    sem_orgao = {k: v for k, v in regional(email="outra@teste.brasil").items() if k != "orgao"}
+    assert cli.post("/brasil/cadastro/regional", json=sem_orgao).status_code == 422
+    assert cli.post("/brasil/cadastro/regional", json=regional(email="sem-arroba")).status_code == 422
+
+
+@pytest.mark.parametrize("perfil,status", [("regional", "confirmado"), ("regional2", "confirmado"),
+                                           ("regional_pendente", "pendente")])
+def test_perfis_de_teste_do_regional(api, perfil, status):
+    cli, _ = api
+    u = cli.post(f"/brasil/dev/usuario/{perfil}").json()
+    assert u["role"] == "gestor_regional"
+    assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()["status"] == status
+    assert cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"] == u["id"]  # repetir não duplica
+
+
+@pytest.mark.parametrize("perfil", ["voluntario", "ong", "admin", "gestor"])
+def test_so_o_regional_ve_o_proprio_status(api, perfil):
+    cli, _ = api
+    outro = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
+    assert cli.get("/brasil/regional/eu", headers=identidade(outro)).status_code == 403
+    assert cli.get("/brasil/regional/eu").status_code == 401
+
+
+def test_mapa_de_crises_so_para_o_regional_confirmado(api):
+    cli, _ = api
+    pendente = cli.post("/brasil/dev/usuario/regional_pendente").json()["id"]
+    confirmado = cli.post("/brasil/dev/usuario/regional").json()["id"]
+    assert cli.get("/brasil/crises", headers=identidade(pendente)).status_code == 403
+    assert cli.get("/brasil/crises", headers=identidade(confirmado)).status_code == 200
+    assert cli.get("/brasil/crises").status_code == 200  # sem identidade, como antes (só o segredo da API)

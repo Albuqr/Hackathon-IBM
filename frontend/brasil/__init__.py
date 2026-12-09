@@ -16,8 +16,10 @@ from token_api import modo_dev
 from .api_cliente import ApiHttp
 from .encaminhador import Recusa, encaminhar
 
-PERFIS = {"voluntario": "volunteer", "ong": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo"}
-NOME_PAPEL = {"volunteer": "Voluntário", "org": "ONG", "admin": "Admin", "gestor_abrigo": "Gestor de Abrigo"}
+PERFIS = {"voluntario": "volunteer", "ong": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
+          "regional": "gestor_regional", "regional2": "gestor_regional", "regional_pendente": "gestor_regional"}
+NOME_PAPEL = {"volunteer": "Voluntário", "org": "ONG", "admin": "Admin", "gestor_abrigo": "Gestor de Abrigo",
+              "gestor_regional": "Gestor Regional"}
 
 bp = Blueprint("brasil", __name__, url_prefix="/brasil",
                template_folder="templates", static_folder="static", static_url_path="/static")
@@ -55,21 +57,27 @@ def exige_login(*papeis):
     return deco
 
 
+PAPEIS_DAS_PREVISOES = ("volunteer", "org", "admin", "gestor_abrigo")  # sem o Gestor Regional (ADR 0010)
+INICIO_POR_PAPEL = {"gestor_abrigo": "brasil.abrigo", "gestor_regional": "brasil.regional"}
+
+
 def _destino():
-    """Primeira tela depois de entrar: o gestor de abrigo vai para o próprio abrigo; os outros, para o mapa."""
-    return url_for("brasil.abrigo") if session.get("br_role") == "gestor_abrigo" else url_for("brasil.mapa")
+    """Primeira tela depois de entrar: cada gestor vai para a própria tela; os outros, para o mapa."""
+    return url_for(INICIO_POR_PAPEL.get(session.get("br_role"), "brasil.mapa"))
 
 
 def _entrar(usuario: dict):
     session["br_user_id"] = usuario["id"]
     session["br_role"] = usuario["role"]
     session["br_nome"] = usuario.get("org_name") or usuario.get("name") or usuario["email"]
+    session.pop("br_regional_confirmado", None)  # de outra conta na mesma sessão
 
 
 @bp.context_processor
 def contexto():
     nome = session.get("br_nome") or ""
-    return {"br_nome": nome, "br_role": session.get("br_role"), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
+    return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": session.get("br_role") != "gestor_regional"
+            or bool(session.get("br_regional_confirmado")), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
             "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
 
 
@@ -91,25 +99,41 @@ def entrar():
     return render_template("brasil/entrar.html", erro=erro, dev_login=dev_login_ligado())
 
 
-@bp.route("/cadastro", methods=["GET", "POST"])
-def cadastro():
-    """Cadastro aberto, só para gestor de abrigo (ADR 0005); entra e vai direto para o abrigo."""
+def _cadastrar(caminho: str, template: str, extra: dict | None = None):
+    """Cadastro aberto: confere o básico, cria a conta na API, entra e vai para a tela do papel.
+    O papel é decidido pela rota da API, nunca pelo formulário."""
     erro, f = None, request.form
     if request.method == "POST":
         corpo = {"name": f.get("nome", "").strip(), "email": f.get("email", "").strip(),
-                 "phone": f.get("telefone", "").strip() or None, "senha": f.get("senha", "")}
+                 "phone": f.get("telefone", "").strip() or None, **{k: f.get(k, "").strip() for k in (extra or {})},
+                 "senha": f.get("senha", "")}
+        faltando = [msg for k, msg in (extra or {}).items() if len(corpo[k]) < 2]
         if len(corpo["name"]) < 2:
             erro = "Informe seu nome."
+        elif faltando:
+            erro = faltando[0]
         elif len(corpo["senha"]) < 8:
             erro = "A senha precisa ter pelo menos 8 caracteres."
         else:
-            st, d = api()("POST", "/cadastro", json=corpo)
+            st, d = api()("POST", caminho, json=corpo)
             if st == 200:
                 _entrar(d)
                 return redirect(_destino())
             detalhe = d.get("detail") if isinstance(d, dict) else None
             erro = detalhe if isinstance(detalhe, str) else "Não foi possível cadastrar. Confira os dados."
-    return render_template("brasil/cadastro.html", erro=erro, f=f)
+    return render_template(template, erro=erro, f=f)
+
+
+@bp.route("/cadastro", methods=["GET", "POST"])
+def cadastro():
+    """Cadastro aberto de gestor de abrigo (ADR 0005); entra e vai direto para o abrigo."""
+    return _cadastrar("/cadastro", "brasil/cadastro.html")
+
+
+@bp.route("/cadastro/regional", methods=["GET", "POST"])
+def cadastro_regional():
+    """Cadastro aberto de Gestor Regional (ADR 0010); a conta espera como pendente até ser confirmada."""
+    return _cadastrar("/cadastro/regional", "brasil/cadastro_regional.html", {"orgao": "Informe o órgão em que você trabalha."})
 
 
 @bp.route("/dev-login/<perfil>")
@@ -126,7 +150,7 @@ def dev_login(perfil):
 
 @bp.route("/sair")
 def sair():
-    for k in ("br_user_id", "br_role", "br_nome"):
+    for k in ("br_user_id", "br_role", "br_nome", "br_regional_confirmado"):
         session.pop(k, None)
     return redirect(url_for("brasil.entrar"))
 
@@ -151,6 +175,9 @@ def acao(nome):
 @bp.route("/mapa")
 @exige_login()
 def mapa():
+    """Mapa de crises, só leitura para o Gestor Regional confirmado; o pendente volta para o próprio status."""
+    if session.get("br_role") == "gestor_regional" and not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
     return render_template("brasil/mapa.html")
 
 
@@ -271,6 +298,26 @@ def abrigo_pessoas(aid):
     return render_template("brasil/pessoas.html", a=a, busca_todos=bool(a.get("verificado")))
 
 
+def _status_regional() -> dict:
+    """O status do Regional na API; guarda na sessão só para o menu mostrar ou não o Mapa (quem decide é a API)."""
+    st, eu = como_eu("GET", "/regional/eu")
+    if st != 200 or not isinstance(eu, dict):
+        abort(st if st in (401, 403, 404) else 502)
+    session["br_regional_confirmado"] = eu.get("status") == "confirmado"
+    return eu
+
+
+def _regional_confirmado() -> bool:
+    return _status_regional().get("status") == "confirmado"
+
+
+@bp.route("/regional")
+@exige_login("gestor_regional")
+def regional():
+    """Tela do Gestor Regional (ADR 0010). Pendente: só o próprio status."""
+    return render_template("brasil/regional.html", eu=_status_regional())
+
+
 @bp.route("/admin")
 @exige_login("admin")
 def admin():
@@ -278,7 +325,7 @@ def admin():
 
 
 @bp.route("/previsoes")
-@exige_login()
+@exige_login(*PAPEIS_DAS_PREVISOES)
 def previsoes():
     st, r = como_eu("GET", "/previsoes", timeout=120)
     if st != 200:

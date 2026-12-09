@@ -29,6 +29,7 @@
       <button class="botao botao-primario" type="submit">Entrar</button>
     </form>
     <p class="dica">Gerencia um abrigo? <a class="texto-link pequeno seta" href="{{ url_for('brasil.cadastro') }}">Cadastrar meu abrigo</a></p>
+    <p class="dica">Sou da Defesa Civil: <a class="texto-link pequeno seta" href="{{ url_for('brasil.cadastro_regional') }}">Cadastro de Gestor Regional</a></p>
     {% if dev_login %}
     <div class="teste">
       <p class="cartao-titulo">Só para teste</p>
@@ -38,6 +39,9 @@
         <a class="botao botao-secundario" href="{{ url_for('brasil.dev_login', perfil='admin') }}">Admin</a>
         <a class="botao botao-secundario" href="{{ url_for('brasil.dev_login', perfil='gestor') }}">Gestor de Abrigo</a>
         <a class="botao botao-secundario" href="{{ url_for('brasil.dev_login', perfil='gestor2') }}">Gestor de Abrigo 2</a>
+        <a class="botao botao-secundario" href="{{ url_for('brasil.dev_login', perfil='regional') }}">Regional</a>
+        <a class="botao botao-secundario" href="{{ url_for('brasil.dev_login', perfil='regional2') }}">Regional 2</a>
+        <a class="botao botao-secundario" href="{{ url_for('brasil.dev_login', perfil='regional_pendente') }}">Regional pendente</a>
       </div>
     </div>
     {% endif %}
