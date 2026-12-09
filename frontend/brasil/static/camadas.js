@@ -3,7 +3,7 @@
 import { GRUPOS, grupoDe, nivel, raioKm, acender } from "./visao.js";
 import { textoSeguro } from "./cliente.js";
 
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+export const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // Cores do tema atual (brasil.css); ler de novo a cada "br:tema".
 export function lerCores() {

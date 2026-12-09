@@ -314,8 +314,25 @@ def _regional_confirmado() -> bool:
 @bp.route("/regional")
 @exige_login("gestor_regional")
 def regional():
-    """Tela do Gestor Regional (ADR 0010). Pendente: só o próprio status."""
-    return render_template("brasil/regional.html", eu=_status_regional())
+    """Tela do Gestor Regional. Pendente: só o próprio status (ADR 0010). Confirmado: o painel com o mapa e os
+    abrigos que ele vê (ADR 0011)."""
+    eu = _status_regional()
+    if eu.get("status") != "confirmado":
+        return render_template("brasil/regional.html", eu=eu)
+    st, painel = como_eu("GET", "/regional/painel")
+    erro = None if st == 200 else "Não foi possível carregar seus abrigos agora. Tente de novo."
+    return render_template("brasil/regional_painel.html", eu=eu, painel=painel if st == 200 else None, erro=erro)
+
+
+@bp.route("/regional/municipios")
+@exige_login("gestor_regional")
+def regional_municipios():
+    """Escolher os municípios que o Regional cobre (ADR 0011). Pendente volta para o próprio status."""
+    if not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
+    st, cobertos = como_eu("GET", "/regional/municipios")
+    erro = None if st == 200 else "Não foi possível carregar seus municípios agora. Tente de novo."
+    return render_template("brasil/regional_municipios.html", cobertos=cobertos if st == 200 else [], erro=erro)
 
 
 @bp.route("/admin")

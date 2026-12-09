@@ -1,0 +1,23 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Meus municípios · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>
+  <div class="pagina-cabeca"><h1>Meus municípios</h1></div>
+  {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  {% if not erro %}<div class="regional-municipios" id="municipios"><p class="dica">Carregando…</p></div>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}
+{% if not erro %}
+<script id="br-cobertura" type="application/json">{{ cobertos|tojson }}</script>
+<script type="module">
+import { iniciarMunicipios } from "{{ url_for('brasil.static', filename='regional.js') }}";
+iniciarMunicipios(document.getElementById("municipios"), { msg: document.getElementById("msg"),
+  cobertos: JSON.parse(document.getElementById("br-cobertura").textContent), painelUrl: "{{ url_for('brasil.regional') }}" });
+</script>
+{% endif %}
+{% endblock %}

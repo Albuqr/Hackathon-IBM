@@ -3,21 +3,20 @@
 // por todos os abrigos), status e quantidade; se nada servir, cria um item novo com grupo e unidade. Nome parecido com
 // um item que existe aparece como "Possível duplicado de: …", com o botão para usar o existente (nunca une sozinho).
 // Embaixo, a lista do abrigo por grupo. Leve para sinal fraco: uma chamada pequena por pausa na digitação.
-import { el, acao, avisar, toast, data } from "./cliente.js";
+import { el, acao, avisar, toast, data, comUnidade } from "./cliente.js";
 
 const STATUS = { urgente: "Urgente", precisa: "Precisa", ok: "OK", sobrando: "Sobrando" };
 const ORDEM = ["urgente", "precisa", "ok", "sobrando"];
 const PEDIDO = ["urgente", "precisa"];
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
 const UNIDADE = { sustento: "unidades", profissionais: "pessoas", energia_mobilidade: "litros", estrutura_ativos: "unidades" };
-const num = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
 const estado = (s) => el("span", { class: `estado ${s}`, texto: STATUS[s] || s });
 
-// "Precisa de 200 litros" / "120 unidades" / "" (sem quantidade)
-function quanto(x) {
+// "precisa de 200 litros" / "1 unidade" / "" (sem quantidade)
+export function quanto(x) {
   if (x.quantidade == null) return "";
-  const q = `${num.format(x.quantidade)} ${x.unidade}`;
+  const q = comUnidade(x.quantidade, x.unidade);
   return PEDIDO.includes(x.status) ? `precisa de ${q}` : q;
 }
 
