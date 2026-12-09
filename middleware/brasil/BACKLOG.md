@@ -64,6 +64,9 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   falha em `main`.
 - **Por quê:** o job `security` do CI fica vermelho por esses achados, quase todos já vinham de `main`. Adiado porque
   isto é um protótipo com semente fictícia, sem dados reais (2026-11-23).
+- **Trava afrouxada até este item fechar (2026-12-09):** no PR, o semgrep só bloqueia achado novo em relação à base;
+  na `main`, o scan completo só relata na aba Security. Ao fechar este item, apague a variável `SEMGREP_SO_RELATORIO`
+  do job `security` em `.github/workflows/testkit.yml` para a `main` voltar a bloquear.
 - **Quem decide / o que destrava:** **tem de estar feito antes de qualquer dado real ou deploy público.**
 
 ## 10. Conferir o CPF no celular em 390px

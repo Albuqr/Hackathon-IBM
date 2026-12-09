@@ -41,7 +41,7 @@
 - Modo Pixels do mapa principal sem contornos nem nome ao passar o mouse (item 12, adiado).
 - Decisões pendentes do cliente: CPF opcional, protótipo que precisa de internet, lista de itens maior que a do deck, limites da busca entre abrigos.
 - Não conferido: API real da Anthropic (a camada de LLM nunca foi validada), seletor de data em pt-BR num celular real, CPF em 390px (item 10), ingestão pelo watsonx com o token novo.
-- O CI não roda os testes Node (`node --test frontend/brasil/tests/*.test.mjs`).
+- O CI (`.github/workflows/testkit.yml`) roda os testes Python (3.11 e 3.12) e Node, monta as três imagens Docker e faz a busca de segredos, o semgrep e a auditoria de dependências. Os testes de tela (e2e) não rodam no CI.
 - O `docker-compose.yml` roteia o frontend para `hackathon.albuqr.com`, e o público usa `crisis.albuqr.com`. Se os dois abrem o Crisis, os dois precisam estar na Stadia.
 
 **Próximo passo sugerido:** o teste com o cliente das telas do abrigo.

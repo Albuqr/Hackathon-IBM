@@ -169,11 +169,12 @@ def test_helpers_para_abrigados_e_estoque(gestores):
 
 
 # ── mapa da tela "Meu abrigo": só o próprio abrigo e as crises ativas perto ──
-def _crise_em(rotas, id_, lat, lon, **kw):
-    campos = {"id": id_, "title": f"Crise fictícia {id_}", "country": "Brasil", "lat": lat, "lon": lon, "severity": 3,
-              "uf": "RS", **kw}
+def _crise_em(rotas, id_, lat, lon, verificacao="verificada", expira_em=None, link_fonte=None, people_affected=0):
     conn = db.conectar(rotas.CFG)
-    conn.execute(f"INSERT INTO crises ({', '.join(campos)}) VALUES ({', '.join('?' * len(campos))})", tuple(campos.values()))
+    conn.execute(
+        "INSERT INTO crises (id, title, country, lat, lon, severity, uf, verificacao, expira_em, link_fonte, people_affected)"
+        " VALUES (?, ?, 'Brasil', ?, ?, 3, 'RS', ?, ?, ?, ?)",
+        (id_, f"Crise fictícia {id_}", lat, lon, verificacao, expira_em, link_fonte, people_affected))
     conn.commit()
     conn.close()
 
