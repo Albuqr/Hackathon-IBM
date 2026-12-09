@@ -1,5 +1,5 @@
 # 0004 — Segredo da API, identidade encaminhada e encaminhador do Brasil
-status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador; identidade assinada)
+status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador; identidade assinada; token da ingestão)
 
 ## Context
 A porta da API está publicada (docker-compose `8001:8000`; as tools do watsonx gravam pelo IP público). A API do Crisis e a do Brasil aceitavam qualquer `user_id` no corpo, então quem alcançasse a porta agia como qualquer usuário, inclusive admin. No frontend do Brasil, ~17 rotas JSON rasas repetiam "pôr o usuário da sessão e checar papel" e discordavam da API sobre quem pode o quê (relatório de arquitetura, candidato 2). O dono pediu para corrigir no Brasil e no Crisis original, sem criar variável nova ("a chave já existe no .env").
@@ -69,6 +69,33 @@ A exceção temporária (`TRANSICAO`) foi removida de `middleware/seguranca.py`:
   própria pessoa. Uma identidade capturada vale por até 60 s.
 - **Teste:** `middleware/brasil/tests/test_identidade_assinada.py`; o teste do navegador também confere que nenhuma
   resposta traz a `BRASIL_IDENTIDADE_KEY`, a chave da sessão ou um `X-Brasil-Usuario` assinado.
+
+## Atualização 2026-12-09: ingestão externa com token próprio (item 14 do BACKLOG)
+- **Problema:** `POST /brasil/eventos` aceitava crises de qualquer chamador com o token da API. Um evento sem `id`
+  dava 500, e o chamador podia marcar uma notícia como verificada, pulando o admin e o teto 3.
+- **Quem chama:** um orquestrador externo, que é uma máquina, não uma pessoa. Hoje é a ferramenta
+  `br_salvar_eventos` no watsonx. O token **vale para qualquer orquestrador externo**, não só o watsonx. Os
+  orquestradores `local` e `claude` gravam direto, sem passar pela rota.
+- **Token:** `BRASIL_INGESTAO_TOKEN` no cabeçalho `X-Brasil-Ingestao`, além do `X-Crisis-Token`. Conferido com
+  `compare_digest`, relido a cada pedido. 32+ caracteres e diferente do `SECRET_KEY` e da `BRASIL_IDENTIDADE_KEY`.
+  Fica na API e na conexão do orquestrador; nunca no frontend nem no bot. Sem token válido configurado, a rota responde
+  503 e a API continua subindo. Sem token ou com token errado: 401, antes de olhar o corpo. O valor nunca vai para o log.
+- **Corpo:** validado por `EventoExterno` (`middleware/brasil/ingestao_externa.py`). Um item inválido derruba o envio
+  inteiro com 422. `source` só aceita as fontes conhecidas. Até 5000 eventos por envio. Campos desconhecidos são
+  ignorados; o log registra só quantos.
+- **Verificação decidida pelo servidor:** notícia entra sempre como `nao_verificada` (teto 3); as outras fontes entram
+  verificadas.
+- **Só grava e atualiza:** a rota não tira do mapa as crises que não vieram no envio, para um envio parcial não apagar
+  as outras crises da fonte. `visto_em` no futuro vale como "agora".
+- **Validade padrão:** evento sem `expira_em` recebe a validade da fonte, contada de `visto_em`. A tabela é
+  `VALIDADE_POR_FONTE` em `middleware/brasil/ingestao_externa.py`, o único lugar a ajustar. `inpe` (48 h) e
+  `noticias` (7 dias) usam as constantes da ingestão interna. `inmet`, `cemaden` e as fontes globais não têm validade
+  na ingestão interna (saem quando somem da coleta seguinte), então recebem 24 h (aprovado em 2026-12-09).
+  - **Motivo:** se a coleta interna não roda, nada fica no mapa para sempre; uma crise ainda ativa é renovada no
+    envio seguinte; o `_gravar` já usa "agora + 1 dia" quando a data de fim vem ilegível.
+  - **Lado ruim:** um orquestrador que envia menos de uma vez por dia perde essas crises do mapa entre um envio e
+    outro.
+- **Teste:** `middleware/brasil/tests/test_ingestao_externa.py`.
 
 ## Consequences
 Positivo: a porta publicada deixa de dar acesso; a política de acesso do Brasil fica numa tabela com um teste por linha. Negativo: frontend, middleware e bot precisam do mesmo `SECRET_KEY`; as tools do watsonx precisam ser republicadas com o token antes de tirar a exceção do `/save_events`. Trocar o `SECRET_KEY` também desloga as sessões do Flask, porque é a mesma chave.

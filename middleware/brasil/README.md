@@ -83,6 +83,7 @@ No Admin, "Atualizar dados" faz a primeira ingestão (≈ 15 s).
 | `CRISIS_API_TOKEN` | — | só nas conexões das tools do watsonx: o valor de `python -m middleware.seguranca` |
 | `ANTHROPIC_API_KEY` | — | segredo; só para `BRASIL_ORQUESTRADOR=claude` |
 | `BRASIL_ORCHESTRATOR_AGENT_ID`, `BRASIL_PREDICTION_AGENT_ID` | — | IDs dos agentes `brasil_orchestrator` e `prediction_agent` publicados no watsonx (provedor `watsonx`) |
+| `BRASIL_INGESTAO_TOKEN` | — (vazio: ingestão externa desligada, 503) | token próprio da ingestão externa (`POST /brasil/eventos`, cabeçalho `X-Brasil-Ingestao`), para qualquer orquestrador externo, não só o watsonx. Na API e na conexão do orquestrador; nunca no frontend nem no bot. 32+ caracteres, diferente das outras chaves (ADR 0004). |
 | `BRASIL_API_URL` | `http://localhost:8000` | URL da API que o `br_salvar_eventos` usa (provedor `watsonx`) |
 
 Sem a credencial do provedor escolhido, tudo roda no `local` (regras, sem IA generativa) e o motivo aparece no log

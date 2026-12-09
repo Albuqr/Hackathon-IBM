@@ -14,8 +14,10 @@ def br_salvar_eventos(api_url: str, eventos: list[dict]) -> dict:
         Relatório com quantas crises foram gravadas e quantas ficaram fora do Brasil.
     """
     try:
+        headers = {"X-Crisis-Token": os.environ.get("CRISIS_API_TOKEN", ""),
+                   "X-Brasil-Ingestao": os.environ.get("BRASIL_INGESTAO_TOKEN", "")}
         r = requests.post(f"{api_url.rstrip('/')}/brasil/eventos", json=eventos, timeout=60,
-                          headers={"X-Crisis-Token": os.environ["CRISIS_API_TOKEN"]} if os.environ.get("CRISIS_API_TOKEN") else {})
+                          headers={k: v for k, v in headers.items() if v})
         r.raise_for_status()
         return r.json()
     except Exception as e:

@@ -614,6 +614,7 @@ Lista completa e padrões em [`.env.example`](.env.example). Variáveis do núcl
 | `SECRET_KEY` | Obrigatória (32+ caracteres), igual na API, no frontend e no bot; sem ela nenhum sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"` | Required (32+ chars), same in API, frontend and bot; none of them starts without it | `random-hex-string` |
 | `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
 | `BRASIL_IDENTIDADE_KEY` | Obrigatória (32+ caracteres, diferente do `SECRET_KEY`), só na API e no frontend, nunca no bot. Assina a identidade do Brasil e a sessão | Required (32+ chars, not the `SECRET_KEY`), API and frontend only, never the bot. Signs the Brasil identity and the session | `random-hex-string` |
+| `BRASIL_INGESTAO_TOKEN` | Token da ingestão externa (`POST /brasil/eventos`), para qualquer orquestrador externo. Na API e no orquestrador; vazio desliga a rota | External ingestion token (`POST /brasil/eventos`), for any external orchestrator. API and orchestrator only; empty turns the route off | `random-hex-string` |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
 | `VPS_API_URL` | URL base da API de produção (VPS) | Production VPS API base URL | `http://your-server:port` |
@@ -1203,6 +1204,7 @@ Full list and defaults in [`.env.example`](.env.example). Core variables (no wat
 | `SECRET_KEY` | Obrigatória (32+ caracteres), igual na API, no frontend e no bot; sem ela nenhum sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"` | Required (32+ chars), same in API, frontend and bot; none of them starts without it | `random-hex-string` |
 | `CRISIS_MODO_DEV` | `1` só no desenvolvimento local: sobe sem `SECRET_KEY`, abre `/docs` e permite o login de teste | `1` for local development only | vazio |
 | `BRASIL_IDENTIDADE_KEY` | Obrigatória (32+ caracteres, diferente do `SECRET_KEY`), só na API e no frontend, nunca no bot. Assina a identidade do Brasil e a sessão | Required (32+ chars, not the `SECRET_KEY`), API and frontend only, never the bot. Signs the Brasil identity and the session | `random-hex-string` |
+| `BRASIL_INGESTAO_TOKEN` | Token da ingestão externa (`POST /brasil/eventos`), para qualquer orquestrador externo. Na API e no orquestrador; vazio desliga a rota | External ingestion token (`POST /brasil/eventos`), for any external orchestrator. API and orchestrator only; empty turns the route off | `random-hex-string` |
 | `DB_PATH` | Caminho para o arquivo SQLite | SQLite database path | `data/crisis.db` |
 | `DATABASE_URL` | URL do banco (referência, SQLite) | Database URL | `sqlite:///data/crisis.db` |
 | `VPS_API_URL` | URL base da API de produção (VPS) | Production VPS API base URL | `http://your-server:port` |
