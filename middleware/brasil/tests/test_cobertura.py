@@ -51,12 +51,12 @@ def test_regional_escolhe_os_municipios_que_cobre(cena):
 
 def test_busca_de_municipio_por_nome_sem_acento(cena):
     cli, _, ids = cena
-    r = cli.get("/brasil/municipios/busca", params={"q": "eldorado do s"}, headers=como(ids["regional"])).json()
+    r = cli.get("/brasil/municipios", params={"q": "eldorado do s"}, headers=como(ids["regional"])).json()
     assert {"id": 4306767, "nome": "Eldorado do Sul", "uf": "RS"} in r
     assert any(m["nome"] == "São Paulo" for m in
-               cli.get("/brasil/municipios/busca", params={"q": "sao paulo"}, headers=como(ids["regional"])).json())
-    assert len(cli.get("/brasil/municipios/busca", params={"q": "sa"}, headers=como(ids["regional"])).json()) <= 20
-    assert cli.get("/brasil/municipios/busca", params={"q": "s"}, headers=como(ids["regional"])).json() == []
+               cli.get("/brasil/municipios", params={"q": "sao paulo"}, headers=como(ids["regional"])).json())
+    assert len(cli.get("/brasil/municipios", params={"q": "sa"}, headers=como(ids["regional"])).json()) <= 20
+    assert cli.get("/brasil/municipios", params={"q": "s"}, headers=como(ids["regional"])).json() == []
 
 
 NOMES = ("Ana Fictícia Teste", "Mãe Fictícia Teste", "Bruno Fictício Teste", "Mãe Fictícia Dois")
@@ -234,7 +234,7 @@ def test_abrigo_fora_da_cobertura_responde_404_igual_ao_inexistente(cena):
 ROTAS_DO_REGIONAL = [("GET", "/brasil/regional/painel", None), ("GET", "/brasil/regional/municipios", None),
                      ("GET", "/brasil/regional/mapa", None),
                      ("PUT", "/brasil/regional/municipios", {"municipios": [POA]}),
-                     ("GET", "/brasil/municipios/busca?q=porto", None),
+                     ("GET", "/brasil/municipios?q=porto", None),
                      ("POST", "/brasil/regional/abrigos/{a}/assumir", None),
                      ("POST", "/brasil/regional/abrigos/{a}/verificar", None)]
 

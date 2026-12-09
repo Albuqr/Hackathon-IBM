@@ -173,7 +173,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     regional = acesso.regional_confirmado()
 
-    @r.get("/municipios/busca")
+    @r.get("/municipios")
     def busca(q: str = "", u: dict = Depends(regional)):
         return buscar_municipios(q[:80])
 
