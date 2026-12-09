@@ -80,6 +80,12 @@ POLITICA: dict[str, Regra] = {
     "meu_status_regional": Regra("GET", "/regional/eu", ("gestor_regional",)),
     "regionais_pendentes": Regra("GET", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
     "confirmar_regional": Regra("POST", "/admin/regionais/{uid}/confirmar", QUEM_CONFIRMA_REGIONAL),
+    # cobertura do Regional confirmado (ADR 0011); a API recusa o pendente e responde 404 fora da cobertura
+    "mapa_regional": Regra("GET", "/regional/mapa", ("gestor_regional",)),
+    "buscar_municipios": Regra("GET", "/municipios", ("gestor_regional",)),
+    "salvar_municipios": Regra("PUT", "/regional/municipios", ("gestor_regional",)),
+    "assumir_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/assumir", ("gestor_regional",)),
+    "verificar_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/verificar", ("gestor_regional",)),
 }
 
 _PARAM = re.compile(r"\{(\w+)\}")

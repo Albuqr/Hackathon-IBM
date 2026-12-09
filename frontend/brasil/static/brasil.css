@@ -453,6 +453,30 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .municipio-achado { font-size: 16px; font-weight: 500; color: var(--tinta); }
 .municipio-achado.falta { font-weight: 400; color: var(--tinta-2); }
 
+/* ---------- gestor regional (ADR 0011): mapa em cima no celular, ao lado da lista no desktop ---------- */
+.regional-cobre { color: var(--tinta-2); margin-bottom: 12px; overflow-wrap: anywhere; }
+.regional-painel { display: grid; gap: 12px; }
+.regional-mapa { height: 260px; }
+.regional-lista { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.regional-lista h2 { font-size: 20px; }
+.regional-abrigo { display: grid; gap: 8px; }
+.regional-abrigo h3 { font-size: 20px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.regional-abrigo .selos { display: flex; flex-wrap: wrap; gap: 6px; }
+.regional-motivo { font-size: 14px; color: var(--tinta-2); }
+.regional-lotacao b { font-variant-numeric: tabular-nums; }
+.regional-itens h4 { font-size: 13px; font-weight: 600; color: var(--tinta-2); margin-bottom: 4px; }
+.regional-itens ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.regional-abrigo .botao, .regional-municipios .botao, .regional-acoes .botao { min-height: 44px; }
+.regional-abrigos { display: grid; gap: 12px; }
+.regional-confirmar { display: grid; gap: 8px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
+.marca-abrigo.nv { background: var(--cartao); border-color: var(--verde); border-style: dashed; }
+.regional-municipios { display: grid; gap: 12px; }
+.regional-municipios .cartao { display: grid; gap: 12px; align-content: start; }
+.regional-sugestoes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.regional-sugestoes .botao { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.regional-cobertos { list-style: none; margin: 0; padding: 0; }
+.regional-cobertos .chip button { min-width: 44px; min-height: 44px; font-size: 20px; }
+
 /* ---------- colunas que só existem no desktop ----------
    No celular os invólucros somem (display: contents) e "order" devolve a ordem de leitura de uma coluna só. */
 .checklist { display: grid; gap: 12px; }
@@ -509,6 +533,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .abrigo-painel:has(.abrigo-mapa) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .abrigo-lado { order: 2; }
   .abrigo-mapa { height: 420px; }
+  .regional-painel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .regional-mapa { height: 560px; position: sticky; top: 16px; }
+  .regional-municipios { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .abrigo-painel:not(:has(.abrigo-mapa)), .abrigo-sem-local { max-width: calc(50% - 8px); }
 }
 
