@@ -188,6 +188,25 @@ def test_registro_de_buscas_entra_no_merge_com_usuario_remapeado(bancos):
     assert g != 4
 
 
+def test_regionais_entram_no_merge_com_usuario_e_confirmador_remapeados(bancos):
+    """ADR 0010: o cadastro do Regional (sem id próprio, a chave é o usuário) sobrevive ao merge."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('regional@br.org','h','gestor_regional','R')")  # id 4
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('pendente@br.org','h','gestor_regional','P')")  # id 5
+    b.execute("""INSERT INTO regionais (user_id, orgao, status, confirmado_por, confirmado_em)
+                 VALUES (4, 'Defesa Civil Fictícia', 'confirmado', 3, '2026-12-09T10:00:00+00:00')""")  # 3: Ana, id 7 no Crisis
+    b.execute("INSERT INTO regionais (user_id, orgao) VALUES (5, 'Defesa Civil Fictícia 2')")
+    b.commit(); b.close()
+    rel = unir(crisis, brasil)
+    assert rel["regionais"] == 2
+    [(r,)] = linhas(crisis, "SELECT id FROM users WHERE email='regional@br.org'")
+    [(p,)] = linhas(crisis, "SELECT id FROM users WHERE email='pendente@br.org'")
+    assert r != 4 and p != 5
+    assert linhas(crisis, "SELECT user_id, orgao, status, confirmado_por, origem FROM regionais ORDER BY user_id") == [
+        (r, "Defesa Civil Fictícia", "confirmado", 7, "brasil"), (p, "Defesa Civil Fictícia 2", "pendente", None, "brasil")]
+
+
 def test_ident_valida_e_coloca_aspas():
     import pytest
     from middleware.brasil.merge_brasil import _ident

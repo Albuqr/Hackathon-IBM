@@ -12,6 +12,9 @@ from . import db
 from .config import Config
 
 CABECALHO = "X-Brasil-Usuario"
+# Quem confirma um Gestor Regional (ADR 0010). Na fatia 3 passa a ser o Gestor de Área: só esta linha muda
+# (e a linha correspondente da POLITICA do encaminhador, que um teste do frontend compara com esta).
+QUEM_CONFIRMA_REGIONAL = ("admin",)
 
 
 class Acesso:
