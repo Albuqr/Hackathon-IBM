@@ -1,5 +1,6 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
-e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007).
+e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007),
+e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010).
 
 Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 python -m middleware.brasil.semear_teste
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
@@ -54,10 +55,25 @@ def main():
     voluntarios(cfg)
     convites(cfg, agora)
     resumo = abrigos_teste(cfg, agora)
+    regionais_teste(cfg)
     print(f"semeado: {rel['gravadas']} crises em {cfg.db_path}")
     # só contagens: nunca nomes de pessoas abrigadas (ADR 0006)
     print("abrigos: {abrigos}, pessoas: {pessoas} ({presentes} presentes), famílias: {familias}, "
           "itens de estoque: {estoque}".format(**resumo))
+
+
+def regionais_teste(cfg):
+    """ADR 0010: dois Regionais confirmados e um pendente; repetir a semente devolve cada um ao status inicial."""
+    from . import rotas  # cria os usuários de teste como o dev-login faria
+    ids = {p: rotas.dev_usuario(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
+    conn = db.conectar(cfg)
+    try:
+        for perfil, uid in ids.items():
+            conn.execute("UPDATE regionais SET status=?, confirmado_por=NULL, confirmado_em=NULL WHERE user_id=?",
+                         (rotas.USUARIOS_TESTE[perfil]["status"], uid))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 VOLUNTARIOS = [  # campanha guiada: matching com habilidades em comum perto das crises do RS
