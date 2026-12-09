@@ -136,7 +136,10 @@ def _expirar_ausentes(conn, fonte: str, ids: set, agora: datetime):
             conn.execute("UPDATE crises SET expira_em=? WHERE id=?", (iso(agora), cid))
 
 
-def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = None) -> dict:
+def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = None,
+             expirar_ausentes: bool = True) -> dict:
+    """Coleta e grava. expirar_ausentes=False (ingestão externa): só grava e atualiza, sem tirar do mapa as crises
+    que não vieram; um envio parcial não apaga as outras crises da fonte."""
     agora = agora or datetime.now(timezone.utc)
     fontes = fontes or fontes_padrao()
     m = malha.carregar()
@@ -175,7 +178,7 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                 ev["id"] = ev["id"] if nome in FONTES_BR else f"br-{ev['id']}"
                 _gravar(conn, ev, cod, info["uf"] if info else None, agora)
                 ids.add(ev["id"])
-            if nome not in ("inpe", "inmet", "noticias"):  # essas expiram por data
+            if expirar_ausentes and nome not in ("inpe", "inmet", "noticias"):  # essas expiram por data
                 _expirar_ausentes(conn, ev_fonte(nome, eventos), ids, agora)
             conn.execute(
                 """INSERT INTO fontes_status (fonte, ok, eventos, erro, tentativa_em, ultimo_ok_em) VALUES (?,1,?,NULL,?,?)

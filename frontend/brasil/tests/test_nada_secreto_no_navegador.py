@@ -15,6 +15,7 @@ SEGREDOS = {
     "SECRET_KEY": "segredo-de-teste-" + "s" * 40,
     "ANTHROPIC_API_KEY": "sk-ant-teste-" + "a" * 40,
     "BRASIL_IDENTIDADE_KEY": "identidade-de-teste-" + "i" * 40,
+    "BRASIL_INGESTAO_TOKEN": "ingestao-de-teste-" + "g" * 40,
 }
 IDENTIDADE_ASSINADA = re.compile(r"\b\d+\.\d{10}\.[0-9a-f]{64}\b")  # formato do X-Brasil-Usuario assinado
 PAPEIS_CRISIS = ("admin", "volunteer", "org")
@@ -99,7 +100,7 @@ def test_a_varredura_cobre_crisis_brasil_estaticos_e_encaminhador(navegador):
         assert esperado in descr
     assert any('id="br-config"' in t for _, t in respostas)  # o br-config embutido na página está na varredura
     assert any("tiles.stadiamaps.com" in t for _, t in respostas)  # o mapa do Crisis também
-    assert set(segredos) >= {"SECRET_KEY", "ANTHROPIC_API_KEY", "BRASIL_IDENTIDADE_KEY", "X-Crisis-Token",
+    assert set(segredos) >= {"SECRET_KEY", "ANTHROPIC_API_KEY", "BRASIL_IDENTIDADE_KEY", "BRASIL_INGESTAO_TOKEN", "X-Crisis-Token",
                              "chave da sessão", "X-Brasil-Usuario"}
 
 
