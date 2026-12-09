@@ -119,7 +119,11 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** o João. **Bloqueia carregar qualquer dado real**; não precisa de decisão de produto
   para começar.
 
-## 15. Gravação de crise não confere a fonte nem protege crise confirmada
+## 15. Gravação de crise não confere a fonte nem protege crise confirmada (feito)
+- **Feito (2026-12-09):** a gravação recusa evento de outra fonte (só conta) e congela notícia confirmada ou
+  descartada; a confirmada sai do mapa 7 dias depois da última visita da fonte. Detalhes no ADR 0004, atualização
+  2026-12-09. Fica pendente: dar validade às notícias confirmadas antes desta mudança (UPDATE em massa, precisa de
+  autorização do tech lead).
 - **O quê:** o `ON CONFLICT(id)` de `_gravar` (`middleware/brasil/ingestao.py`) atualiza a crise sem conferir a
   fonte gravada. Um evento com o id de uma crise de outra fonte sobrescreve título, local, link e severidade dela;
   uma notícia ainda não verificada pode chegar a severidade 5 assim. Uma notícia já confirmada pelo admin mantém

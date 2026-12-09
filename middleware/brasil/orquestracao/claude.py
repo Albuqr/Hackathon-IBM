@@ -83,7 +83,7 @@ class ClaudeProvedor(Provedor):
     def _orquestrar(self, sistema: str, mensagem: str) -> Resposta:
         fontes_disp = self.fontes or {**ingestao.fontes_padrao(), "noticias": lambda: noticias.coletar(self.cfg)}
         mensagens = [{"role": "user", "content": mensagem + "\nUse a ferramenta executar_ingestao para coletar e gravar."}]
-        relatorio = {"fontes": {}, "gravadas": 0, "sem_municipio": 0, "segundos": 0.0}
+        relatorio = {"fontes": {}, "gravadas": 0, "sem_municipio": 0, "fonte_divergente": 0, "segundos": 0.0}
         for _ in range(MAX_TURNOS):
             resp = self._criar(system=sistema, tools=[FERRAMENTA_INGESTAO], messages=mensagens)
             chamadas = [b for b in resp.content if b.type == "tool_use"]
@@ -97,6 +97,7 @@ class ClaudeProvedor(Provedor):
                 relatorio["fontes"].update(rel["fontes"])
                 relatorio["gravadas"] += rel["gravadas"]
                 relatorio["sem_municipio"] += rel["sem_municipio"]
+                relatorio["fonte_divergente"] += rel["fonte_divergente"]
                 relatorio["segundos"] = round(relatorio["segundos"] + rel["segundos"], 1)
                 resultados.append({"type": "tool_result", "tool_use_id": ch.id, "content": json.dumps(rel, ensure_ascii=False)})
             mensagens.append({"role": "user", "content": resultados})

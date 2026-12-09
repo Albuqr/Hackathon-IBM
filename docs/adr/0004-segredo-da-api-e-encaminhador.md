@@ -1,5 +1,5 @@
 # 0004 — Segredo da API, identidade encaminhada e encaminhador do Brasil
-status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador; identidade assinada; token da ingestão)
+status: accepted · date: 2026-10-19 · atualizado em 2026-11-23 (transição do `/save_events` encerrada), em 2026-12-08 (falha fechada) e em 2026-12-09 (nada secreto no navegador; identidade assinada; token da ingestão; crise protegida por fonte)
 
 ## Context
 A porta da API está publicada (docker-compose `8001:8000`; as tools do watsonx gravam pelo IP público). A API do Crisis e a do Brasil aceitavam qualquer `user_id` no corpo, então quem alcançasse a porta agia como qualquer usuário, inclusive admin. No frontend do Brasil, ~17 rotas JSON rasas repetiam "pôr o usuário da sessão e checar papel" e discordavam da API sobre quem pode o quê (relatório de arquitetura, candidato 2). O dono pediu para corrigir no Brasil e no Crisis original, sem criar variável nova ("a chave já existe no .env").
@@ -96,6 +96,32 @@ A exceção temporária (`TRANSICAO`) foi removida de `middleware/seguranca.py`:
   - **Lado ruim:** um orquestrador que envia menos de uma vez por dia perde essas crises do mapa entre um envio e
     outro.
 - **Teste:** `middleware/brasil/tests/test_ingestao_externa.py`.
+
+## Atualização 2026-12-09: crise protegida por fonte e notícia decidida congelada (item 15 do BACKLOG)
+- **Problema:** o `ON CONFLICT(id)` de `_gravar` atualizava a crise sem conferir a fonte. Um evento com o id de uma
+  crise de outra fonte trocava o conteúdo dela (a coluna `source` continuava a original), e uma notícia não verificada
+  podia chegar a severidade 5. Uma notícia confirmada pelo admin tinha título, local e link trocados na coleta seguinte.
+- **Opção escolhida: a gravação recusa quando a fonte diverge.** A alternativa, chave (fonte, id), reconstruiria a
+  tabela `crises` (mudança transformadora) e mexeria nas 8 tabelas e nas rotas que guardam só o `crisis_id`. Sem
+  mudança de esquema: `_gravar` confere a fonte antes de gravar, e o `ON CONFLICT` ganhou
+  `WHERE crises.source = excluded.source` como segunda trava.
+- **Evento recusado:** não grava, não entra no histórico, não conta em `gravadas`. O relatório traz `fonte_divergente`
+  (total e por fonte, quando houver) e o log registra só a contagem. Na ingestão externa, o evento é pulado e contado
+  na resposta; o resto do envio grava. Vale para a ingestão interna e a externa.
+- **Notícia com decisão do admin fica congelada** (confirmada ou descartada): a coleta não muda título, local,
+  município, UF, municípios afetados, link, tipo, urgência, pessoas afetadas, severidade nem verificação. Só muda
+  `visto_em`. O histórico diário usa a severidade e o tipo guardados.
+- **Validade da confirmada:** deixou de ser "nunca expira". Ao confirmar e a cada nova visita da fonte, a validade vira
+  `visto_em` + 7 dias (`noticias.VALIDADE`): ela sai do mapa uma semana depois de a fonte parar de vê-la. O admin
+  continua podendo descartar antes. A descartada não muda a validade e continua fora do mapa.
+- **Crises que já estão no banco:**
+  - Nenhuma linha é alterada por esta mudança.
+  - **Crises contaminadas antes de 2026-12-09 não têm como ser identificadas:** a coluna `source` ficava com a fonte
+    original e não havia histórico do conteúdo. Na prática só acontecia pelo `POST /brasil/eventos`, que até o item 14
+    aceitava qualquer chamador com o token da API.
+  - Notícias confirmadas antes desta mudança têm `expira_em` vazio e só ganham validade quando a fonte as vê de novo.
+    Dar validade a todas de uma vez seria um UPDATE em massa: precisa de autorização escrita do tech lead.
+- **Teste:** `middleware/brasil/tests/test_crise_fonte_protegida.py`.
 
 ## Consequences
 Positivo: a porta publicada deixa de dar acesso; a política de acesso do Brasil fica numa tabela com um teste por linha. Negativo: frontend, middleware e bot precisam do mesmo `SECRET_KEY`; as tools do watsonx precisam ser republicadas com o token antes de tirar a exceção do `/save_events`. Trocar o `SECRET_KEY` também desloga as sessões do Flask, porque é a mesma chave.

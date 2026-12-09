@@ -5,13 +5,14 @@ sem alteração), mantém só eventos dentro do Brasil, atribui o município IBG
 no brasil.db. Uma fonte com falha não interrompe as outras (FR-023).
 """
 import json
+import logging
 import os
 import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import db, malha
+from . import db, malha, noticias
 from .config import Config
 
 _TOOLS = os.path.join(os.path.dirname(__file__), "..", "..", "tools")
@@ -20,6 +21,8 @@ FONTES_BR = ("inpe", "cemaden", "inmet", "noticias")
 FONTES_GLOBAIS = ("usgs", "gdacs", "eonet", "reliefweb", "gdelt")
 
 QUEIMADA_SEM_FOCO = timedelta(hours=48)
+
+log = logging.getLogger("crisis.brasil.ingestao")
 
 
 def _tools():
@@ -84,8 +87,24 @@ def _municipio(ev: dict, m: malha.Malha):
         return None
 
 
-def _gravar(conn, ev: dict, cod, uf, agora: datetime):
+def _gravar(conn, ev: dict, cod, uf, agora: datetime) -> str:
+    """Grava ou atualiza a crise. Devolve "gravada", "congelada" ou "fonte_divergente" (item 15, ADR 0004).
+
+    - Uma crise gravada nunca é sobrescrita por evento de outra fonte: o evento é recusado e só contado.
+    - Notícia com decisão do admin (confirmada ou descartada) fica congelada: a coleta só registra que a viu de novo
+      (visto_em). A confirmada renova a validade, VALIDADE das notícias a partir dessa visita.
+    """
     visto = utc(ev.get("visto_em"), agora)
+    atual = conn.execute("SELECT source, verificacao, severity, crisis_type FROM crises WHERE id=?",
+                         (ev["id"],)).fetchone()
+    if atual and atual["source"] != ev["source"]:
+        return "fonte_divergente"
+    if atual and atual["source"] == "noticias" and atual["verificacao"] != "nao_verificada":
+        expira = iso(visto + noticias.VALIDADE) if atual["verificacao"] == "verificada" else None
+        conn.execute("UPDATE crises SET visto_em=?, expira_em=COALESCE(?, expira_em) WHERE id=?",
+                     (iso(visto), expira, ev["id"]))
+        _historico(conn, ev["id"], atual["severity"], atual["crisis_type"], agora)
+        return "congelada"
     if ev["source"] == "inpe":
         expira = visto + QUEIMADA_SEM_FOCO
     elif ev.get("expira_em"):
@@ -96,34 +115,35 @@ def _gravar(conn, ev: dict, cod, uf, agora: datetime):
     sev = float(ev.get("severity") or 1)
     if noticia:
         sev = min(sev, 3)  # FR-024: crise de notícia não verificada tem teto 3
-    # Decisão do admin sobre notícia (FR-025) é preservada: confirmada não expira nem perde a severidade
-    # que o admin deu; descartada continua descartada.
     conn.execute(
         """INSERT INTO crises (id, title, country, country_iso3, lat, lon, severity, urgency, crisis_type,
                source, people_affected, created_at, updated_at, municipio_ibge, uf, link_fonte,
                municipios_afetados, visto_em, expira_em, verificacao)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET title=excluded.title, lat=excluded.lat, lon=excluded.lon,
-               severity=CASE WHEN crises.source='noticias' AND crises.verificacao!='nao_verificada'
-                             THEN crises.severity ELSE excluded.severity END,
-               urgency=excluded.urgency, crisis_type=excluded.crisis_type,
+               severity=excluded.severity, urgency=excluded.urgency, crisis_type=excluded.crisis_type,
                people_affected=excluded.people_affected, updated_at=excluded.updated_at,
                municipio_ibge=excluded.municipio_ibge, uf=excluded.uf, link_fonte=excluded.link_fonte,
                municipios_afetados=excluded.municipios_afetados, visto_em=excluded.visto_em,
-               expira_em=CASE WHEN crises.source='noticias' AND crises.verificacao='verificada'
-                              THEN NULL ELSE excluded.expira_em END""",
+               expira_em=excluded.expira_em
+           WHERE crises.source = excluded.source""",  # 2ª trava: nunca sobrescreve outra fonte
         (ev["id"], ev.get("title", ""), "Brasil", "BRA", float(ev["lat"]), float(ev["lon"]),
          sev, ev.get("urgency") or "monitoring", ev.get("crisis_type") or "humanitarian",
          ev["source"], int(ev.get("people_affected") or 0), iso(agora), iso(agora), cod, uf,
          link_seguro(ev.get("link_fonte")), json.dumps(ev.get("municipios_afetados") or ([cod] if cod else [])),
          iso(visto), iso(expira) if expira else None, "nao_verificada" if noticia else "verificada"),
     )
-    # histórico diário por crise (FR-034: previsões por recorrência)
+    _historico(conn, ev["id"], sev, ev.get("crisis_type"), agora)
+    return "gravada"
+
+
+def _historico(conn, crisis_id: str, sev, tipo, agora: datetime):
+    """Histórico diário por crise (FR-034: previsões por recorrência), uma linha por dia."""
     dia = iso(agora)[:10]
     if not conn.execute("SELECT 1 FROM classifications_log WHERE crisis_id=? AND substr(classified_at,1,10)=?",
-                        (ev["id"], dia)).fetchone():
+                        (crisis_id, dia)).fetchone():
         conn.execute("INSERT INTO classifications_log (crisis_id, severity, crisis_type, classified_at) VALUES (?,?,?,?)",
-                     (ev["id"], sev, ev.get("crisis_type"), iso(agora)))
+                     (crisis_id, sev, tipo, iso(agora)))
 
 
 def _expirar_ausentes(conn, fonte: str, ids: set, agora: datetime):
@@ -144,7 +164,7 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
     fontes = fontes or fontes_padrao()
     m = malha.carregar()
     inicio = time.monotonic()
-    relatorio = {"fontes": {}, "gravadas": 0, "sem_municipio": 0}
+    relatorio = {"fontes": {}, "gravadas": 0, "sem_municipio": 0, "fonte_divergente": 0}
     conn = db.conectar(cfg)
     try:
         for nome, buscar in fontes.items():
@@ -165,6 +185,7 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                 continue
 
             ids = set()
+            divergentes = 0
             for ev in eventos:
                 if ev.get("error") or ev.get("lat") is None or ev.get("lon") is None:
                     continue
@@ -176,7 +197,9 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                     relatorio["sem_municipio"] += 1
                 info = m.info(cod) if cod else None
                 ev["id"] = ev["id"] if nome in FONTES_BR else f"br-{ev['id']}"
-                _gravar(conn, ev, cod, info["uf"] if info else None, agora)
+                if _gravar(conn, ev, cod, info["uf"] if info else None, agora) == "fonte_divergente":
+                    divergentes += 1
+                    continue
                 ids.add(ev["id"])
             if expirar_ausentes and nome not in ("inpe", "inmet", "noticias"):  # essas expiram por data
                 _expirar_ausentes(conn, ev_fonte(nome, eventos), ids, agora)
@@ -187,8 +210,12 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                 (nome, len(ids), iso(agora), iso(agora)),
             )
             conn.commit()
-            relatorio["fontes"][nome] = {"ok": True, "eventos": len(ids)}
+            relatorio["fontes"][nome] = {"ok": True, "eventos": len(ids)} | (
+                {"fonte_divergente": divergentes} if divergentes else {})
             relatorio["gravadas"] += len(ids)
+            relatorio["fonte_divergente"] += divergentes
+            if divergentes:
+                log.warning("ingestão: %s teve %d eventos recusados por fonte divergente", nome, divergentes)
     finally:
         conn.close()
     relatorio["segundos"] = round(time.monotonic() - inicio, 1)
