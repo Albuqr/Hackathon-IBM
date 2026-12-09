@@ -16,7 +16,7 @@
 
 ## Onde paramos (2026-12-08)
 
-**Feito nesta rodada** (em `main` local, ainda sem push):
+**Feito nesta rodada** (na `main`, já enviado ao GitHub):
 - O limite de classificação por ciclo usa as datas de USGS e GDACS (mais recentes primeiro).
 - `.env.example` cobre as variáveis `BRASIL_*`, com teste contra desvio.
 - A busca de abrigados é liberada por abrigo verificado, não por gestor (`docs/adr/0009-busca-liberada-por-abrigo-verificado.md`).
