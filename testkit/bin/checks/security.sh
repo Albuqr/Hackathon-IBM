@@ -51,10 +51,13 @@ else skip "Segurança: segredos" "desativado"; fi
 
 if [[ "$(cfg security.sast true)" == "true" ]]; then
   if ensure_semgrep; then
-    step "Segurança: SAST (semgrep $(cfg security.semgrepConfig p/default))" \
-      semgrep scan --config "$(cfg security.semgrepConfig p/default)" --error --metrics=off \
-      --exclude testkit --exclude node_modules --exclude .venv --exclude testkit.yml \
-      --sarif --output "$REPORTS_DIR/semgrep.sarif"
+    sg=(semgrep scan --config "$(cfg security.semgrepConfig p/default)" --metrics=off
+      --exclude testkit --exclude node_modules --exclude .venv --exclude testkit.yml
+      --sarif --output "$REPORTS_DIR/semgrep.sarif")
+    # SEMGREP_BASELINE: só achados novos em relação a esse commit. SEMGREP_SO_RELATORIO=1: relata sem falhar.
+    [[ -n "${SEMGREP_BASELINE:-}" ]] && sg+=(--baseline-commit "$SEMGREP_BASELINE")
+    [[ "${SEMGREP_SO_RELATORIO:-}" == "1" ]] || sg+=(--error)
+    step "Segurança: SAST (semgrep $(cfg security.semgrepConfig p/default))" "${sg[@]}"
   else step "Segurança: instalar semgrep" false; fi
 else skip "Segurança: SAST" "desativado"; fi
 
