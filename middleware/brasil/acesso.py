@@ -61,6 +61,16 @@ class Acesso:
             return u
         return dep
 
+    def regional_confirmado(self):
+        """Dependência: Gestor Regional com o cadastro confirmado. O pendente recebe 403 (ADR 0010)."""
+        regional = self.exige(PAPEL_REGIONAL)
+
+        def dep(u: dict = Depends(regional)) -> dict:
+            if not regional_confirmado(self.cfg, u["id"]):
+                raise HTTPException(403, PENDENTE_MSG)
+            return u
+        return dep
+
     @staticmethod
     def proprio(u: dict, uid: int):
         """Só o próprio usuário (ou o admin) acessa dados deste uid."""

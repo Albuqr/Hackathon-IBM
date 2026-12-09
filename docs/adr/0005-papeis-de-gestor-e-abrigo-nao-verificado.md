@@ -21,5 +21,8 @@ A gestão de abrigos traz um perfil novo: quem coordena um abrigo registra o loc
 - Ainda não existe quem verifique de verdade. Para testar, `POST /brasil/dev/abrigos/{id}/verificar` alterna o selo do próprio abrigo, só com `BRASIL_DEV_LOGIN=1`; sem isso responde 404 antes de qualquer outra checagem.
 - Abrigo de outro gestor responde 404 (não revela que existe). Tabelas novas `abrigos` e `abrigo_crises` entram em `ORDEM`/`REFERENCIAS` do merge; `abrigo_crises` não tem `id` e tem as duas colunas como chave, remapeando `abrigo_id`.
 
+## Atualização 2026-12-09: o Gestor Regional verifica de verdade
+`gestor_regional` deixou de ser só reservado (ADR 0010). O Regional confirmado verifica os abrigos que vê pela cobertura dele com `POST /brasil/regional/abrigos/{id}/verificar` (ADR 0011): marca `verificado` e `verificado_em` e grava quem verificou em `abrigo_verificacoes`. A chave de teste `POST /brasil/dev/abrigos/{id}/verificar` continua, só no modo de desenvolvimento. A frase "Enquanto não houver verificação real" das consequências abaixo vale só até aqui.
+
 ## Consequences
 Positivo: o papel novo cabe no acesso que já existe (uma linha na `POLITICA` por ação, a API confere papel e dono). O abrigo novo entra em operação na hora sem parecer oficial. Negativo: uma conta tem um papel só; no merge, um gestor cujo e-mail já exista no Crisis assume a conta (e o papel) do Crisis, como qualquer usuário (ADR 0002). Enquanto não houver verificação real, nenhum abrigo em produção fica verificado.

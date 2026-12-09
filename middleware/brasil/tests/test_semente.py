@@ -43,12 +43,12 @@ def contagens(rotas) -> dict:
 def test_semente_cria_abrigos_pessoas_e_estoque_ficticios_e_e_idempotente(ambiente, capsys):
     rotas = semear()
     primeira = contagens(rotas)
-    assert primeira == {"abrigos_gestor": 1, "abrigos_gestor2": 2, "verificados": 0, "sensiveis": 1,
+    assert primeira == {"abrigos_gestor": 1, "abrigos_gestor2": 3, "verificados": 0, "sensiveis": 1,
                         "pessoas": 10, "presentes": 9, "familias": 2, "familia_de_3": 1, "com_cpf": 0,
-                        "com_necessidade": 5, "estoque": 8, "vinculo_poa4": 1, "itens": primeira["itens"],
+                        "com_necessidade": 5, "estoque": 9, "vinculo_poa4": 1, "itens": primeira["itens"],
                         "pessoas_em_inativo": 0}
     saida = capsys.readouterr().out
-    assert "abrigos: 3" in saida and "pessoas: 10 (9 presentes)" in saida
+    assert "abrigos: 4" in saida and "pessoas: 10 (9 presentes)" in saida
     conn = db.conectar(rotas.CFG)
     nomes = [r[0] for r in conn.execute("SELECT nome FROM abrigados")] + [r[0] for r in conn.execute("SELECT nome_mae FROM abrigados")]
     conn.close()
@@ -111,3 +111,38 @@ def test_semente_traz_dois_regionais_confirmados_e_um_pendente_mesmo_repetida(am
         conn.close()
     assert status == {"regional@teste.brasil": "confirmado", "regional2@teste.brasil": "confirmado",
                       "regional.pendente@teste.brasil": "pendente"}
+
+
+def test_semente_com_regionais_dividindo_canoas_e_um_abrigo_sem_cobertura(ambiente):
+    """ADR 0011: `regional` cobre Porto Alegre e Canoas, `regional2` cobre Canoas e Esteio; o abrigo de Eldorado do Sul
+    fica sem Regional e aparece para o mais próximo. Repetir a semente depois de assumir e verificar volta ao começo."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    def cliente(rotas):
+        app = FastAPI()
+        app.include_router(rotas.router)
+        return TestClient(app)
+
+    def painel(cli, h):
+        return {a["nome"]: a for a in cli.get("/brasil/regional/painel", headers=h).json()["abrigos"]}
+
+    rotas = semear()
+    cli = cliente(rotas)
+    r1 = identidade(rotas.dev_usuario("regional")["id"])
+    r2 = identidade(rotas.dev_usuario("regional2")["id"])
+    p1, p2 = painel(cli, r1), painel(cli, r2)
+    canoas = {"Ginásio Municipal de Teste", "Casa de Acolhimento de Teste"}
+    assert set(p1) == {"Ginásio da Escola Estadual Fictícia", "Escola Fictícia de Eldorado do Sul"} | canoas
+    assert set(p2) == canoas
+    assert p1["Escola Fictícia de Eldorado do Sul"]["visao"]["motivo"] == "mais_proximo"
+    assert p1["Casa de Acolhimento de Teste"]["visao"] == {"motivo": "cobertura", "dividido": True, "dono": "ninguem"}
+    eldorado = p1["Escola Fictícia de Eldorado do Sul"]["id"]
+    casa = p1["Casa de Acolhimento de Teste"]["id"]
+    assert cli.post(f"/brasil/regional/abrigos/{casa}/assumir", headers=r1).status_code == 200
+    assert cli.post(f"/brasil/regional/abrigos/{eldorado}/verificar", headers=r1).status_code == 200
+
+    rotas = semear()
+    cli = cliente(rotas)
+    p1, p2 = painel(cli, r1), painel(cli, r2)
+    assert set(p2) == canoas and not any(a["verificado"] for a in p1.values())

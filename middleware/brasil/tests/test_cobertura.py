@@ -1,0 +1,287 @@
+"""Cobertura do Gestor Regional (ADR 0011): municípios, abrigos que ele vê, assumir, mais próximo e verificação."""
+import pytest
+
+from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
+
+POA, CANOAS, ESTEIO = 4314902, 4304606, 4307708
+PONTOS = {  # um ponto dentro de cada município (IBGE)
+    "poa": {"lat": -30.0346, "lon": -51.2177},
+    "canoas": {"lat": -29.9177, "lon": -51.1836},
+    "eldorado": {"lat": -30.08, "lon": -51.38},  # Eldorado do Sul, sem Regional
+    "nova_santa_rita": {"lat": -29.85, "lon": -51.28},  # sem Regional
+}
+
+
+def como(uid) -> dict:
+    return identidade(uid)
+
+
+@pytest.fixture
+def cena(api):
+    """`regional` e `regional2` confirmados, `regional_pendente` esperando, dois gestores de abrigo e o admin."""
+    cli, rotas = api
+    ids = {p: cli.post(f"/brasil/dev/usuario/{p}").json()["id"]
+           for p in ("regional", "regional2", "regional_pendente", "gestor", "gestor2", "admin")}
+    return cli, rotas, ids
+
+
+def cobrir(cli, uid, *municipios):
+    r = cli.put("/brasil/regional/municipios", json={"municipios": list(municipios)}, headers=como(uid))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def abrigo(cli, gestor, onde, **kw) -> int:
+    corpo = {"nome": f"Abrigo Fictício {onde}", "endereco": "Rua de Teste, 1", **PONTOS[onde], "capacidade": 50,
+             "tipo": "temporario", "ativo": True, "sensivel": False, **kw}
+    r = cli.post("/brasil/abrigos", json=corpo, headers=como(gestor))
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def test_regional_escolhe_os_municipios_que_cobre(cena):
+    cli, _, ids = cena
+    r = cobrir(cli, ids["regional"], POA, CANOAS, POA)  # repetido conta uma vez
+    assert [(m["id"], m["nome"], m["uf"]) for m in r] == [(CANOAS, "Canoas", "RS"), (POA, "Porto Alegre", "RS")]
+    assert cli.get("/brasil/regional/municipios", headers=como(ids["regional"])).json() == r
+    assert cobrir(cli, ids["regional"], CANOAS) == [{"id": CANOAS, "nome": "Canoas", "uf": "RS"}]  # troca a lista toda
+    r = cli.put("/brasil/regional/municipios", json={"municipios": [9999999]}, headers=como(ids["regional"]))
+    assert r.status_code == 422
+
+
+def test_busca_de_municipio_por_nome_sem_acento(cena):
+    cli, _, ids = cena
+    r = cli.get("/brasil/municipios/busca", params={"q": "eldorado do s"}, headers=como(ids["regional"])).json()
+    assert {"id": 4306767, "nome": "Eldorado do Sul", "uf": "RS"} in r
+    assert any(m["nome"] == "São Paulo" for m in
+               cli.get("/brasil/municipios/busca", params={"q": "sao paulo"}, headers=como(ids["regional"])).json())
+    assert len(cli.get("/brasil/municipios/busca", params={"q": "sa"}, headers=como(ids["regional"])).json()) <= 20
+    assert cli.get("/brasil/municipios/busca", params={"q": "s"}, headers=como(ids["regional"])).json() == []
+
+
+NOMES = ("Ana Fictícia Teste", "Mãe Fictícia Teste", "Bruno Fictício Teste", "Mãe Fictícia Dois")
+
+
+def item(cli, gestor, nome_busca) -> int:
+    """Id do item da lista base cujo nome, sem acento, é `nome_busca`."""
+    return cli.get("/brasil/itens/sugestoes", params={"q": nome_busca}, headers=como(gestor)).json()["exato"]
+
+
+def marcar(cli, gestor, aid, nome_busca, status, quantidade=None):
+    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{item(cli, gestor, nome_busca)}",
+                json={"status": status, "quantidade": quantidade}, headers=como(gestor))
+    assert r.status_code == 200, r.text
+
+
+def painel(cli, uid) -> dict:
+    r = cli.get("/brasil/regional/painel", headers=como(uid))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_painel_mostra_os_abrigos_da_cobertura_com_contagens_necessidades_e_sobras(cena):
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA, CANOAS)
+    a = abrigo(cli, ids["gestor"], "poa", capacidade=40)
+    s = abrigo(cli, ids["gestor2"], "canoas", sensivel=True)
+    cli.post(f"/brasil/abrigos/{a}/chegadas", json={"pessoas": [{"nome": NOMES[0], "nome_mae": NOMES[1]},
+                                                                {"nome": NOMES[2], "nome_mae": NOMES[3]}]},
+             headers=como(ids["gestor"]))
+    marcar(cli, ids["gestor"], a, "agua", "urgente", 300)
+    marcar(cli, ids["gestor"], a, "colchoes", "sobrando", 20)
+    marcar(cli, ids["gestor"], a, "cesta basica", "ok", 5)
+    r = cli.get("/brasil/regional/painel", headers=como(ids["regional"]))
+    assert r.status_code == 200
+    for nome in NOMES:
+        assert nome not in r.text  # nenhum nome de abrigado chega ao Regional
+    abrigos = {x["id"]: x for x in r.json()["abrigos"]}
+    assert set(abrigos) >= {a, s}
+    x = abrigos[a]
+    assert (x["presentes"], x["capacidade"], x["verificado"], x["sensivel"], x["municipio"]) == (2, 40, False, False, "Porto Alegre")
+    assert [(n["nome_busca"], n["status"], n["quantidade"]) for n in x["necessidades"]] == [("agua", "urgente", 300)]
+    assert [(n["nome_busca"], n["quantidade"]) for n in x["sobras"]] == [("colchoes", 20)]
+    assert abrigos[s]["sensivel"] is True  # o Regional é gestor: vê o abrigo sensível
+    assert x["visao"] == {"motivo": "cobertura"}
+
+
+def ids_no_painel(cli, uid) -> set[int]:
+    return {x["id"] for x in painel(cli, uid)["abrigos"]}
+
+
+def test_municipio_dividido_os_dois_veem_ate_um_assumir(cena):
+    cli, _, ids = cena
+    r1, r2 = ids["regional"], ids["regional2"]
+    cobrir(cli, r1, POA, CANOAS)
+    cobrir(cli, r2, CANOAS, ESTEIO)
+    a = abrigo(cli, ids["gestor2"], "canoas")
+    assert a in ids_no_painel(cli, r1) and a in ids_no_painel(cli, r2)
+    v = next(x for x in painel(cli, r1)["abrigos"] if x["id"] == a)["visao"]
+    assert v == {"motivo": "cobertura", "dividido": True, "dono": "ninguem"}
+    r = cli.post(f"/brasil/regional/abrigos/{a}/assumir", headers=como(r2))
+    assert r.status_code == 200 and r.json()["visao"] == {"motivo": "cobertura", "dividido": True, "dono": "voce"}
+    assert a not in ids_no_painel(cli, r1) and a in ids_no_painel(cli, r2)
+    assert cli.post(f"/brasil/regional/abrigos/{a}/assumir", headers=como(r1)).status_code == 404  # já não vê
+    assert cli.post(f"/brasil/regional/abrigos/{a}/assumir", headers=como(r2)).status_code == 200  # repetir não muda
+    novo = abrigo(cli, ids["gestor"], "canoas")  # abrigo novo no município dividido: os dois veem de novo
+    assert novo in ids_no_painel(cli, r1) and novo in ids_no_painel(cli, r2)
+    cobrir(cli, r2, ESTEIO)  # o dono deixa de cobrir Canoas: o abrigo volta para quem cobre
+    assert a in ids_no_painel(cli, r1) and a not in ids_no_painel(cli, r2)
+
+
+def test_assumir_so_quando_mais_de_um_regional_ve(cena):
+    """Assumir é para dividir (ADR 0011). Sozinho, não assume: senão um Regional que passasse a cobrir o município
+    depois nunca veria o abrigo."""
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    a = abrigo(cli, ids["gestor"], "poa")
+    r = cli.post(f"/brasil/regional/abrigos/{a}/assumir", headers=como(ids["regional"]))
+    assert r.status_code == 409
+    cobrir(cli, ids["regional2"], POA)  # o segundo Regional chega e vê o abrigo que já existia
+    assert a in ids_no_painel(cli, ids["regional2"])
+
+
+NOVA_SANTA_RITA = 4313375
+
+
+def visao_de(cli, uid, aid) -> dict:
+    return next(x for x in painel(cli, uid)["abrigos"] if x["id"] == aid)["visao"]
+
+
+def test_abrigo_sem_regional_aparece_para_o_mais_proximo(cena):
+    """Distância do abrigo ao centro de área do município coberto mais perto (ADR 0011)."""
+    cli, _, ids = cena
+    r1, r2 = ids["regional"], ids["regional2"]
+    cobrir(cli, r1, POA, CANOAS)
+    cobrir(cli, r2, CANOAS, ESTEIO)
+    eldorado = abrigo(cli, ids["gestor"], "eldorado")  # Porto Alegre a 20,8 km; Canoas a 27,1 km
+    nsr = abrigo(cli, ids["gestor2"], "nova_santa_rita")  # Esteio a 10,4 km; Canoas a 11,9 km
+    assert eldorado in ids_no_painel(cli, r1) and eldorado not in ids_no_painel(cli, r2)
+    assert nsr in ids_no_painel(cli, r2) and nsr not in ids_no_painel(cli, r1)
+    assert visao_de(cli, r1, eldorado) == {"motivo": "mais_proximo", "km": 20.8, "referencia": "Porto Alegre"}
+    assert visao_de(cli, r2, nsr) == {"motivo": "mais_proximo", "km": 10.4, "referencia": "Esteio"}
+    cobrir(cli, r1, POA, CANOAS, NOVA_SANTA_RITA)  # alguém passa a cobrir o município: deixa de ser "mais próximo"
+    assert nsr in ids_no_painel(cli, r1) and nsr not in ids_no_painel(cli, r2)
+    assert visao_de(cli, r1, nsr) == {"motivo": "cobertura"}
+
+
+def test_empate_no_mais_proximo_os_dois_veem_ate_um_assumir(cena):
+    cli, _, ids = cena
+    r1, r2 = ids["regional"], ids["regional2"]
+    cobrir(cli, r1, CANOAS)
+    cobrir(cli, r2, CANOAS)
+    nsr = abrigo(cli, ids["gestor2"], "nova_santa_rita")
+    esperado = {"motivo": "mais_proximo", "km": 11.9, "referencia": "Canoas", "dividido": True, "dono": "ninguem"}
+    assert visao_de(cli, r1, nsr) == esperado and visao_de(cli, r2, nsr) == esperado
+    assert cli.post(f"/brasil/regional/abrigos/{nsr}/assumir", headers=como(r1)).status_code == 200
+    assert nsr in ids_no_painel(cli, r1) and nsr not in ids_no_painel(cli, r2)
+
+
+def test_cobertura_de_quem_nao_e_regional_confirmado_nao_conta(cena):
+    """Linhas de cobertura de um Regional pendente (ou de quem deixou de ser Regional) não dão visão a ninguém."""
+    cli, rotas, ids = cena
+    from middleware.brasil import db
+    cobrir(cli, ids["regional2"], ESTEIO)
+    a = abrigo(cli, ids["gestor"], "poa")
+    conn = db.conectar(rotas.CFG)
+    conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
+                     [(ids["regional_pendente"], POA), (ids["gestor"], POA)])
+    conn.commit()
+    conn.close()
+    assert visao_de(cli, ids["regional2"], a)["motivo"] == "mais_proximo"  # POA continua sem Regional confirmado
+
+
+def test_sem_nenhum_regional_com_cobertura_ninguem_ve_e_pendente_nao_conta(cena):
+    cli, _, ids = cena
+    a = abrigo(cli, ids["gestor"], "eldorado")
+    assert painel(cli, ids["regional"])["abrigos"] == []  # confirmado, mas sem município: não entra na disputa
+    assert cli.put("/brasil/regional/municipios", json={"municipios": [POA]},
+                   headers=como(ids["regional_pendente"])).status_code == 403
+    cobrir(cli, ids["regional2"], ESTEIO)
+    assert ids_no_painel(cli, ids["regional2"]) == {a}
+
+
+def test_regional_verifica_e_a_busca_do_abrigo_passa_a_todos(cena):
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    a = abrigo(cli, ids["gestor"], "poa")
+    buscar = lambda: cli.post(f"/brasil/abrigos/{a}/busca", json={"nome": "Fulana Fictícia"},  # noqa: E731
+                              headers=como(ids["gestor"])).json()["escopo"]
+    assert buscar() == "este_abrigo"
+    r = cli.post(f"/brasil/regional/abrigos/{a}/verificar", headers=como(ids["regional"]))
+    assert r.status_code == 200 and r.json()["verificado"] is True and r.json()["verificado_em"]
+    assert buscar() == "todos"  # ADR 0009, sem mudança: a liberação é por abrigo verificado
+    em = r.json()["verificado_em"]
+    assert cli.post(f"/brasil/regional/abrigos/{a}/verificar", headers=como(ids["regional"])).json()["verificado_em"] == em
+    assert cli.get(f"/brasil/abrigos/{a}", headers=como(ids["gestor"])).json()["verificado"] is True
+
+
+ROTAS_DO_ABRIGO = ("assumir", "verificar")
+
+
+def test_abrigo_fora_da_cobertura_responde_404_igual_ao_inexistente(cena):
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    cobrir(cli, ids["regional2"], CANOAS)
+    de_outro = abrigo(cli, ids["gestor2"], "canoas")
+    for rota in ROTAS_DO_ABRIGO:
+        fora = cli.post(f"/brasil/regional/abrigos/{de_outro}/{rota}", headers=como(ids["regional"]))
+        nada = cli.post(f"/brasil/regional/abrigos/999999/{rota}", headers=como(ids["regional"]))
+        assert (fora.status_code, fora.json()) == (nada.status_code, nada.json()) == (404, {"detail": "Abrigo não encontrado"}), rota
+    assert cli.get(f"/brasil/abrigos/{de_outro}", headers=como(ids["gestor2"])).json()["verificado"] is False
+    assert de_outro not in ids_no_painel(cli, ids["regional"])
+
+
+ROTAS_DO_REGIONAL = [("GET", "/brasil/regional/painel", None), ("GET", "/brasil/regional/municipios", None),
+                     ("PUT", "/brasil/regional/municipios", {"municipios": [POA]}),
+                     ("GET", "/brasil/municipios/busca?q=porto", None),
+                     ("POST", "/brasil/regional/abrigos/{a}/assumir", None),
+                     ("POST", "/brasil/regional/abrigos/{a}/verificar", None)]
+
+
+@pytest.mark.parametrize("perfil,status", [("regional_pendente", 403), ("gestor", 403), ("voluntario", 403),
+                                           ("ong", 403), ("admin", 403), (None, 401)])
+def test_rotas_do_regional_so_para_o_regional_confirmado(cena, perfil, status):
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    a = abrigo(cli, ids["gestor"], "poa")
+    if perfil and perfil not in ids:
+        ids[perfil] = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
+    h = como(ids[perfil]) if perfil else {}
+    for metodo, rota, corpo in ROTAS_DO_REGIONAL:
+        r = cli.request(metodo, rota.format(a=a), json=corpo, headers=h)
+        assert r.status_code == status, (metodo, rota, r.status_code)
+    assert cli.get(f"/brasil/abrigos/{a}", headers=como(ids["gestor"])).json()["verificado"] is False
+
+
+def test_nenhuma_resposta_ao_regional_tem_nome_de_abrigado(cena):
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    cobrir(cli, ids["regional2"], POA)  # dividido: todas as rotas respondem 200, inclusive assumir
+    a = abrigo(cli, ids["gestor"], "poa")
+    chegada = cli.post(f"/brasil/abrigos/{a}/chegadas",
+                       json={"pessoas": [{"nome": NOMES[0], "nome_mae": NOMES[1], "cpf": "12345678909"}]}, headers=como(ids["gestor"]))
+    assert chegada.status_code == 200 and NOMES[0] in chegada.text  # o dado existe; só não chega ao Regional
+    h = como(ids["regional"])
+    respostas = [cli.request(m, rota.format(a=a), json=corpo, headers=h) for m, rota, corpo in ROTAS_DO_REGIONAL]
+    assert {r.status_code for r in respostas} == {200}
+    for r in respostas:
+        for dado in (*NOMES[:2], "12345678909", "123.456.789-09"):
+            assert dado not in r.text, r.url
+
+
+def test_cada_inclusao_e_remocao_de_municipio_fica_registrada(cena):
+    """ADR 0011: a cobertura não pede aprovação, mas fica registrado quem incluiu ou tirou cada município e quando.
+    Não há rota de leitura do registro: o teste lê a tabela."""
+    cli, rotas, ids = cena
+    from middleware.brasil import db
+    r = ids["regional"]
+    cobrir(cli, r, POA, CANOAS)
+    cobrir(cli, r, CANOAS, ESTEIO)
+    cobrir(cli, r, CANOAS, ESTEIO)  # mesma lista: nada a registrar
+    cli.put("/brasil/regional/municipios", json={"municipios": [9999999]}, headers=como(r))  # 422: nada muda
+    conn = db.conectar(rotas.CFG)
+    linhas = conn.execute("SELECT regional_id, municipio_ibge, acao, em FROM regional_municipios_log ORDER BY id").fetchall()
+    conn.close()
+    assert [tuple(x)[:3] for x in linhas] == [(r, CANOAS, "incluiu"), (r, POA, "incluiu"),
+                                              (r, ESTEIO, "incluiu"), (r, POA, "removeu")]
+    assert all(x["em"] for x in linhas)
