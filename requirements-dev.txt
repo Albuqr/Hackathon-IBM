@@ -1,6 +1,8 @@
 # Dependências para rodar a suíte completa (pytest -q).
-# A suíte importa o middleware (FastAPI), as tools (SDK do orchestrate) e o frontend (Flask).
+# A suíte importa o middleware (FastAPI), as tools (SDK do orchestrate), o frontend (Flask) e o bot.
+# O CI instala por este arquivo; um serviço novo entra aqui.
 -r middleware/requirements.txt
 -r tools/requirements.txt
+-r frontend/requirements.txt
+-r telegram_bot/requirements.txt
 pytest
-flask
