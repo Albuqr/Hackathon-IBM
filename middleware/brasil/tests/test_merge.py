@@ -208,7 +208,7 @@ def test_regionais_entram_no_merge_com_usuario_e_confirmador_remapeados(bancos):
 
 
 def test_cobertura_assumido_e_verificacoes_entram_no_merge_remapeados(bancos):
-    """ADR 0011: municípios do Regional, abrigo assumido e quem verificou apontam para os ids novos."""
+    """ADR 0011: municípios do Regional, o registro deles, abrigo assumido e quem verificou apontam para os ids novos."""
     crisis, brasil = bancos
     b = sqlite3.connect(brasil)
     b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('regional@br.org','h','gestor_regional','R')")  # id 4
@@ -220,13 +220,15 @@ def test_cobertura_assumido_e_verificacoes_entram_no_merge_remapeados(bancos):
     b.execute("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (4, 4314902)")
     b.execute("INSERT INTO abrigo_regional (abrigo_id, regional_id, atribuido_em) VALUES (1, 4, '2026-12-09T10:00:00+00:00')")
     b.execute("INSERT INTO abrigo_verificacoes (abrigo_id, regional_id, verificado_em) VALUES (1, 4, '2026-12-09T11:00:00+00:00')")
+    b.execute("""INSERT INTO regional_municipios_log (regional_id, municipio_ibge, acao, em)
+                 VALUES (4, 4304606, 'incluiu', '2026-12-09T09:00:00+00:00')""")
     b.commit(); b.close()
     c = sqlite3.connect(crisis)  # o Crisis já tem um abrigo com id 1: o do Brasil ganha outro id
     _preparar_crisis(c)
     c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
     c.commit(); c.close()
     rel = unir(crisis, brasil)
-    assert (rel["regional_municipios"], rel["abrigo_regional"], rel["abrigo_verificacoes"]) == (2, 1, 1)
+    assert (rel["regional_municipios"], rel["abrigo_regional"], rel["abrigo_verificacoes"], rel["regional_municipios_log"]) == (2, 1, 1, 1)
     [(r,)] = linhas(crisis, "SELECT id FROM users WHERE email='regional@br.org'")
     [(aid,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Fictício'")
     assert r != 4 and aid != 1
@@ -235,6 +237,7 @@ def test_cobertura_assumido_e_verificacoes_entram_no_merge_remapeados(bancos):
     assert linhas(crisis, "SELECT abrigo_id, regional_id FROM abrigo_regional") == [(aid, r)]
     assert linhas(crisis, "SELECT abrigo_id, regional_id, verificado_em FROM abrigo_verificacoes") == [
         (aid, r, "2026-12-09T11:00:00+00:00")]
+    assert linhas(crisis, "SELECT regional_id, municipio_ibge, acao FROM regional_municipios_log") == [(r, 4304606, "incluiu")]
 
 
 def test_ident_valida_e_coloca_aspas():

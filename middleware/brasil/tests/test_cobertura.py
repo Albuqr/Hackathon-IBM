@@ -267,3 +267,21 @@ def test_nenhuma_resposta_ao_regional_tem_nome_de_abrigado(cena):
     for r in respostas:
         for dado in (*NOMES[:2], "12345678909", "123.456.789-09"):
             assert dado not in r.text, r.url
+
+
+def test_cada_inclusao_e_remocao_de_municipio_fica_registrada(cena):
+    """ADR 0011: a cobertura não pede aprovação, mas fica registrado quem incluiu ou tirou cada município e quando.
+    Não há rota de leitura do registro: o teste lê a tabela."""
+    cli, rotas, ids = cena
+    from middleware.brasil import db
+    r = ids["regional"]
+    cobrir(cli, r, POA, CANOAS)
+    cobrir(cli, r, CANOAS, ESTEIO)
+    cobrir(cli, r, CANOAS, ESTEIO)  # mesma lista: nada a registrar
+    cli.put("/brasil/regional/municipios", json={"municipios": [9999999]}, headers=como(r))  # 422: nada muda
+    conn = db.conectar(rotas.CFG)
+    linhas = conn.execute("SELECT regional_id, municipio_ibge, acao, em FROM regional_municipios_log ORDER BY id").fetchall()
+    conn.close()
+    assert [tuple(x)[:3] for x in linhas] == [(r, CANOAS, "incluiu"), (r, POA, "incluiu"),
+                                              (r, ESTEIO, "incluiu"), (r, POA, "removeu")]
+    assert all(x["em"] for x in linhas)

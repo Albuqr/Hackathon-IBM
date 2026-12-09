@@ -262,6 +262,14 @@ CREATE TABLE IF NOT EXISTS abrigo_verificacoes (
     verificado_em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+CREATE TABLE IF NOT EXISTS regional_municipios_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    regional_id INTEGER NOT NULL REFERENCES users(id),
+    municipio_ibge INTEGER NOT NULL,
+    acao TEXT NOT NULL CHECK(acao IN ('incluiu','removeu')),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 """
 
 _prontos: set[str] = set()

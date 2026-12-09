@@ -38,13 +38,15 @@ REFERENCIAS = {
     "regional_municipios": {"regional_id": "users"},  # sem id próprio: a chave (regional_id, municipio) é remapeada
     "abrigo_regional": {"abrigo_id": "abrigos", "regional_id": "users"},  # sem id próprio: a chave abrigo_id é remapeada
     "abrigo_verificacoes": {"abrigo_id": "abrigos", "regional_id": "users"},
+    "regional_municipios_log": {"regional_id": "users"},
 }
 # tabela com id próprio e uma coluna UNIQUE: a linha que já existe no Crisis é reaproveitada (ADR 0007)
 CHAVE_NATURAL = {"itens": "nome_busca"}
 ORDEM = ["campaigns", "campaign_volunteers", "crisis_associations", "missions", "matches",
          "subscriptions", "classifications_log", "telegram_subscribers", "notificacoes_pendentes",
          "abrigos", "abrigo_crises", "itens", "abrigo_itens", "familias", "abrigados",
-         "buscas_abrigados_log", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes"]
+         "buscas_abrigados_log", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes",
+         "regional_municipios_log"]
 
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

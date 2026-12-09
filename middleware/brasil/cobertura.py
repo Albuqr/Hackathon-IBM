@@ -174,16 +174,25 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.put("/regional/municipios")
     def cobrir(d: Cobertura, u: dict = Depends(regional)):
-        """Troca a lista inteira de municípios cobertos."""
+        """Troca a lista inteira de municípios cobertos. Sem aprovação, mas cada inclusão e remoção fica em
+        `regional_municipios_log` (quem, qual município, quando), na mesma transação."""
         m = malha.carregar()
         cods = sorted(set(d.municipios))
         if any(m.info(c) is None for c in cods):
             raise HTTPException(422, "Município desconhecido")
         conn = db.conectar(cfg)
         try:
+            conn.execute("BEGIN IMMEDIATE")
+            antes = {x[0] for x in conn.execute("SELECT municipio_ibge FROM regional_municipios WHERE regional_id=?",
+                                                (u["id"],))}
+            agora = datetime.now(timezone.utc).isoformat()
+            mudancas = ([(u["id"], c, "incluiu", agora) for c in cods if c not in antes]
+                        + [(u["id"], c, "removeu", agora) for c in sorted(antes - set(cods))])
             conn.execute("DELETE FROM regional_municipios WHERE regional_id=?", (u["id"],))
             conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
                              [(u["id"], c) for c in cods])
+            conn.executemany("INSERT INTO regional_municipios_log (regional_id, municipio_ibge, acao, em) VALUES (?,?,?,?)",
+                             mudancas)
             conn.commit()
             return municipios_do_regional(conn, u["id"])
         finally:
