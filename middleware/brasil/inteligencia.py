@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import assistentes, db, ingestao, ingestao_externa, notificacoes, orquestracao
+from . import assistentes, db, ingestao, ingestao_externa, noticias, notificacoes, orquestracao
 from .acesso import Acesso
 from .config import Config
 
@@ -64,12 +64,14 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             raise HTTPException(422, "Ação inválida; use confirmar ou descartar")
         conn = db.conectar(cfg)
         try:
-            c = conn.execute("SELECT verificacao FROM crises WHERE id=?", (crisis_id,)).fetchone()
+            c = conn.execute("SELECT verificacao, visto_em FROM crises WHERE id=?", (crisis_id,)).fetchone()
             if not c:
                 raise HTTPException(404, "Crise não encontrada")
-            if v.acao == "confirmar":
-                conn.execute("UPDATE crises SET verificacao='verificada', expira_em=NULL, severity=COALESCE(?, severity) WHERE id=?",
-                             (v.severity, crisis_id))
+            if v.acao == "confirmar":  # sai do mapa VALIDADE depois da última visita da fonte; cada visita renova (item 15)
+                agora = datetime.now(timezone.utc)
+                expira = ingestao.iso(ingestao.utc(c["visto_em"], agora) + noticias.VALIDADE)
+                conn.execute("UPDATE crises SET verificacao='verificada', expira_em=?, severity=COALESCE(?, severity) WHERE id=?",
+                             (expira, v.severity, crisis_id))
             else:
                 conn.execute("UPDATE crises SET verificacao='descartada' WHERE id=?", (crisis_id,))
             conn.commit()
