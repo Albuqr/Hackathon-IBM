@@ -168,7 +168,7 @@ ABRIGOS_TESTE = [
 
 def abrigos_teste(cfg, agora) -> dict:
     """Recria os abrigos de teste de `gestor` e `gestor2` (todos os abrigos desses dois, só deles), não verificados.
-    Idempotente: apaga antes estoque, pessoas, famílias, vínculos e abrigos desses gestores. Devolve só contagens."""
+    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores. Devolve só contagens."""
     import json
     from . import rotas  # cria os usuários de teste como o dev-login faria
     from .abrigados import nome_busca
@@ -177,6 +177,8 @@ def abrigos_teste(cfg, agora) -> dict:
     conn = db.conectar(cfg)
     try:
         ids = tuple(gestores.values())
+        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))
+                        OR fonte_abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))""", ids + ids)
         for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes"):
             conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))", t=tabela), ids)
         conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?)", ids)

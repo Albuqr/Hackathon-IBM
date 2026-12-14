@@ -270,6 +270,26 @@ CREATE TABLE IF NOT EXISTS regional_municipios_log (
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- pedidos do abrigo (ADR 0012): Urgente/Precisa com quantidade é o pedido; pela API, só pedidos.py grava aqui e em abrigo_itens
+CREATE TABLE IF NOT EXISTS pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    item_id INTEGER NOT NULL REFERENCES itens(id),
+    quantidade REAL NOT NULL CHECK(quantidade > 0),
+    estado TEXT NOT NULL DEFAULT 'aberto'
+        CHECK(estado IN ('aberto','escalado','a_caminho','recebido','fechado','cancelado')),
+    fonte_tipo TEXT CHECK(fonte_tipo IS NULL OR fonte_tipo IN ('abrigo','centro','doador')),
+    fonte_abrigo_id INTEGER REFERENCES abrigos(id),
+    fonte_nome TEXT,
+    enviado_por INTEGER REFERENCES users(id),
+    escalado_por INTEGER REFERENCES users(id),
+    criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+    enviado_em TEXT,
+    escalado_em TEXT,
+    recebido_em TEXT,
+    fechado_em TEXT,
+    origem TEXT DEFAULT 'brasil'
+);
 """
 
 _prontos: set[str] = set()
