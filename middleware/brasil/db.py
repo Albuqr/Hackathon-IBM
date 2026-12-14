@@ -182,7 +182,7 @@ CREATE TABLE IF NOT EXISTS abrigo_itens (
     origem TEXT DEFAULT 'brasil',
     PRIMARY KEY (abrigo_id, item_id)
 );
--- lista base (nome_busca = estoque.normalizar(nome)); INSERT OR IGNORE: roda em toda subida sem duplicar
+-- lista base (nome_busca = texto.normalizar(nome)); INSERT OR IGNORE: roda em toda subida sem duplicar
 INSERT OR IGNORE INTO itens (nome, nome_busca, grupo, unidade, so_necessidade) VALUES
     ('Alimentos', 'alimentos', 'sustento', 'kg', 0),
     ('Cesta básica', 'cesta basica', 'sustento', 'cestas', 0),

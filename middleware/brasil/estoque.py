@@ -8,9 +8,7 @@ Duplicados: o mesmo nome normalizado reaproveita o item que existe; nomes pareci
 sinalizados pelo agente `itens_duplicados` (regra local em `orquestracao`), nunca unidos nem renomeados.
 """
 import difflib
-import re
 import sqlite3
-import unicodedata
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -21,6 +19,7 @@ from . import db, orquestracao
 from .abrigos import PAPEL, abrigo_do_gestor
 from .acesso import Acesso
 from .config import Config
+from .texto import normalizar
 
 GRUPOS = {
     "sustento": "Sustento",
@@ -54,13 +53,6 @@ SQL_LINHA = (
 
 
 # ── nomes ─────────────────────────────────────────────────────────────
-def normalizar(nome: str) -> str:
-    """Sem acento, minúsculo, sem pontuação, espaços simples. É o `nome_busca` (único na tabela)."""
-    s = unicodedata.normalize("NFKD", nome or "")
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", s).split())
-
-
 def _singular(t: str) -> str:
     """Plural simples do português, só para comparar ("colchoes" → "colchao", "cobertores" → "cobertor")."""
     if len(t) <= 3:
