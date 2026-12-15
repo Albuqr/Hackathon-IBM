@@ -135,7 +135,7 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 ## 16. Cadastro revela se o e-mail já tem conta (bloqueia deploy)
 - **O quê:** `POST /brasil/cadastro` e `POST /brasil/cadastro/regional` respondem 409 "Já existe uma conta com este
   e-mail" (`rotas.py`), e nada limita as tentativas. Dá para testar e-mails e encher a fila do admin com Regionais
-  falsos. Mensagem genérica e limite de tentativas por IP.
+  falsos. Correção proposta (ainda não decidida): mensagem genérica e limite de tentativas por IP.
 - **Bloqueio de deploy:** não publicar em produção sem este item; branch própria (decisão do João, 2026-12-15).
 
 ## 17. Senhas com SHA-256 sem sal (bloqueia deploy)
