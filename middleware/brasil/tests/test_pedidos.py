@@ -31,9 +31,9 @@ def cobrir(cli, uid, *municipios):
     assert r.status_code == 200, r.text
 
 
-def novo_abrigo(cli, gestor, onde, nome) -> int:
+def novo_abrigo(cli, gestor, onde, nome, sensivel=False) -> int:
     corpo = {"nome": nome, "endereco": "Rua de Teste, 1", **PONTOS[onde], "capacidade": 50, "tipo": "temporario",
-             "ativo": True, "sensivel": False}
+             "ativo": True, "sensivel": sensivel}
     r = cli.post("/brasil/abrigos", json=corpo, headers=como(gestor))
     assert r.status_code == 200, r.text
     return r.json()["id"]
@@ -312,13 +312,18 @@ def test_ambulancia_recebida_ate_zerar_some_da_lista_do_abrigo(cena):
 
 
 # ── 9. escalar ────────────────────────────────────────────────────────
-def test_escalar_marca_quem_e_quando_e_escalar_de_novo_409(cena):
+def test_escalar_grava_quem_e_quando_sem_mostrar_ao_gestor_e_escalar_de_novo_409(cena):
+    from middleware.brasil import db
     c = cena
     agua_urgente_no_destino(c, 300)
     pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
     assert escalar(c, c.reg, pid).status_code == 200
     escalado = pedido(c, c.gb, c.b, "agua", "escalado")
-    assert escalado["escalado_por"] == c.reg and escalado["escalado_em"]
+    assert "escalado_por" not in escalado and escalado["escalado_em"]  # Q13: o gestor não vê o id do Regional
+    conn = db.conectar(c.rotas.CFG)
+    gravado = conn.execute("SELECT escalado_por FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
+    conn.close()
+    assert gravado == c.reg
     assert escalar(c, c.reg, pid).status_code == 409
     assert fila(c, c.gb, c.b, "agua") == [("escalado", 300)]
 
@@ -640,3 +645,134 @@ def test_ambulancia_tirada_da_lista_com_o_pedido_a_caminho_continua_fora_da_list
     assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "ambulancia", "a_caminho")["id"]).status_code == 200
     assert "Ambulância" not in estoque(c, c.gb, c.b)
     assert estados(c, c.gb, c.b, "ambulancia") == ["recebido"]
+
+
+# ── 17. Q13: o gestor do abrigo vê a fonte como texto, nunca o id do Regional nem o do abrigo de origem ──
+ESCONDIDOS_DO_GESTOR = ("enviado_por", "escalado_por", "fonte_abrigo_id", "fonte_nome", "fonte_tipo")
+
+
+def test_gestor_ve_a_fonte_doador_como_texto_no_pedido_a_caminho(cena):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR).status_code == 200
+    assert pedido(c, c.gb, c.b, "agua", "a_caminho").get("fonte") == "Doador: Doador Fictício"
+
+
+def test_gestor_ve_a_fonte_doador_como_texto_na_resposta_de_receber(cena):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    r = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"])
+    assert r.status_code == 200
+    assert r.json().get("fonte") == "Doador: Doador Fictício"
+
+
+def test_gestor_ve_o_nome_do_abrigo_de_origem_e_nao_o_id_dele(cena):
+    c = cena
+    agua_sobrando_na_origem(c, 500)
+    agua_urgente_no_destino(c, 300)
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, de_abrigo(c.a)).status_code == 200
+    a_caminho = pedido(c, c.gb, c.b, "agua", "a_caminho")
+    assert a_caminho.get("fonte") == "Outro abrigo: Abrigo Origem Fictício"
+    assert "fonte_abrigo_id" not in a_caminho
+    r = receber(c, c.gb, c.b, a_caminho["id"])
+    assert r.json().get("fonte") == "Outro abrigo: Abrigo Origem Fictício"
+
+
+def test_origem_sensivel_aparece_ao_gestor_so_como_outro_abrigo_da_regiao_sem_o_nome(cena):
+    c = cena
+    secreto = novo_abrigo(c.cli, c.ga, "poa", "Casa Abrigo Sigilosa Fictícia", sensivel=True)
+    marcar(c, c.ga, secreto, "agua", "sobrando", 500)
+    agua_urgente_no_destino(c, 300)
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, de_abrigo(secreto)).status_code == 200
+    lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb))
+    assert [p.get("fonte") for p in lista.json() if p["estado"] == "a_caminho"] == ["Outro abrigo da região"]
+    chegada = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"])
+    assert chegada.json().get("fonte") == "Outro abrigo da região"
+    assert [n for n in ("Casa Abrigo Sigilosa", "Sigilosa") if n in lista.text + chegada.text] == []
+
+
+def test_gestor_ve_o_centro_de_distribuicao_pelo_nome(cena):
+    """A API ainda recusa 'centro' (422), então a linha entra direto no banco, como os outros testes do módulo fazem."""
+    from middleware.brasil import db
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    conn = db.conectar(c.rotas.CFG)
+    conn.execute("UPDATE pedidos SET estado='a_caminho', fonte_tipo='centro', fonte_nome='Centro Fictício Norte' "
+                 "WHERE id=?", (pid,))
+    conn.commit()
+    conn.close()
+    a_caminho = pedido(c, c.gb, c.b, "agua", "a_caminho")
+    assert a_caminho.get("fonte") == "Centro de distribuição: Centro Fictício Norte"
+    assert "fonte_nome" not in a_caminho
+
+
+def test_pedido_aberto_ou_escalado_nao_tem_fonte_na_visao_do_gestor(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 20)
+    escalar(c, c.reg, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"])
+    aberto, escalado = pedido(c, c.gb, c.b, "agua", "aberto"), pedido(c, c.gb, c.b, "colchoes", "escalado")
+    assert [("fonte" in p, p.get("fonte")) for p in (aberto, escalado)] == [(True, None), (True, None)]
+
+
+def test_visao_do_gestor_nunca_traz_id_de_regional_nem_do_abrigo_de_origem_em_nenhum_estado(cena):
+    c = cena
+    agua_sobrando_na_origem(c, 500)
+    marcar(c, c.ga, c.a, "cobertores", "sobrando", 500)
+    agua_urgente_no_destino(c, 300)  # fica aberto
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 20)  # será escalado
+    marcar(c, c.gb, c.b, "cobertores", "urgente", 30)  # irá a caminho de um abrigo
+    marcar(c, c.gb, c.b, "roupas", "urgente", 40)  # será recebido de um doador
+    escalar(c, c.reg, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"])
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "cobertores", "aberto")["id"], 30, de_abrigo(c.a))
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "roupas", "aberto")["id"], 40, DOADOR)
+    chegada = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "roupas", "a_caminho")["id"])
+    lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb)).json()
+    assert {p["estado"] for p in lista} == {"aberto", "escalado", "a_caminho", "recebido"}
+    assert [(p["estado"], k) for p in [*lista, chegada.json()] for k in ESCONDIDOS_DO_GESTOR if k in p] == []
+
+
+def test_enviar_grava_o_regional_que_enviou_sem_mostrar_ao_gestor(cena):
+    from middleware.brasil import db
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    assert enviar(c, c.reg, pid, 300, DOADOR).status_code == 200
+    conn = db.conectar(c.rotas.CFG)
+    gravado = conn.execute("SELECT enviado_por FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
+    conn.close()
+    assert gravado == c.reg
+    assert "enviado_por" not in pedido(c, c.gb, c.b, "agua", "a_caminho")
+
+
+# ── 18. campos fechados (ADR 0011/0012): uma coluna nova no SQL não chega a nenhum público sem querer ──
+COMUNS = {"id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "unidade", "so_necessidade", "prioridade",
+          "quantidade", "estado", "criado_em", "enviado_em", "escalado_em", "recebido_em", "fechado_em"}
+CAMPOS_DO_REGIONAL = COMUNS | {"fonte_tipo", "fonte_abrigo_id", "fonte_nome"}
+CAMPOS_DO_GESTOR = COMUNS | {"fonte"}
+
+
+def test_visao_do_regional_tem_exatamente_os_campos_combinados_na_lista_e_nas_respostas(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 20)
+    lista = pedidos_do_regional(c, c.reg)
+    enviado = enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    escalado = escalar(c, c.reg, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"])
+    assert (enviado.status_code, escalado.status_code) == (200, 200)
+    assert len(lista) == 2
+    assert [set(p) for p in [*lista, enviado.json(), escalado.json()]] == [CAMPOS_DO_REGIONAL] * 4
+
+
+def test_visao_do_gestor_tem_exatamente_os_campos_combinados_na_lista_e_em_receber(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 20)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    chegada = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"])
+    lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb)).json()
+    assert chegada.status_code == 200
+    assert len(lista) == 2
+    assert [set(p) for p in [*lista, chegada.json()]] == [CAMPOS_DO_GESTOR] * 3

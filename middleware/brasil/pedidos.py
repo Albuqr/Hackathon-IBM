@@ -25,23 +25,29 @@ from .config import Config
 
 PRECISA = ("urgente", "precisa")  # status do item que são pedido
 ABERTOS = ("aberto", "escalado")  # estados do pedido que ainda esperam envio
-AUTORES = ("enviado_por", "escalado_por")  # ids de Regionais: o Regional não vê os de outro (ADR 0011)
+# o que o Regional e o gestor do destino veem de um pedido; cada visão junta a fonte do seu jeito (ADR 0011, Q13)
+CAMPOS = ("id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "unidade", "so_necessidade", "prioridade",
+          "quantidade", "estado", "criado_em", "enviado_em", "escalado_em", "recebido_em", "fechado_em")
+ROTULOS = {"doador": "Doador", "centro": "Centro de distribuição"}
 NAO_ENCONTRADO = "Pedido não encontrado"
 
 SQL_PEDIDO = "SELECT id, abrigo_id, item_id, quantidade, estado FROM pedidos WHERE id=?"
 SQL_ABERTO = "SELECT id FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado IN ('aberto','escalado')"
 SQL_A_CAMINHO = "SELECT COALESCE(SUM(quantidade), 0) FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado='a_caminho'"
 SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
+SQL_TIRAR = "DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
 SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_LISTA = (
     "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
     "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
-    "p.fonte_tipo, p.fonte_abrigo_id, p.fonte_nome, p.enviado_por, p.escalado_por, p.criado_em, p.enviado_em, "
-    "p.escalado_em, p.recebido_em, p.fechado_em "
+    "p.fonte_tipo, p.fonte_abrigo_id, p.fonte_nome, p.criado_em, p.enviado_em, "
+    "p.escalado_em, p.recebido_em, p.fechado_em, o.nome AS origem_nome, o.sensivel AS origem_sensivel "
     "FROM pedidos p JOIN abrigos a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
+    "LEFT JOIN abrigos o ON o.id = p.fonte_abrigo_id "
     "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
 )
 SQL_DO_REGIONAL = SQL_LISTA + "WHERE p.estado IN ('aberto','escalado','a_caminho') ORDER BY p.id"
+SQL_DO_ABRIGO = SQL_LISTA + "WHERE p.abrigo_id=? ORDER BY p.id"
 
 
 class FonteAbrigo(BaseModel):
@@ -56,7 +62,7 @@ class FonteDoador(BaseModel):
 
 class Envio(BaseModel):
     quantidade: float = Field(gt=0, le=1_000_000_000, allow_inf_nan=False)
-    # 'centro' fica de fora até existirem os centros de distribuição: a API responde 422
+    # 'centro' fica de fora até existirem os centros de distribuição: a API responde 422 (ADR 0012)
     fonte: Annotated[FonteAbrigo | FonteDoador, Field(discriminator="tipo")]
 
 
@@ -104,7 +110,7 @@ def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float):
     if quantidade <= 0:
         precisa = status in PRECISA
         if precisa and _so_necessidade(conn, item_id):
-            conn.execute("DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?", (abrigo_id, item_id))
+            conn.execute(SQL_TIRAR, (abrigo_id, item_id))
             return
         status, quantidade = "ok", (-quantidade if precisa and quantidade < 0 else None)
     _escrever(conn, abrigo_id, item_id, status, quantidade)
@@ -121,7 +127,7 @@ def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | 
 def tirar(conn, abrigo_id: int, item_id: int) -> bool:
     """O gestor tira o item da lista do abrigo; fecha o pedido aberto. Abre a transação; quem chama dá o commit."""
     conn.execute("BEGIN IMMEDIATE")
-    n = conn.execute("DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?", (abrigo_id, item_id)).rowcount
+    n = conn.execute(SQL_TIRAR, (abrigo_id, item_id)).rowcount
     _sincronizar(conn, abrigo_id, item_id)
     return bool(n)
 
@@ -140,23 +146,36 @@ def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float):
 
 
 # ── leitura ───────────────────────────────────────────────────────────
-def _pedido(r) -> dict:
-    d = dict(r)
-    d["so_necessidade"] = bool(d["so_necessidade"])
-    return d
+def _comum(r) -> dict:
+    """O que as duas visões veem de um pedido; nenhuma rota devolve a linha crua."""
+    return {**{k: r[k] for k in CAMPOS}, "so_necessidade": bool(r["so_necessidade"])}
 
 
-def _para_regional(d: dict, visiveis: set[int]) -> dict:
-    """Lista fechada para o Regional: pedido, abrigo e item, sem ids de outros Regionais e sem dado de abrigado. O
-    abrigo de origem só aparece se estiver na visão dele: de fora, nenhuma pista de que existe (ADR 0011)."""
-    d = {k: v for k, v in d.items() if k not in AUTORES}
-    if d["fonte_abrigo_id"] not in visiveis:
-        d["fonte_abrigo_id"] = None
-    return d
+def _para_regional(r, visiveis: set[int]) -> dict:
+    """Lista fechada para o Regional: pedido, abrigo, item e fonte, sem ids de Regionais e sem dado de abrigado. O
+    abrigo de origem fora da visão dele aparece só como "veio de um abrigo", sem id nem nome (ADR 0011, 0012)."""
+    return {**_comum(r), "fonte_tipo": r["fonte_tipo"], "fonte_nome": r["fonte_nome"],
+            "fonte_abrigo_id": r["fonte_abrigo_id"] if r["fonte_abrigo_id"] in visiveis else None}
 
 
-def _um(conn, pedido_id: int) -> dict:
-    return _pedido(conn.execute(SQL_LISTA + "WHERE p.id=?", (pedido_id,)).fetchone())
+def _fonte_para_gestor(r) -> str | None:
+    """A fonte como o gestor do destino a vê: tipo e nome, nunca um id (Q13). Abrigo sensível (ADR 0008): sem nome."""
+    if r["fonte_tipo"] == "abrigo":
+        if r["origem_sensivel"] or not r["origem_nome"]:
+            return "Outro abrigo da região"
+        return f"Outro abrigo: {r['origem_nome']}"
+    if r["fonte_tipo"] in ROTULOS:
+        return f"{ROTULOS[r['fonte_tipo']]}: {r['fonte_nome']}"
+    return None
+
+
+def _para_gestor(r) -> dict:
+    """Lista fechada para o gestor do destino: sem id de Regional e sem id do abrigo de origem (Q13)."""
+    return {**_comum(r), "fonte": _fonte_para_gestor(r)}
+
+
+def _um(conn, pedido_id: int):
+    return conn.execute(SQL_LISTA + "WHERE p.id=?", (pedido_id,)).fetchone()
 
 
 def _pedido_do_regional(conn, pedido_id: int, u: dict) -> dict:
@@ -171,7 +190,7 @@ def _pedido_do_regional(conn, pedido_id: int, u: dict) -> dict:
     return dict(p)
 
 
-def _fonte_abrigo(conn, p: dict, f: FonteAbrigo, quantidade: float, u: dict) -> None:
+def _descontar_da_origem(conn, p: dict, f: FonteAbrigo, quantidade: float, u: dict) -> None:
     """Desconta a quantidade da sobra do abrigo de origem (Q2): na visão do Regional, outro abrigo, item que é estoque
     e Sobrando com pelo menos essa quantidade. Em 0, OK sem quantidade (regra do Q1)."""
     abrigo_do_regional(conn, f.abrigo_id, u)
@@ -197,7 +216,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             ids = {a["id"] for a, _ in abrigos_visiveis(conn, u["id"])}
-            return [_para_regional(_pedido(x), ids) for x in conn.execute(SQL_DO_REGIONAL) if x["abrigo_id"] in ids]
+            return [_para_regional(x, ids) for x in conn.execute(SQL_DO_REGIONAL) if x["abrigo_id"] in ids]
         finally:
             conn.close()
 
@@ -218,7 +237,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             if d.quantidade > p["quantidade"]:
                 raise HTTPException(409, "Mais do que o pedido aberto")
             if isinstance(d.fonte, FonteAbrigo):
-                _fonte_abrigo(conn, p, d.fonte, d.quantidade, u)
+                _descontar_da_origem(conn, p, d.fonte, d.quantidade, u)
                 fonte = ("abrigo", d.fonte.abrigo_id, None)
             else:
                 fonte = ("doador", None, nome)
@@ -260,7 +279,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             abrigo_do_gestor(conn, abrigo_id, u)
-            return [_pedido(x) for x in conn.execute(SQL_LISTA + "WHERE p.abrigo_id=? ORDER BY p.id", (abrigo_id,))]
+            return [_para_gestor(x) for x in conn.execute(SQL_DO_ABRIGO, (abrigo_id,))]
         finally:
             conn.close()
 
@@ -280,7 +299,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                 raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
             _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"])
             conn.commit()
-            return _um(conn, pedido_id)
+            return _para_gestor(_um(conn, pedido_id))
         finally:
             conn.close()
 
