@@ -1,7 +1,7 @@
 # Backlog: regional-cobertura
 
-**Cobertura escolhida sem limite mostra abrigos sensíveis de qualquer lugar**
-Um Regional confirmado escolhe até 200 municípios sem aprovação, troca e repete; o painel mostra endereço e coordenadas dos abrigos sensíveis deles (ADR 0011, decisão de 9/12). O log `regional_municipios_log` registra, mas não tem rota de leitura nem alerta. Decidido por João em 15/12 (ADR 0011): endereço e coordenadas do sensível só depois que o nível acima aprova aquela cobertura. Branch própria em cima da `regional-cobertura`, desenho antes do código.
+**Cobertura escolhida sem limite mostra abrigos sensíveis de qualquer lugar** (resolvido)
+Resolvido na branch `cobertura-aprovacao`: abrigo sensível só entra na visão do Regional com aprovação do par Regional + abrigo (ADR 0011).
 
 **Termos novos fora do GLOSSARY**
 Gestor Regional, cobertura, município dividido, Regional mais próximo e dono não estão no `GLOSSARY.md`; `visao` em `cobertura.py` usa uma palavra que o glossário já dá a outra coisa ("Visão do mapa").

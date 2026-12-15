@@ -177,6 +177,22 @@ def test_quem_confirma_regional_e_o_mesmo_na_politica_e_na_api():
     assert POLITICA["meu_status_regional"] == ("GET", "/regional/eu", ("gestor_regional",), 30)
 
 
+def test_acoes_de_quem_confirma_regional_na_politica():
+    """O que o navegador do admin alcança em /admin/regionais e /admin/sensiveis (ADR 0010, 0011): exatamente estas seis,
+    todas só para quem confirma Regional."""
+    from brasil.encaminhador import POLITICA
+    from middleware.brasil.acesso import QUEM_CONFIRMA_REGIONAL
+    sobre_regionais = {n: (r.metodo, r.caminho, r.papeis) for n, r in POLITICA.items()
+                       if r.caminho.startswith(("/admin/regionais", "/admin/sensiveis"))}
+    assert sobre_regionais == {
+        "regionais_pendentes": ("GET", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
+        "confirmar_regional": ("POST", "/admin/regionais/{uid}/confirmar", QUEM_CONFIRMA_REGIONAL),
+        "sensiveis_pendentes": ("GET", "/admin/sensiveis", QUEM_CONFIRMA_REGIONAL),
+        "aprovar_sensivel": ("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar", QUEM_CONFIRMA_REGIONAL),
+        "revogar_sensivel": ("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/revogar", QUEM_CONFIRMA_REGIONAL),
+        "conferir_sensivel": ("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/conferir", QUEM_CONFIRMA_REGIONAL)}
+
+
 def test_admin_carrega_a_fila_de_regionais_pela_politica(front, logar):
     cli, api = front
     logar(cli, "admin", uid=1)

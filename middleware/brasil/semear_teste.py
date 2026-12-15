@@ -1,6 +1,7 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
 e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007),
-e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010).
+e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010),
+com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011).
 
 Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 python -m middleware.brasil.semear_teste
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
@@ -10,6 +11,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from . import db, ingestao
+from .aprovacoes import aprovar
 from .config import carregar
 from .merge_brasil import _sql
 
@@ -63,13 +65,17 @@ def main():
 
 
 COBERTURA_TESTE = {"regional": (4314902, 4304606), "regional2": (4304606, 4307708)}  # POA e Canoas; Canoas e Esteio
+# o abrigo sensível de Canoas: `regional` o vê com endereço; `regional2`, que também cobre Canoas, não o vê
+APROVACAO_TESTE = {"regional": "Casa de Acolhimento de Teste"}
 
 
 def regionais_teste(cfg):
     """ADR 0010: dois Regionais confirmados e um pendente; repetir a semente devolve cada um ao status inicial.
-    ADR 0011: os dois confirmados dividem Canoas (COBERTURA_TESTE); o pendente não cobre nada."""
+    ADR 0011: os dois confirmados dividem Canoas (COBERTURA_TESTE); o pendente não cobre nada. O admin de teste
+    aprova o abrigo sensível de APROVACAO_TESTE (recriado por abrigos_teste, sem aprovação)."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
     ids = {p: rotas.dev_usuario(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
+    admin = rotas.dev_usuario("admin")["id"]
     conn = db.conectar(cfg)
     try:
         for perfil, uid in ids.items():
@@ -78,6 +84,9 @@ def regionais_teste(cfg):
             conn.execute("DELETE FROM regional_municipios WHERE regional_id=?", (uid,))
             conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
                              [(uid, m) for m in COBERTURA_TESTE.get(perfil, ())])
+        for perfil, nome in APROVACAO_TESTE.items():
+            a = conn.execute("SELECT id, municipio_ibge FROM abrigos WHERE nome=? AND sensivel=1", (nome,)).fetchone()
+            aprovar(conn, ids[perfil], a["id"], a["municipio_ibge"], admin)
         conn.commit()
     finally:
         conn.close()
@@ -179,7 +188,8 @@ def abrigos_teste(cfg, agora) -> dict:
         ids = tuple(gestores.values())
         conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))
                         OR fonte_abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))""", ids + ids)
-        for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes"):
+        for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
+                       "abrigo_aprovacoes", "abrigo_aprovacoes_log"):
             conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))", t=tabela), ids)
         conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?)", ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}

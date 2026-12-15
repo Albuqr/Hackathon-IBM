@@ -5,6 +5,12 @@
   <p class="aviso" id="msg" role="alert" hidden></p>
   <div id="etapas"></div>
   <div class="pilha" style="margin-top:12px">
+    <details class="recolhe secao-d" id="sensiveis-caixa" hidden>
+      <summary>Abrigos de proteção</summary>
+      <div class="recolhe-corpo" id="sensiveis-corpo">
+        <p class="dica">Quem vê cada abrigo de proteção. Aprove, mantenha ou revogue a qualquer momento.</p>
+      </div>
+    </details>
     <details class="recolhe secao-d" id="fontes">
       <summary>Fontes de dados</summary>
       <div class="recolhe-corpo"><div class="tabela-caixa"><table class="tabela">
@@ -24,12 +30,14 @@
 {% endblock %}
 {% block scripts %}
 <script type="module">
-import { el, acao, avisar, data as fmt, rotulo, TIPOS, FONTES, linkSeguro, toast } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, avisar, data as fmt, rotulo, TIPOS, FONTES, linkSeguro, toast, textoItem, NOME_STATUS, comConfirmacao } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
+import { pedeAtencao } from "{{ url_for('brasil.static', filename='sensiveis.js') }}";
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f.filter(Boolean));
 let coleta = [], noticias = [], decididas = { confirmar: 0, descartar: 0 }, dist = null, fila = [], regionais = [], confirmados = 0;
+let sensiveis = { pendentes: [], aprovados: [] }, aprovadosAgora = 0;
 
 function resumoColeta() {
   if (!coleta.length) return "Nenhuma coleta ainda";
@@ -133,6 +141,106 @@ const etapaRegionais = {
   },
 };
 
+// Abrigos de proteção (ADR 0011): o Regional só vê um abrigo de proteção depois que você aprova o par Regional + abrigo.
+// A mesma lista fica na etapa da rotina (quando pedeAtencao) e na seção fixa "Abrigos de proteção", para revogar a
+// qualquer momento; as duas se redesenham juntas depois de cada decisão.
+const textoNecessidades = (ns) => (ns.length
+  ? ns.map((n) => `${NOME_STATUS[n.status]}: ${textoItem(n)}`).join(" · ") : "Nenhum pedido agora");
+// Aprovar, revogar e manter mudam ou confirmam quem vê um abrigo de proteção: pedem um segundo toque, com o que muda escrito.
+// `nome` (o começo do nome para leitor de tela) é o `rotulo` quando não é dado.
+const DECISOES = {
+  aprovar: { acao: "aprovar_sensivel", rotulo: "Aprovar", confirmar: "Confirmar aprovação",
+    nomeConfirmar: "Confirmar aprovação de", fazendo: "Aprovando…", feito: "Aprovado.",
+    aviso: (p) => `${p.regional.nome} passa a ver o endereço e o ponto de ${p.abrigo.nome}.` },
+  revogar: { acao: "revogar_sensivel", rotulo: "Revogar", confirmar: "Confirmar revogação",
+    nomeConfirmar: "Confirmar revogação de", fazendo: "Revogando…", feito: "Aprovação revogada.",
+    aviso: (p) => `${p.regional.nome} deixa de ver ${p.abrigo.nome}.` },
+  manter: { acao: "conferir_sensivel", rotulo: "Manter aprovação", nome: "Manter aprovação de", confirmar: "Confirmar e manter",
+    nomeConfirmar: "Confirmar e manter a aprovação de", fazendo: "Salvando…", feito: "Aprovação mantida.",
+    aviso: (p) => `${p.regional.nome} continua vendo ${p.abrigo.nome} no endereço novo. Fica registrado que você conferiu.` },
+};
+const vistasSensiveis = new Set();  // cada lista montada redesenha com o `sensiveis` atual
+function redesenharSensiveis() {
+  for (const v of vistasSensiveis) if (v.lista.isConnected) v.desenhar(); else vistasSensiveis.delete(v);
+}
+// Monta a lista em `c`. `cabeca`: onde o foco vai quando a lista em que se decidiu fica vazia; `depois`: roda a cada desenho.
+function montarSensiveis(c, cabeca, depois = () => {}) {
+  const pendentes = el("ul", { class: "lista" });
+  const aprovados = el("ul", { class: "lista" });
+  const grupoAprovados = el("div", { class: "sensiveis-grupo" }, [el("h3", { texto: "Já aprovados" }), aprovados]);
+  // aviso de par que mudou em outra tela, logo acima da lista em que se decidiu; some no próximo desenho ou ao abrir outra caixa
+  let aviso = null;
+  const limparAviso = () => { aviso?.remove(); aviso = null; };
+  const linha = (p, decisoes) => {
+    const li = el("li", { class: "par-sensivel" });
+    const pares = decisoes.map((d) => comConfirmacao({ rotulo: d.rotulo, aviso: d.aviso(p), confirmar: d.confirmar,
+      fazendo: d.fazendo, fazer: () => decidir(d, p, li),
+      nomes: { abrir: `${d.nome ?? d.rotulo} ${p.abrigo.nome} para ${p.regional.nome}`, confirmar: `${d.nomeConfirmar} ${p.abrigo.nome} para ${p.regional.nome}` },
+      classes: { abrir: "pilula contorno", confirmar: "pilula", cancelar: "texto-link pequeno" } }));
+    for (const x of pares) x.botao.addEventListener("click", limparAviso);
+    li.append(
+      el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: `${p.abrigo.nome} · para ${p.regional.nome}` }),
+        el("span", { class: "item-meta", texto: [`${p.abrigo.municipio} · ${p.abrigo.uf}`, p.abrigo.ativo ? null : "inativo", p.regional.orgao].filter(Boolean).join(" · ") }),
+        el("span", { class: "item-meta", texto: textoNecessidades(p.necessidades) }),
+        p.endereco_alterado_em ? el("span", { class: "endereco-alterado",
+          texto: `Endereço alterado em ${fmt(p.endereco_alterado_em)}. Confira se o Regional ainda deve ver este abrigo.` }) : null]),
+      el("div", { class: "acoes" }, pares.map((x) => x.botao)), ...pares.map((x) => x.caixa));
+    return li;
+  };
+  const desenhar = () => {
+    limparAviso();
+    pendentes.replaceChildren(...(sensiveis.pendentes.length ? sensiveis.pendentes.map((p) => linha(p, [DECISOES.aprovar]))
+      : [el("li", { class: "vazio", texto: "Nenhum abrigo de proteção esperando aprovação." })]));
+    aprovados.replaceChildren(...sensiveis.aprovados.map((p) =>
+      linha(p, p.endereco_alterado_em ? [DECISOES.revogar, DECISOES.manter] : [DECISOES.revogar])));
+    grupoAprovados.hidden = !sensiveis.aprovados.length;
+    depois();
+  };
+  // depois de decidir, o foco vai para a linha que ficou no lugar (ou a de cima) da mesma lista, ou para `cabeca`
+  const focarDepois = (ul, i) => {
+    const linhas = ul.closest("[hidden]") ? [] : [...ul.querySelectorAll(":scope > li.par-sensivel")];
+    ((linhas[i] || linhas[i - 1])?.querySelector("button") || cabeca)?.focus();
+  };
+  const aplicar = (dados) => { sensiveis = dados; redesenharSensiveis(); };
+  async function decidir(d, p, li) {
+    const ul = li.parentElement, i = [...ul.children].indexOf(li);
+    const r = await acao(d.acao, { p: { regional_id: p.regional.id, abrigo_id: p.abrigo.id } });
+    if (!r.ok) return falhou(r, ul);
+    if (d === DECISOES.aprovar) aprovadosAgora++;
+    toast(d.feito);
+    aplicar(r.dados);
+    focarDepois(ul, i);
+  }
+  // Só o 404 diz que o par mudou em outra tela: recarrega e põe o aviso logo acima da lista em que se decidiu, com o foco
+  // nele (o navegador rola até lá). Os outros erros (rede, 5xx, 403) não mudam a linha: o erro fica na caixa aberta.
+  async function falhou(r, ul) {
+    if (r.status !== 404) return r.erro;
+    const nova = await acao("sensiveis_pendentes");
+    if (!nova.ok) return r.erro;
+    aplicar(nova.dados);
+    aviso = el("p", { class: "aviso", tabindex: "-1", texto: "Esse par mudou em outra tela. A lista foi atualizada." });
+    (ul.closest("[hidden]") ? pendentes : ul).before(aviso);
+    aviso.focus();
+  }
+  vistasSensiveis.add({ lista: pendentes, desenhar });
+  desenhar();
+  c.append(pendentes, grupoAprovados);
+}
+const etapaSensiveis = {
+  nome: "Abrigos de proteção", pergunta: "Aprove quem vê cada abrigo de proteção.",
+  ajuda: "Abrigos de proteção nos municípios de um Regional. Até você aprovar, o Regional não vê o abrigo, e as necessidades dele só aparecem aqui. Endereço alterado: revogue ou mantenha a aprovação.",
+  resumo: () => [aprovadosAgora ? `${aprovadosAgora} aprovado(s)` : "", sensiveis.pendentes.length ? `${sensiveis.pendentes.length} esperando` : ""].filter(Boolean).join(" · ") || "Conferido",
+  corpo(c, ok) {
+    const b = continuar("Continuar", () => !pedeAtencao(sensiveis));
+    const depois = el("button", { type: "button", class: "texto-link pequeno", texto: "Decidir depois", onclick: ok });
+    const titulo = c.closest(".etapa")?.querySelector("h2");
+    titulo?.setAttribute("tabindex", "-1");
+    montarSensiveis(c, titulo, () => { b.disabled = pedeAtencao(sensiveis); depois.hidden = !b.disabled; });
+    c.append(linhaAcoes(b, depois));
+    b.addEventListener("click", ok);
+  },
+};
+
 const etapaDistribuicao = {
   nome: "Distribuição e avisos", pergunta: "Confira onde falta gente.", ajuda: "Crises graves sem voluntários, sugestões de realocação e mensagens esperando o Telegram.",
   resumo: () => (dist ? `${Math.round(dist.cobertura * 100)}% das crises com alguém · ${dist.lacunas.length} lacunas · ${fila.length} avisos na fila` : "Conferido"),
@@ -154,16 +262,21 @@ const etapaDistribuicao = {
   },
 };
 
-const [sc, , d, f, rg] = await Promise.all([acao("status_coleta"), carregarNoticias(), acao("distribuicao"), acao("notificacoes"), acao("regionais_pendentes")]);
+const [sc, , d, f, rg, se] = await Promise.all([acao("status_coleta"), carregarNoticias(), acao("distribuicao"), acao("notificacoes"),
+  acao("regionais_pendentes"), acao("sensiveis_pendentes")]);
 coleta = sc.ok ? sc.dados : []; dist = d.ok ? d.dados : null; fila = f.ok ? f.dados : []; regionais = rg.ok ? rg.dados : [];
+sensiveis = se.ok ? se.dados : sensiveis;
 pintarFontes(); pintarFila();
+if (se.ok) { $("sensiveis-caixa").hidden = false; montarSensiveis($("sensiveis-corpo"), $("sensiveis-caixa").querySelector("summary")); }
 // coleta de menos de 6 h conta como feita: a rotina começa nas notícias
 const ultima = coleta.map((s) => s.tentativa_em).filter(Boolean).sort().pop();
 const recente = ultima && Date.now() - new Date(ultima).getTime() < 6 * 36e5;
-const etapas = [etapaColeta, etapaNoticias, ...(regionais.length ? [etapaRegionais] : []), etapaDistribuicao];
+const etapas = [etapaColeta, etapaNoticias, ...(regionais.length ? [etapaRegionais] : []),
+  ...(pedeAtencao(sensiveis) ? [etapaSensiveis] : []), etapaDistribuicao];
+const PASSOS = { 3: "Três", 4: "Quatro", 5: "Cinco" };
 checklist($("etapas"), {
   titulo: "Rotina de hoje.",
-  sub: `${etapas.length === 4 ? "Quatro" : "Três"} passos mantêm o mapa confiável para voluntários e ONGs.`,
+  sub: `${PASSOS[etapas.length]} passos mantêm o mapa confiável para voluntários e ONGs.`,
   etapas,
   inicio: { feitas: recente ? [0] : [], atual: recente ? 1 : 0 },
   final: () => el("section", { class: "final" }, [el("h2", { texto: "Rotina concluída." }),

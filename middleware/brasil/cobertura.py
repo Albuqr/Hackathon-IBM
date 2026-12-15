@@ -7,6 +7,8 @@ Quem vê um abrigo (`visao`), com os Regionais confirmados:
 - ninguém cobre o município: os Regionais mais próximos, pela distância do abrigo ao centro de área do
   município coberto mais perto (empate só acontece num município dividido);
 - havendo mais de um, os dois veem até um assumir; o dono só vale enquanto estiver entre eles.
+Abrigo sensível: só os Regionais que cobrem o município E têm aprovação válida do par Regional + abrigo
+(aprovacoes.py, dada por QUEM_CONFIRMA_REGIONAL); nunca o mais próximo.
 Quem não vê o abrigo recebe 404 em todas as rotas, como se ele não existisse (`abrigo_do_regional`).
 O Regional vê contagens, nunca nomes de abrigados.
 """
@@ -19,7 +21,8 @@ from pydantic import BaseModel, Field
 from . import db, malha
 from .abrigados import contar_presentes
 from .abrigos import SQL_ABRIGO
-from .acesso import Acesso
+from .acesso import QUEM_CONFIRMA_REGIONAL, Acesso
+from .aprovacoes import aprovacoes, aprovar, conferir, enderecos_alterados, revogar, revogar_municipios
 from .assistentes import haversine_km
 from .config import Config
 from .texto import normalizar
@@ -73,6 +76,8 @@ SQL_ITENS_DO_ABRIGO = (
     "JOIN itens i ON i.id = ai.item_id WHERE ai.abrigo_id=? AND ai.status IN ('urgente','precisa','sobrando') "
     "ORDER BY CASE ai.status WHEN 'urgente' THEN 0 WHEN 'precisa' THEN 1 ELSE 2 END, i.nome_busca"
 )
+SQL_SENSIVEIS = "SELECT id, nome, municipio_ibge, uf, ativo FROM abrigos WHERE sensivel = 1"
+SQL_REGIONAIS = "SELECT u.id, u.name AS nome, r.orgao FROM regionais r JOIN users u ON u.id = r.user_id"
 
 
 def coberturas(conn) -> dict[int, set[int]]:
@@ -99,11 +104,14 @@ def _mais_proximos(lat: float, lon: float, por_municipio: dict[int, set[int]]) -
     return ganhadores, melhor, referencia
 
 
-def visao(conn, abrigo: dict, por_municipio: dict[int, set[int]]) -> dict:
-    """Quem vê o abrigo e por quê: {"regionais", "candidatos", "motivo", "dono", "km", "referencia"}."""
+def visao(conn, abrigo: dict, por_municipio: dict[int, set[int]], aprovados: set[tuple[int, int]]) -> dict:
+    """Quem vê o abrigo e por quê: {"regionais", "candidatos", "motivo", "dono", "km", "referencia"}.
+    Sensível: só quem cobre o município e tem aprovação válida para o abrigo (`aprovados`); nunca o mais próximo."""
     cobrem = por_municipio.get(abrigo["municipio_ibge"])
     km = referencia = None
-    if cobrem:
+    if abrigo["sensivel"]:
+        candidatos, motivo = {rid for rid in cobrem or () if (rid, abrigo["id"]) in aprovados}, "cobertura"
+    elif cobrem:
         candidatos, motivo = set(cobrem), "cobertura"
     else:
         candidatos, km, referencia = _mais_proximos(abrigo["lat"], abrigo["lon"], por_municipio)
@@ -130,11 +138,11 @@ def _visao_para(v: dict, rid: int) -> dict:
 
 def abrigos_visiveis(conn, rid: int) -> list[tuple[dict, dict]]:
     """(abrigo, visão) de cada abrigo que o Regional `rid` vê, em ordem de nome."""
-    por_municipio = coberturas(conn)
+    por_municipio, aprovados = coberturas(conn), aprovacoes(conn)
     saida = []
     for linha in conn.execute(SQL_TODOS).fetchall():
         a = dict(linha)
-        v = visao(conn, a, por_municipio)
+        v = visao(conn, a, por_municipio, aprovados)
         if rid in v["regionais"]:
             saida.append((a, v))
     return saida
@@ -144,7 +152,7 @@ def abrigo_do_regional(conn, abrigo_id: int, u: dict) -> tuple[dict, dict]:
     """O abrigo e a visão dele, se este Regional o vê. Inexistente ou fora da visão → 404 (não revela)."""
     r = conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone()
     if r:
-        v = visao(conn, dict(r), coberturas(conn))
+        v = visao(conn, dict(r), coberturas(conn), aprovacoes(conn))
         if u["id"] in v["regionais"]:
             return dict(r), v
     raise HTTPException(404, "Abrigo não encontrado")
@@ -153,6 +161,11 @@ def abrigo_do_regional(conn, abrigo_id: int, u: dict) -> tuple[dict, dict]:
 def _item(r) -> dict:
     return {"id": r["id"], "nome": r["nome"], "nome_busca": r["nome_busca"], "grupo": r["grupo"], "unidade": r["unidade"],
             "status": r["status"], "quantidade": r["quantidade"]}
+
+
+def _necessidades(itens: list[dict]) -> list[dict]:
+    """Os itens Urgente ou Precisa."""
+    return [x for x in itens if x["status"] in ("urgente", "precisa")]
 
 
 def resumo(conn, a: dict, v: dict, rid: int) -> dict:
@@ -164,14 +177,46 @@ def resumo(conn, a: dict, v: dict, rid: int) -> dict:
             "capacidade": a["capacidade"], "presentes": contar_presentes(conn, a["id"]), "tipo": a["tipo"],
             "ativo": bool(a["ativo"]), "sensivel": bool(a["sensivel"]), "verificado": bool(a["verificado"]),
             "verificado_em": a["verificado_em"],
-            "necessidades": [x for x in itens if x["status"] in ("urgente", "precisa")],
+            "necessidades": _necessidades(itens),
             "sobras": [x for x in itens if x["status"] == "sobrando"],
             "visao": _visao_para(v, rid)}
+
+
+def sensiveis_para_aprovar(conn) -> dict:
+    """Para quem confirma Regional: cada par (Regional confirmado, abrigo sensível ativo ou inativo num município que
+    ele cobre), em "pendentes" ou "aprovados". Com as necessidades (enquanto não há aprovação, só o admin as vê), sem
+    endereço nem ponto. Abrigos com item Urgente primeiro, depois nome do abrigo, depois nome do Regional; nos
+    aprovados, os de endereço alterado ainda não conferido vêm antes de todos."""
+    m = malha.carregar()
+    por_municipio, aprovadas = coberturas(conn), aprovacoes(conn)
+    regionais = {x["id"]: dict(x) for x in conn.execute(SQL_REGIONAIS)}
+    alterado = enderecos_alterados(conn)
+    pendentes, aprovados = [], []
+    for a in conn.execute(SQL_SENSIVEIS).fetchall():
+        cobrem = por_municipio.get(a["municipio_ibge"], set())
+        if not cobrem:
+            continue
+        abrigo = {"id": a["id"], "nome": a["nome"], "municipio": (m.info(a["municipio_ibge"]) or {}).get("nome"),
+                  "uf": a["uf"], "ativo": bool(a["ativo"])}
+        necessidades = _necessidades([_item(x) for x in conn.execute(SQL_ITENS_DO_ABRIGO, (a["id"],))])
+        for rid in cobrem:
+            par = {"regional": regionais[rid], "abrigo": abrigo, "necessidades": necessidades}
+            if (rid, a["id"]) in aprovadas:
+                aprovados.append({**par, "endereco_alterado_em": alterado.get((rid, a["id"]))})
+            else:
+                pendentes.append(par)
+
+    def ordem(p: dict):
+        return (not any(n["status"] == "urgente" for n in p["necessidades"]), normalizar(p["abrigo"]["nome"]),
+                p["abrigo"]["id"], normalizar(p["regional"]["nome"]), p["regional"]["id"])
+    return {"pendentes": sorted(pendentes, key=ordem),
+            "aprovados": sorted(aprovados, key=lambda p: (p["endereco_alterado_em"] is None, *ordem(p)))}
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     regional = acesso.regional_confirmado()
+    confirmador = acesso.exige(*QUEM_CONFIRMA_REGIONAL)
 
     @r.get("/municipios")
     def busca(q: str = "", u: dict = Depends(regional)):
@@ -188,7 +233,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     @r.put("/regional/municipios")
     def cobrir(d: Cobertura, u: dict = Depends(regional)):
         """Troca a lista inteira de municípios cobertos. Sem aprovação, mas cada inclusão e remoção fica em
-        `regional_municipios_log` (quem, qual município, quando), na mesma transação."""
+        `regional_municipios_log` (quem, qual município, quando), na mesma transação. Tirar um município revoga as
+        aprovações de abrigo sensível deste Regional dali (repor o município não as devolve)."""
         m = malha.carregar()
         cods = sorted(set(d.municipios))
         if any(m.info(c) is None for c in cods):
@@ -199,13 +245,15 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             antes = {x[0] for x in conn.execute("SELECT municipio_ibge FROM regional_municipios WHERE regional_id=?",
                                                 (u["id"],))}
             agora = datetime.now(timezone.utc).isoformat()
+            removidos = sorted(antes - set(cods))
             mudancas = ([(u["id"], c, "incluiu", agora) for c in cods if c not in antes]
-                        + [(u["id"], c, "removeu", agora) for c in sorted(antes - set(cods))])
+                        + [(u["id"], c, "removeu", agora) for c in removidos])
             conn.execute("DELETE FROM regional_municipios WHERE regional_id=?", (u["id"],))
             conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
                              [(u["id"], c) for c in cods])
             conn.executemany("INSERT INTO regional_municipios_log (regional_id, municipio_ibge, acao, em) VALUES (?,?,?,?)",
                              mudancas)
+            revogar_municipios(conn, u["id"], removidos, u["id"])
             conn.commit()
             return municipios_do_regional(conn, u["id"])
         finally:
@@ -257,7 +305,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                             atribuido_em=excluded.atribuido_em WHERE abrigo_regional.regional_id != excluded.regional_id""",
                          (abrigo_id, u["id"], datetime.now(timezone.utc).isoformat()))
             conn.commit()
-            return resumo(conn, a, visao(conn, a, coberturas(conn)), u["id"])
+            a, v = abrigo_do_regional(conn, abrigo_id, u)
+            return resumo(conn, a, v, u["id"])
         finally:
             conn.close()
 
@@ -274,9 +323,60 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                 conn.execute("UPDATE abrigos SET verificado=1, verificado_em=? WHERE id=?", (agora, abrigo_id))
                 conn.execute("INSERT INTO abrigo_verificacoes (abrigo_id, regional_id, verificado_em) VALUES (?,?,?)",
                              (abrigo_id, u["id"], agora))
-                a = dict(conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone())
+                a, v = abrigo_do_regional(conn, abrigo_id, u)
             conn.commit()
             return resumo(conn, a, v, u["id"])
+        finally:
+            conn.close()
+
+    @r.get("/admin/sensiveis")
+    def sensiveis(u: dict = Depends(confirmador)):
+        conn = db.conectar(cfg)
+        try:
+            return sensiveis_para_aprovar(conn)
+        finally:
+            conn.close()
+
+    @r.post("/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar")
+    def aprovar_sensivel(regional_id: int, abrigo_id: int, u: dict = Depends(confirmador)):
+        """O Regional passa a ver o abrigo sensível (com endereço e ponto). Só para Regional confirmado, abrigo sensível
+        e município que ele cobre; senão 404. Devolve a lista nova."""
+        conn = db.conectar(cfg)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            a = conn.execute("SELECT municipio_ibge FROM abrigos WHERE id=? AND sensivel=1", (abrigo_id,)).fetchone()
+            if not a or regional_id not in coberturas(conn).get(a["municipio_ibge"], set()):
+                raise HTTPException(404, "Abrigo sensível não encontrado na cobertura deste Regional")
+            aprovar(conn, regional_id, abrigo_id, a["municipio_ibge"], u["id"])
+            conn.commit()
+            return sensiveis_para_aprovar(conn)
+        finally:
+            conn.close()
+
+    @r.post("/admin/sensiveis/{regional_id}/{abrigo_id}/revogar")
+    def revogar_sensivel(regional_id: int, abrigo_id: int, u: dict = Depends(confirmador)):
+        """O Regional deixa de ver o abrigo sensível. Sem aprovação → 404. Devolve a lista nova."""
+        conn = db.conectar(cfg)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            if not revogar(conn, [(regional_id, abrigo_id)], u["id"]):
+                raise HTTPException(404, "Aprovação não encontrada")
+            conn.commit()
+            return sensiveis_para_aprovar(conn)
+        finally:
+            conn.close()
+
+    @r.post("/admin/sensiveis/{regional_id}/{abrigo_id}/conferir")
+    def conferir_sensivel(regional_id: int, abrigo_id: int, u: dict = Depends(confirmador)):
+        """"Manter aprovação": o admin conferiu a mudança de endereço e o Regional continua vendo o abrigo. Fica no
+        registro, e o alerta some até a próxima mudança. Sem aprovação → 404. Devolve a lista nova."""
+        conn = db.conectar(cfg)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conferir(conn, regional_id, abrigo_id, u["id"]):
+                raise HTTPException(404, "Aprovação não encontrada")
+            conn.commit()
+            return sensiveis_para_aprovar(conn)
         finally:
             conn.close()
 

@@ -86,6 +86,11 @@ POLITICA: dict[str, Regra] = {
     "salvar_municipios": Regra("PUT", "/regional/municipios", ("gestor_regional",)),
     "assumir_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/assumir", ("gestor_regional",)),
     "verificar_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/verificar", ("gestor_regional",)),
+    # abrigo sensível só com aprovação do par Regional + abrigo (ADR 0011), por QUEM_CONFIRMA_REGIONAL
+    "sensiveis_pendentes": Regra("GET", "/admin/sensiveis", QUEM_CONFIRMA_REGIONAL),
+    "aprovar_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar", QUEM_CONFIRMA_REGIONAL),
+    "revogar_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/revogar", QUEM_CONFIRMA_REGIONAL),
+    "conferir_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/conferir", QUEM_CONFIRMA_REGIONAL),
 }
 
 _PARAM = re.compile(r"\{(\w+)\}")

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import db, ingestao, malha
 from .acesso import Acesso
+from .aprovacoes import abrigo_editado
 from .config import Config
 
 PAPEL = "gestor_abrigo"
@@ -164,10 +165,13 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.put("/abrigos/{abrigo_id}")
     def editar_abrigo(abrigo_id: int, d: DadosAbrigo, u: dict = Depends(gestor)):
-        """Edita os dados do abrigo; a verificação não muda por aqui."""
+        """Edita os dados do abrigo; a verificação não muda por aqui. As aprovações de abrigo sensível seguem a
+        edição na mesma transação (`aprovacoes.abrigo_editado`). BEGIN IMMEDIATE antes de ler o "antes": a leitura, a
+        edição e as aprovações ficam numa transação só, sem outra escrita no meio."""
         conn = conectar()
         try:
-            abrigo_do_gestor(conn, abrigo_id, u)
+            conn.execute("BEGIN IMMEDIATE")
+            antes = abrigo_do_gestor(conn, abrigo_id, u)
             lugar = local(d.lat, d.lon)
             crises = _crises_validas(conn, d.crises) if d.crises is not None else None
             conn.execute(
@@ -177,8 +181,10 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                  d.tipo, int(d.ativo), int(d.sensivel), abrigo_id))
             if crises is not None:
                 _vincular(conn, abrigo_id, crises)
+            depois = abrigo_do_gestor(conn, abrigo_id, u)
+            abrigo_editado(conn, antes, depois, u["id"])
             conn.commit()
-            return completo(conn, abrigo_do_gestor(conn, abrigo_id, u))
+            return completo(conn, depois)
         finally:
             conn.close()
 

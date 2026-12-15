@@ -1,7 +1,8 @@
 // Painel do Gestor Regional (frontend/brasil/static/regional.js). Rodar: node --test frontend/brasil/tests/regional.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textoVisao, podeAssumir, ordenarAbrigos, textoItem, marcasAbrigos, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
+import { textoVisao, podeAssumir, ordenarAbrigos, marcasAbrigos, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
+import { textoItem } from "../static/cliente.js";
 
 const abrigo = (id, nome, extra = {}) => ({ id, nome, lat: -30, lon: -51, verificado: false, necessidades: [], sobras: [],
   visao: { motivo: "cobertura" }, ...extra });

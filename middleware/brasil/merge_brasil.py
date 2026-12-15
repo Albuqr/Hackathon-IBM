@@ -39,6 +39,9 @@ REFERENCIAS = {
     "abrigo_regional": {"abrigo_id": "abrigos", "regional_id": "users"},  # sem id próprio: a chave abrigo_id é remapeada
     "abrigo_verificacoes": {"abrigo_id": "abrigos", "regional_id": "users"},
     "regional_municipios_log": {"regional_id": "users"},
+    # abrigo sensível só com aprovação (ADR 0011); a primeira sem id próprio: a chave (regional_id, abrigo_id) é remapeada
+    "abrigo_aprovacoes": {"regional_id": "users", "abrigo_id": "abrigos", "aprovado_por": "users"},
+    "abrigo_aprovacoes_log": {"regional_id": "users", "abrigo_id": "abrigos", "por": "users"},
     # pedidos do abrigo (ADR 0012): destino, origem e quem enviou ou escalou
     "pedidos": {"abrigo_id": "abrigos", "item_id": "itens", "fonte_abrigo_id": "abrigos", "enviado_por": "users",
                 "escalado_por": "users"},
@@ -49,7 +52,7 @@ ORDEM = ["campaigns", "campaign_volunteers", "crisis_associations", "missions", 
          "subscriptions", "classifications_log", "telegram_subscribers", "notificacoes_pendentes",
          "abrigos", "abrigo_crises", "itens", "abrigo_itens", "familias", "abrigados",
          "buscas_abrigados_log", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes",
-         "regional_municipios_log", "pedidos"]
+         "regional_municipios_log", "abrigo_aprovacoes", "abrigo_aprovacoes_log", "pedidos"]
 
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

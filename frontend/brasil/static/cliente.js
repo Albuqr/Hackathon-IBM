@@ -30,6 +30,11 @@ function singular(unidade) {
 const fmtQtd = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 export const comUnidade = (n, unidade) => `${fmtQtd.format(n)} ${Number(n) === 1 ? singular(unidade) : unidade}`;
 
+// Itens do abrigo: o rótulo do estado e o item com a quantidade ("Água (200 litros)", "Ambulância (1 veículo)" ou só
+// "Equipe de saúde" quando não há quantidade).
+export const NOME_STATUS = { urgente: "Urgente", precisa: "Precisa", sobrando: "Sobrando" };
+export const textoItem = (x) => (x.quantidade ? `${x.nome} (${comUnidade(x.quantidade, x.unidade)})` : x.nome);
+
 const fmtData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 export function data(iso) {
   if (!iso) return "—";
@@ -96,6 +101,38 @@ export function avisar(alvo, texto, ok = false) {
   alvo.hidden = !texto;
   alvo.className = ok ? "aviso ok" : "aviso";
   alvo.textContent = texto || "";
+}
+
+// Ação que não se desfaz fácil: o botão abre uma caixa com o que muda escrito, e só o segundo toque faz.
+// classes: { abrir, confirmar, cancelar } dos três botões. Devolve o botão e a caixa; quem chama põe cada um no lugar.
+// nomes: { abrir, confirmar }, o nome para leitor de tela quando o rótulo sozinho não diz de quê (começa pelo rótulo).
+// fazendo: o texto do botão de confirmar durante o pedido. fazer(e) pode devolver uma mensagem de erro, que aparece
+// dentro da caixa. A caixa abre com o foco em "Cancelar"; Esc ou "Cancelar" fecham e devolvem o foco ao botão.
+// Quando fazer dá certo, a caixa não fecha aqui: quem chama redesenha.
+let confirmacoes = 0;
+export function comConfirmacao({ rotulo, aviso, confirmar, fazendo, fazer, classes, nomes = {} }) {
+  const idAviso = `confirmacao-aviso-${++confirmacoes}`;
+  const botao = el("button", { type: "button", class: classes.abrir, texto: rotulo, "aria-label": nomes.abrir });
+  const sim = el("button", { type: "button", class: classes.confirmar, texto: confirmar, "aria-label": nomes.confirmar,
+    "aria-describedby": idAviso });
+  const nao = el("button", { type: "button", class: classes.cancelar, texto: "Cancelar" });
+  const caixa = el("div", { class: "regional-confirmar", hidden: true }, [
+    el("p", { class: "dica", id: idAviso, texto: aviso }), el("div", { class: "acoes" }, [sim, nao])]);
+  const limparErro = () => caixa.querySelector("[role=alert]")?.remove();
+  const fechar = () => { caixa.hidden = true; botao.hidden = false; botao.focus(); };
+  nao.addEventListener("click", fechar);
+  caixa.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
+  botao.addEventListener("click", () => { limparErro(); botao.hidden = true; caixa.hidden = false; nao.focus(); });
+  sim.addEventListener("click", async (e) => {
+    limparErro();
+    sim.disabled = true;
+    if (fazendo) { sim.textContent = fazendo; sim.removeAttribute("aria-label"); }
+    const erro = await fazer(e);
+    sim.disabled = false; sim.textContent = confirmar;
+    if (nomes.confirmar) sim.setAttribute("aria-label", nomes.confirmar);
+    if (erro) { caixa.append(el("p", { class: "erro-campo", role: "alert", texto: erro })); sim.focus(); }
+  });
+  return { botao, caixa };
 }
 
 export function distanciaKm(a, b) {

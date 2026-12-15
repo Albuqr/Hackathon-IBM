@@ -1,6 +1,6 @@
 // Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura e os abrigos que ele vê) e a escolha dos
 // municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
-import { el, acao, avisar, textoSeguro, toast, comUnidade } from "./cliente.js";
+import { el, acao, avisar, textoSeguro, toast, textoItem, NOME_STATUS, comConfirmacao } from "./cliente.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -27,9 +27,6 @@ export function ordenarAbrigos(abrigos) {
   });
 }
 
-// "Água (200 litros)", "Ambulância (1 veículo)" ou só "Equipe de saúde" quando não há quantidade.
-export const textoItem = (x) => (x.quantidade ? `${x.nome} (${comUnidade(x.quantidade, x.unidade)})` : x.nome);
-
 // Pontos para o mapa, só dos abrigos com local.
 export const marcasAbrigos = (abrigos) =>
   abrigos.filter((a) => a.lat != null && a.lon != null).map((a) => ({ id: a.id, lat: a.lat, lon: a.lon, rotulo: a.nome, verificado: a.verificado }));
@@ -40,8 +37,6 @@ export const tirarMunicipio = (lista, id) => lista.filter((x) => x.id !== id);
 export const MAXIMO_MUNICIPIOS = 200;  // o mesmo limite da API (cobertura.MUNICIPIOS_POR_REGIONAL)
 
 // ---------- painel ----------
-
-const NOME_STATUS = { urgente: "Urgente", precisa: "Precisa", sobrando: "Sobrando" };
 
 function itens(titulo, lista) {
   return lista.length > 0 && el("div", { class: "regional-itens" }, [
@@ -79,17 +74,12 @@ function cartao(a, { msg, trocar }) {
   }
   if (!a.verificado) {
     // Verificar não se desfaz: pede um segundo toque, com o que muda escrito.
-    const abrir = el("button", { type: "button", class: "botao botao-primario", texto: "Verificar" });
-    const confirmar = el("div", { class: "regional-confirmar", hidden: true }, [
-      el("p", { class: "dica", texto: "Verificado, o abrigo passa a buscar pessoas em todos os abrigos. Não dá para desfazer." }),
-      el("div", { class: "acoes" }, [
-        el("button", { type: "button", class: "botao botao-primario", texto: "Confirmar verificação",
-          onclick: chamar("verificar_abrigo", `${a.nome}: verificado`) }),
-        el("button", { type: "button", class: "botao botao-neutro", texto: "Cancelar",
-          onclick: () => { confirmar.hidden = true; abrir.hidden = false; abrir.focus(); } })])]);
-    abrir.addEventListener("click", () => { abrir.hidden = true; confirmar.hidden = false; confirmar.querySelector("button").focus(); });
-    acoes.append(abrir);
-    art.append(confirmar);
+    const { botao, caixa } = comConfirmacao({ rotulo: "Verificar",
+      aviso: "Verificado, o abrigo passa a buscar pessoas em todos os abrigos. Não dá para desfazer.",
+      confirmar: "Confirmar verificação", fazer: chamar("verificar_abrigo", `${a.nome}: verificado`),
+      classes: { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" } });
+    acoes.append(botao);
+    art.append(caixa);
   }
   return art;
 }
