@@ -152,3 +152,113 @@ Tomadas durante a fatia, sem regra no brief; todas já decididas:
   texto e do "!". Exceção aceita à regra do PRODUCT.md de verde como única cor de destaque.
 - g) Decidido (João, 2026-11-23): a curadoria de quase-duplicados da lista compartilhada de itens fica para o backlog;
   hoje o agente só avisa (ADR 0007).
+
+# Fatia 2a: Gestor Regional
+
+Para explicar do começo ao fim o que entrou para o Gestor Regional. Decisões técnicas:
+[ADR 0010](../../docs/adr/0010-gestor-regional-pendente-e-quem-confirma.md) (cadastro pendente e quem confirma),
+[ADR 0011](../../docs/adr/0011-cobertura-do-regional-e-regional-mais-proximo.md) (cobertura, mais próximo, abrigo
+sensível só com aprovação),
+[ADR 0012](../../docs/adr/0012-pedidos-do-regional-e-estoque-que-se-move.md) (pedidos e estoque que se move).
+Ainda fora: centros de distribuição (próxima branch), a tela da Área (fatia 3), cancelar um envio (issue #22).
+
+## O que foi construído
+- Papel `gestor_regional`: cadastro aberto em `/brasil/cadastro/regional`, a conta espera como pendente até o admin
+  confirmar. Pendente só vê o próprio status.
+- Cobertura: o Regional escolhe os municípios. Todo abrigo desses municípios entra no painel dele, inclusive os novos.
+  Município dividido: os dois veem até um assumir. Abrigo em município sem Regional vai para o mais próximo.
+- Abrigo sensível só aparece com aprovação do admin para aquele par Regional + abrigo.
+- Verificar: o Regional verifica o abrigo, e a busca de pessoas do abrigo passa a valer para todos (ADR 0009).
+- Painel: mapa e lista com pessoas x vagas, o que falta, o que sobra e "Não verificado". Só contagens, nunca nomes.
+- Pedidos: marcar Urgente ou Precisa com quantidade é o pedido. O Regional manda (de outro abrigo ou de um doador),
+  pode mandar menos ou escalar para a Área. O abrigo de destino confirma a chegada. O estoque muda sozinho.
+
+## Rodar local
+Os mesmos comandos da fatia 1 (seção "Rodar local" acima). A semente também cria:
+
+| Perfil (botão em `/brasil/entrar`) | O que tem |
+|---|---|
+| Regional | confirmado; cobre Porto Alegre e Canoas; vê os 4 abrigos de teste, a Casa de Acolhimento (sensível) por aprovação e a Escola de Eldorado do Sul como "mais próximo" |
+| Regional 2 | confirmado; cobre Canoas e Esteio; vê só o Ginásio Municipal (dividido com Regional) |
+| Regional pendente | pendente; não cobre nada |
+
+Pedidos da semente, um em cada estado:
+
+| Abrigo | Pedido |
+|---|---|
+| Ginásio da Escola Estadual Fictícia | Água: 200 litros a caminho (Doador Fictício) e 300 abertos; Equipe de saúde: 2 abertos; Cesta básica: fechado |
+| Ginásio Municipal de Teste | Cobertores: 50 escalados; Ambulância: 1 aberto |
+| Casa de Acolhimento de Teste | Roupas: 30 abertas |
+| Escola Fictícia de Eldorado do Sul | Colchões: 10 recebidos (da sobra da Escola) e 5 abertos |
+
+## Roteiro na tela
+1. Entre como "Regional pendente". A tela mostra só "Cadastro em análise."
+2. Entre como "Admin". Em `/brasil/admin`, na etapa "Confirmar Regionais", confirme o Regional pendente.
+3. Volte como "Regional pendente". Em "Escolher municípios", inclua dois municípios e salve.
+4. Entre como "Regional". O painel mostra os 4 abrigos, com pessoas x vagas, Falta, Sobra e "Não verificado".
+   O Ginásio Municipal diz "Dividido, ninguém assumiu"; Eldorado diz "Mais próximo · … km de …".
+5. No Ginásio Municipal, toque em "Assumir este abrigo". Entre como "Regional 2": o abrigo sumiu do painel dele.
+6. Como "Regional", toque em "Verificar" na Escola e confirme. Entre como "Gestor de Abrigo" e busque um nome em
+   Pessoas: a busca agora vale para os outros abrigos.
+7. Como "Regional", na seção "Pedidos", em Eldorado, Colchões (5 abertos): toque em "Mandar", escolha
+   "Ginásio da Escola Estadual Fictícia (sobram 10 unidades)" e mande 5. O pedido fica "A caminho" e a sobra da Escola
+   cai para 5 no painel.
+8. Entre como "Gestor de Abrigo 2", abra o estoque de Eldorado. Em "A caminho", toque em "Chegou". Colchões vira OK.
+9. Como "Gestor de Abrigo", no estoque da Escola, toque em "Chegou" nos 200 litros de Água. A Água passa a "precisa
+   de 300". Marque Água como OK: o resto do pedido fecha.
+10. Como "Regional", na Ambulância do Ginásio Municipal, toque em "Mandar", escolha "Doador ou órgão", digite
+    "SAMU Fictício" e mande 1. Nenhum estoque muda. Como "Gestor de Abrigo 2", toque em "Chegou": a Ambulância sai da
+    lista.
+11. Como "Regional", na Equipe de saúde da Escola, toque em "Escalar" e confirme. O selo vira "Escalado para a Área".
+
+## Telas
+### `/brasil/regional` (`regional`; `static/regional.js`, `static/pedidos.js`)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| servidor | `GET /brasil/regional/eu`, `GET /brasil/regional/painel` | lê `regionais`, `regional_municipios`, `abrigo_regional`, `abrigo_aprovacoes`, `abrigos`, `abrigo_itens`, contagem de `abrigados` |
+| `mapa_regional` | `GET /brasil/regional/mapa` | lê as mesmas; malha IBGE |
+| `assumir_abrigo` | `POST /brasil/regional/abrigos/{id}/assumir` | escreve `abrigo_regional` |
+| `verificar_abrigo` | `POST /brasil/regional/abrigos/{id}/verificar` | escreve `abrigos.verificado`, `abrigo_verificacoes` |
+| `pedidos_regional`, `painel_regional` | `GET /brasil/regional/pedidos`, `GET /brasil/regional/painel` (de novo depois de mandar ou escalar, para a sobra ficar certa) | lê `pedidos` e as do painel |
+| `pedido_enviar` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_itens` da origem |
+| `pedido_escalar` | `POST /brasil/regional/pedidos/{id}/escalar` | escreve `pedidos` |
+
+### `/brasil/regional/municipios` (`regional_municipios`; `static/regional.js`)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| servidor | `GET /brasil/regional/municipios` | lê `regional_municipios` |
+| `buscar_municipios` | `GET /brasil/municipios?q=` | nenhuma (malha IBGE) |
+| `salvar_municipios` | `PUT /brasil/regional/municipios` | escreve `regional_municipios`, `regional_municipios_log`; tirar um município revoga as aprovações dali (`abrigo_aprovacoes_log`) |
+
+### `/brasil/admin` (`admin`; etapas no próprio template)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| `regionais_pendentes`, `confirmar_regional` | `GET /brasil/admin/regionais`, `POST /brasil/admin/regionais/{uid}/confirmar` | lê e escreve `regionais` |
+| `sensiveis_pendentes`, `aprovar_sensivel`, `revogar_sensivel`, `conferir_sensivel` | `GET /brasil/admin/sensiveis`, `POST /brasil/admin/sensiveis/{rid}/{aid}/aprovar` (e `revogar`, `conferir`) | lê e escreve `abrigo_aprovacoes`, `abrigo_aprovacoes_log` |
+
+### `/brasil/abrigo/<id>/estoque`: o que mudou (`static/estoque.js`)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| servidor (os a caminho vêm na página, junto com o estoque) | `GET /brasil/abrigos/{id}/pedidos` | lê `pedidos` |
+| `pedido_receber` | `POST /brasil/abrigos/{id}/pedidos/{pid}/receber` (devolve o pedido e o item como ficou) | escreve `pedidos`, `abrigo_itens` do destino |
+| `estoque_abrigo` | `GET /brasil/abrigos/{id}/estoque`, só quando o item recebido tinha saído da lista | lê `abrigo_itens`, `itens` |
+
+O gestor vê a fonte só em texto: "Doador: …" ou "Outro abrigo da região", nunca o nome do abrigo de origem.
+Se a chegada deixa o item Urgente ou Precisa sem quantidade, a tela abre o item com "Chegaram … Ainda precisa?".
+
+## "Pronto quando" x testes
+| # | Critério | Testes |
+|---|---|---|
+| 1 | Cadastro pendente, admin confirma, Regional escolhe municípios | `test_regionais.py::test_cadastro_de_regional_cria_conta_pendente`, `::test_admin_lista_pendentes_e_confirma`; `test_cobertura.py::test_regional_escolhe_os_municipios_que_cobre`; `frontend/brasil/tests/test_regional.py::test_cadastro_de_regional_envia_o_orgao_entra_e_vai_para_a_tela_do_regional` |
+| 2 | Painel com pessoas x vagas, falta, sobra, não verificado; sensível com aprovação | `test_cobertura.py::test_painel_mostra_os_abrigos_da_cobertura_com_contagens_necessidades_e_sobras`; `test_sensiveis.py::test_sensivel_aprovado_aparece_no_painel_com_endereco_e_ponto`, `::test_sensivel_sem_aprovacao_nao_aparece_no_painel_do_regional` |
+| 3 | Município dividido e mais próximo | `test_cobertura.py::test_municipio_dividido_os_dois_veem_ate_um_assumir`, `::test_abrigo_sem_regional_aparece_para_o_mais_proximo` |
+| 4 | Verificar libera a busca do abrigo | `test_cobertura.py::test_regional_verifica_e_a_busca_do_abrigo_passa_a_todos` |
+| 5 | 200 de 300 da sobra de outro abrigo; o resto fica aberto; OK fecha | `test_pedidos.py::test_envio_parcial_da_um_a_caminho_de_200_deixa_100_aberto_e_a_origem_com_300`, `::test_receber_o_parcial_deixa_o_destino_precisando_de_100_e_ok_fecha_o_resto` |
+| 6 | Doador muda só o destino; ambulância sem estoque | `test_pedidos.py::test_doador_nao_mexe_em_nenhum_estoque_ao_enviar_e_o_destino_so_muda_ao_receber`, `::test_ambulancia_de_doador_nao_mexe_em_estoque_ao_enviar_e_a_necessidade_cai_ao_receber` |
+| 7 | Escalar fica registrado | `test_pedidos.py::test_escalar_grava_quem_e_quando_sem_mostrar_ao_gestor_e_escalar_de_novo_409` |
+| 8 | Fora da cobertura = 404; nenhum nome de abrigado ao Regional | `test_cobertura.py::test_abrigo_fora_da_cobertura_responde_404_igual_ao_inexistente`, `::test_nenhuma_resposta_ao_regional_tem_nome_de_abrigado`; `test_pedidos.py::test_regional_fora_da_visao_recebe_404_igual_ao_de_pedido_inexistente`, `::test_nenhuma_resposta_de_pedidos_ao_regional_tem_nome_de_abrigado` |
+| 9 | Nada secreto no navegador cobre as telas novas | `frontend/brasil/tests/test_nada_secreto_no_navegador.py::test_a_varredura_viu_o_painel_e_os_municipios_do_regional_confirmado`, `::test_a_varredura_viu_os_pedidos_nas_duas_telas` |
+
+Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
+`::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`
+(`node --test frontend/brasil/tests/pedidos.test.mjs`).
