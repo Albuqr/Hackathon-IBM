@@ -23,6 +23,7 @@
     <h1>Cadastro de Gestor Regional</h1>
     <p class="vazio">Para quem trabalha na Defesa Civil e coordena vários abrigos. Depois de criar a conta, seu cadastro fica em análise até ser confirmado.</p>
     <form class="form" method="post">
+      {% csrf_token %}
       {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
       <label>Seu nome <input name="nome" required minlength="2" maxlength="200" autocomplete="name" value="{{ f.get('nome', '') }}"></label>
       <label>E-mail <input type="email" name="email" required autocomplete="email" value="{{ f.get('email', '') }}"></label>

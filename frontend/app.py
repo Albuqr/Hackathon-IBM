@@ -6,6 +6,7 @@ from flask import (Flask, render_template, request,
 from dotenv import load_dotenv
 import logging
 from token_api import cabecalhos, chave_sessao, conferir_subida, conferir_subida_identidade, modo_dev  # ADR 0004
+from csrf import instalar as instalar_csrf
 
 load_dotenv()
 conferir_subida(logging.getLogger("crisis.frontend"))  # sem SECRET_KEY válida, só sobe no modo de desenvolvimento
@@ -16,6 +17,7 @@ app.secret_key = chave_sessao()  # derivada da BRASIL_IDENTIDADE_KEY, não do SE
 app.config["SESSION_COOKIE_HTTPONLY"] = True  # o JS da página não lê o cookie de sessão
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"  # cookie de sessão não vai em POST de outro site (CSRF)
 app.config["SESSION_COOKIE_SECURE"] = not modo_dev()  # fora do modo de desenvolvimento, só por HTTPS
+instalar_csrf(app)  # token CSRF; CSRF_MODE=report (padrão) só registra no log, enforce bloqueia (BACKLOG item 3)
 
 @app.context_processor
 def _modo_dev():
