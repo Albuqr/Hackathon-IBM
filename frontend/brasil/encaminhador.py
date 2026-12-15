@@ -86,6 +86,13 @@ POLITICA: dict[str, Regra] = {
     "salvar_municipios": Regra("PUT", "/regional/municipios", ("gestor_regional",)),
     "assumir_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/assumir", ("gestor_regional",)),
     "verificar_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/verificar", ("gestor_regional",)),
+    "painel_regional": Regra("GET", "/regional/painel", ("gestor_regional",)),
+    # pedidos (ADR 0012): o Regional manda ou escala; o gestor do destino recebe. Os a caminho chegam ao gestor
+    # embutidos na página do estoque, então a lista do abrigo não tem ação aqui.
+    "pedidos_regional": Regra("GET", "/regional/pedidos", ("gestor_regional",)),
+    "pedido_enviar": Regra("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
+    "pedido_escalar": Regra("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
+    "pedido_receber": Regra("POST", "/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber", ("gestor_abrigo",)),
     # abrigo sensível só com aprovação do par Regional + abrigo (ADR 0011), por QUEM_CONFIRMA_REGIONAL
     "sensiveis_pendentes": Regra("GET", "/admin/sensiveis", QUEM_CONFIRMA_REGIONAL),
     "aprovar_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar", QUEM_CONFIRMA_REGIONAL),

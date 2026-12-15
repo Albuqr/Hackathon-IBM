@@ -1,0 +1,165 @@
+// Funções puras dos pedidos (frontend/brasil/static/pedidos.js). Rodar: node --test frontend/brasil/tests/pedidos.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoChegada, avisoPedidosIndisponiveis, avisoMudou,
+  avisoJaRecebido, faltaParaMandar } from "../static/pedidos.js";
+
+const pedido = (extra = {}) => ({ id: 1, abrigo_id: 10, abrigo_nome: "Ginásio Fictício", item_id: 3, item_nome: "Água", unidade: "litros",
+  so_necessidade: false, prioridade: "urgente", quantidade: 200, estado: "aberto", fonte: null, ...extra });
+const sobra = (id, quantidade) => ({ id, nome: "Água", status: "sobrando", quantidade, unidade: "litros" });
+const abrigo = (id, nome, sobras = []) => ({ id, nome, necessidades: [], sobras });
+
+test("o nome de cada estado do pedido na tela", () => {
+  assert.deepEqual(ESTADO, { aberto: "Aberto", escalado: "Escalado para a Área", a_caminho: "A caminho", recebido: "Recebido",
+    fechado: "Fechado" });
+});
+
+test("texto do pedido a caminho: quantidade com unidade, item e a fonte", () => {
+  assert.equal(textoPedido(pedido({ estado: "a_caminho", fonte: "Doador: Doador Fictício" })), "200 litros de Água · Doador: Doador Fictício");
+  assert.equal(textoPedido(pedido({ estado: "a_caminho", fonte: "Outro abrigo da região" })), "200 litros de Água · Outro abrigo da região");
+});
+
+test("texto do pedido sem fonte (aberto ou escalado) não deixa o separador solto", () => {
+  assert.equal(textoPedido(pedido({ fonte: null })), "200 litros de Água");
+  assert.equal(textoPedido(pedido({ estado: "escalado" })), "200 litros de Água");
+});
+
+test("texto do pedido usa o singular só para 1 e o formato de número do Brasil", () => {
+  assert.equal(textoPedido(pedido({ quantidade: 1, unidade: "veículos", item_nome: "Ambulância", fonte: "Doador: Defesa Civil Fictícia" })),
+    "1 veículo de Ambulância · Doador: Defesa Civil Fictícia");
+  assert.equal(textoPedido(pedido({ quantidade: 2.5, unidade: "litros" })), "2,5 litros de Água");
+});
+
+test("pedidos por abrigo (nome), Urgente antes de Precisa, depois o nome do item", () => {
+  const lista = [
+    pedido({ id: 1, abrigo_nome: "Zona Norte", prioridade: "urgente", item_nome: "Água" }),
+    pedido({ id: 2, abrigo_nome: "Ábaco", prioridade: "precisa", item_nome: "Cobertores" }),
+    pedido({ id: 3, abrigo_nome: "Ábaco", prioridade: "urgente", item_nome: "Roupas" }),
+    pedido({ id: 4, abrigo_nome: "Ábaco", prioridade: "precisa", item_nome: "Água" }),
+    pedido({ id: 5, abrigo_nome: "Ábaco", prioridade: null, item_nome: "Colchões" }),
+  ];
+  assert.deepEqual(ordenarPedidos(lista).map((p) => p.id), [3, 4, 2, 5, 1]);
+});
+
+test("ordenar pedidos não mexe na lista recebida", () => {
+  const lista = [pedido({ id: 1, abrigo_nome: "Zona" }), pedido({ id: 2, abrigo_nome: "Ábaco" })];
+  const ordenada = ordenarPedidos(lista);
+  assert.deepEqual(lista.map((p) => p.id), [1, 2]);
+  assert.notEqual(ordenada, lista);
+});
+
+test("origens possíveis: abrigos da visão com Sobrando do item, e o limite é o menor entre a sobra e o aberto", () => {
+  const painel = [abrigo(20, "Origem Grande", [sobra(3, 500)]), abrigo(21, "Origem Pequena", [sobra(3, 80)])];
+  assert.deepEqual(origensPossiveis(pedido({ quantidade: 200 }), painel), [
+    { id: 20, nome: "Origem Grande", sobra: 500, limite: 200 },
+    { id: 21, nome: "Origem Pequena", sobra: 80, limite: 80 },
+  ]);
+});
+
+test("origem com sobra igual ao aberto tem o limite igual aos dois", () => {
+  assert.deepEqual(origensPossiveis(pedido({ quantidade: 200 }), [abrigo(20, "Origem", [sobra(3, 200)])]),
+    [{ id: 20, nome: "Origem", sobra: 200, limite: 200 }]);
+});
+
+test("origens possíveis: só quem tem Sobrando deste item, com quantidade, e nunca o próprio destino", () => {
+  const painel = [
+    abrigo(10, "Ginásio Fictício", [sobra(3, 900)]),  // o próprio destino
+    abrigo(20, "Sobra de outro item", [sobra(4, 900)]),
+    abrigo(21, "Sobra sem quantidade", [sobra(3, null)]),
+    abrigo(22, "Nada sobrando"),
+    abrigo(23, "Origem", [sobra(4, 10), sobra(3, 50)]),
+  ];
+  assert.deepEqual(origensPossiveis(pedido({ quantidade: 200 }), painel), [{ id: 23, nome: "Origem", sobra: 50, limite: 50 }]);
+});
+
+test("origens possíveis em ordem de nome do abrigo", () => {
+  const painel = [abrigo(22, "Zona", [sobra(3, 10)]), abrigo(21, "Ábaco", [sobra(3, 10)]), abrigo(23, "Casa", [sobra(3, 10)])];
+  assert.deepEqual(origensPossiveis(pedido(), painel).map((o) => o.nome), ["Ábaco", "Casa", "Zona"]);
+});
+
+test("profissional ou veículo não tem origem de abrigo (só doador ou órgão)", () => {
+  const painel = [abrigo(20, "Origem", [sobra(3, 500)])];
+  assert.deepEqual(origensPossiveis(pedido({ so_necessidade: true, quantidade: 1 }), painel), []);
+});
+
+test("sem nenhum abrigo com sobra, nenhuma origem", () => {
+  assert.deepEqual(origensPossiveis(pedido(), []), []);
+  assert.deepEqual(origensPossiveis(pedido(), [abrigo(20, "Origem")]), []);
+});
+
+test("aviso da chegada quando o item continua Urgente ou Precisa sem quantidade", () => {
+  for (const status of ["urgente", "precisa"]) {
+    assert.equal(avisoChegada(pedido({ quantidade: 200 }), { status, quantidade: null }), "Chegaram 200 litros de Água. Ainda precisa?", status);
+  }
+  assert.equal(avisoChegada(pedido({ quantidade: 2.5, unidade: "litros" }), { status: "precisa", quantidade: null }),
+    "Chegaram 2,5 litros de Água. Ainda precisa?");
+});
+
+test("sem aviso quando o item ficou com quantidade, OK, Sobrando ou saiu da lista", () => {
+  const p = pedido();
+  assert.equal(avisoChegada(p, { status: "urgente", quantidade: 100 }), null);
+  assert.equal(avisoChegada(p, { status: "precisa", quantidade: 100 }), null);
+  assert.equal(avisoChegada(p, { status: "ok", quantidade: null }), null);
+  assert.equal(avisoChegada(p, { status: "ok", quantidade: 150 }), null);
+  assert.equal(avisoChegada(p, { status: "sobrando", quantidade: null }), null);
+  assert.equal(avisoChegada(p, null), null);
+});
+
+test("aviso da chegada de 1 unidade usa o verbo no singular e a unidade no singular", () => {
+  assert.equal(avisoChegada(pedido({ quantidade: 1, unidade: "veículos", item_nome: "Ambulância" }), { status: "precisa", quantidade: null }),
+    "Chegou 1 veículo de Ambulância. Ainda precisa?");
+  assert.equal(avisoChegada(pedido({ quantidade: 1, unidade: "litros" }), { status: "urgente", quantidade: null }),
+    "Chegou 1 litro de Água. Ainda precisa?");
+});
+
+test("aviso da chegada de outra quantidade segue no plural, inclusive 0,5 e 2", () => {
+  const sem = { status: "urgente", quantidade: null };
+  assert.equal(avisoChegada(pedido({ quantidade: 2, unidade: "veículos", item_nome: "Ambulância" }), sem), "Chegaram 2 veículos de Ambulância. Ainda precisa?");
+  assert.equal(avisoChegada(pedido({ quantidade: 0.5, unidade: "litros" }), sem), "Chegaram 0,5 litros de Água. Ainda precisa?");
+});
+
+test("aviso de que os pedidos a caminho não carregaram só quando a lista é null, não quando está vazia", () => {
+  assert.equal(avisoPedidosIndisponiveis(null), "Não deu para carregar os pedidos a caminho. Recarregue a página.");
+  assert.equal(avisoPedidosIndisponiveis([]), null);
+  assert.equal(avisoPedidosIndisponiveis([pedido({ estado: "a_caminho" })]), null);
+});
+
+
+test("aviso do 409 do Regional diz o item e o abrigo, que o pedido mudou, e mantém a frase da API", () => {
+  assert.equal(avisoMudou(pedido(), "O pedido já foi escalado."),
+    "Água de Ginásio Fictício: o pedido mudou em outra tela. O pedido já foi escalado.");
+});
+
+test("aviso do 409 do Regional sem frase da API não deixa espaço sobrando", () => {
+  assert.equal(avisoMudou(pedido(), ""), "Água de Ginásio Fictício: o pedido mudou em outra tela.");
+});
+
+test("aviso do abrigo quando outra tela já recebeu o pedido diz o item", () => {
+  assert.equal(avisoJaRecebido(pedido({ item_nome: "Cobertores" })), "Cobertores: esse pedido já foi recebido em outra tela.");
+});
+
+test("Mandar acima do limite diz o máximo, com a unidade, e aponta a quantidade", () => {
+  assert.deepEqual(faltaParaMandar({ quantidade: "250", limite: 200, unidade: "litros", doador: false, nome: "" }),
+    { campo: "quantidade", texto: "O máximo é 200 litros." });
+  assert.deepEqual(faltaParaMandar({ quantidade: "2", limite: 1, unidade: "veículos", doador: true, nome: "Defesa Civil" }),
+    { campo: "quantidade", texto: "O máximo é 1 veículo." });
+});
+
+test("Mandar do doador sem nome pede o nome e aponta o campo do nome", () => {
+  for (const nome of ["", "   "]) {
+    assert.deepEqual(faltaParaMandar({ quantidade: "100", limite: 200, unidade: "litros", doador: true, nome }),
+      { campo: "nome", texto: "Informe o nome do doador ou órgão." }, JSON.stringify(nome));
+  }
+});
+
+test("Mandar válido não tem o que apontar: no limite, de outro abrigo sem nome, ou do doador com nome", () => {
+  assert.equal(faltaParaMandar({ quantidade: "200", limite: 200, unidade: "litros", doador: false, nome: "" }), null);
+  assert.equal(faltaParaMandar({ quantidade: "50", limite: 200, unidade: "litros", doador: true, nome: "Defesa Civil" }), null);
+});
+
+test("Mandar sem quantidade, com zero ou negativa pede a quantidade e aponta o campo, antes do nome", () => {
+  for (const quantidade of ["", "  ", "0", "-5"]) {
+    assert.deepEqual(faltaParaMandar({ quantidade, limite: 200, unidade: "litros", doador: true, nome: "" }),
+      { campo: "quantidade", texto: "Informe a quantidade." }, JSON.stringify(quantidade));
+  }
+});

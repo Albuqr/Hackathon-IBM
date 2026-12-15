@@ -320,6 +320,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .interruptor input:checked::after { transform: translateX(20px); }
 .aviso { padding: 12px 16px; border-radius: var(--r-pequeno); font-size: 15px; background: var(--erro-fundo); color: var(--erro); }
 .aviso.ok { background: var(--ok-fundo); color: var(--ok); }
+.aviso.info { background: var(--info-fundo); color: var(--info); }
 .toast { position: fixed; left: 50%; bottom: calc(46px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--tinta); color: var(--cartao);
   padding: 12px 20px; border-radius: var(--r-pilula); font-size: 15px; z-index: 3000; max-width: calc(100% - 32px); }
 
@@ -482,6 +483,19 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-sugestoes .botao { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .regional-cobertos { list-style: none; margin: 0; padding: 0; }
 .regional-cobertos .chip button { min-width: 44px; min-height: 44px; font-size: 20px; }
+/* pedidos do Regional (ADR 0012): coluna da direita com os pedidos em cima e os abrigos embaixo */
+.regional-coluna { display: grid; gap: 24px; align-content: start; min-width: 0; }
+.regional-pedidos { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.regional-pedido { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.regional-pedido + .regional-pedido { border-top: 1px solid var(--linha-suave); padding-top: 12px; }
+.regional-pedido .selos { display: flex; flex-wrap: wrap; gap: 6px; }
+.selo.pedido-escalado { background: var(--info-fundo); color: var(--info); }
+.regional-mandar { display: grid; gap: 12px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
+.regional-mandar select, .regional-mandar input { min-height: 44px; }
+/* a caminho no estoque do abrigo: o erro do "Chegou" fica numa linha só dele */
+.lista > li.a-caminho { flex-wrap: wrap; }
+.a-caminho .erro-campo { flex: 1 1 100%; }
+.a-caminho .botao { min-height: 44px; }
 
 /* ---------- colunas que só existem no desktop ----------
    No celular os invólucros somem (display: contents) e "order" devolve a ordem de leitura de uma coluna só. */

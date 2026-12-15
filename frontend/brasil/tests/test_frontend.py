@@ -441,17 +441,59 @@ def test_estoque_do_abrigo_renderiza_leve_com_a_lista_e_os_grupos(front, logar):
     logar(cli, "gestor_abrigo", uid=9)
     agua = {"id": 3, "nome": "Água", "grupo": "sustento", "grupo_nome": "Sustento", "unidade": "litros", "so_necessidade": False,
             "status": "urgente", "status_nome": "Urgente", "quantidade": 500, "atualizado_em": "2026-11-18T10:00:00+00:00"}
-    api.respostas[("GET", "/abrigos/4/estoque")] = (200, [agua])  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4/pedidos")] = (200, [])  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4/estoque")] = (200, [agua])
     api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
     api.respostas[("GET", "/itens/grupos")] = (200, GRUPOS)
     html = cli.get("/brasil/abrigo/4/estoque").get_data(as_text=True)
     assert "estoque.js" in html and "leaflet" not in html.lower() and "Ginásio Fictício" in html
     import json, re
     dados = json.loads(re.search(r'<script id="br-estoque" type="application/json">(.*?)</script>', html, re.S).group(1))
-    assert dados == {"abrigo": {"id": 4, "nome": "Ginásio Fictício"}, "estoque": [agua], "grupos": GRUPOS}
+    assert dados == {"abrigo": {"id": 4, "nome": "Ginásio Fictício"}, "estoque": [agua], "grupos": GRUPOS, "pedidos": []}
     assert 'href="/brasil/abrigo"' in html
-    assert [c[:3] for c in api.chamadas] == [("GET", "/abrigos/4", 9), ("GET", "/abrigos/4/estoque", 9), ("GET", "/itens/grupos", 9)]
+    assert [c[:3] for c in api.chamadas] == [("GET", "/abrigos/4", 9), ("GET", "/abrigos/4/estoque", 9), ("GET", "/itens/grupos", 9),
+                                             ("GET", "/abrigos/4/pedidos", 9)]
     assert 'aria-current=page' in html and ">Meu abrigo<" in html
+
+
+def pedido_do_abrigo(id_, estado, fonte, **extra):
+    """Um pedido como a API o entrega ao gestor do destino (lista fechada; a fonte já vem em texto, Q13)."""
+    return {"id": id_, "abrigo_id": 4, "abrigo_nome": "Ginásio Fictício", "item_id": 3, "item_nome": "Água", "unidade": "litros",
+            "so_necessidade": False, "prioridade": "urgente", "quantidade": 200, "estado": estado, "criado_em": "2026-11-18T10:00:00+00:00",
+            "enviado_em": None, "escalado_em": None, "recebido_em": None, "fechado_em": None, "fonte": fonte, **extra}
+
+
+def test_estoque_traz_embutidos_so_os_pedidos_a_caminho_com_a_fonte_em_texto(front, logar):
+    """Q20: os a caminho vêm na página, como o estoque; nenhum outro estado e nenhuma chamada nova pelo navegador."""
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    a_caminho = pedido_do_abrigo(11, "a_caminho", "Doador: Doador Fictício", enviado_em="2026-11-18T11:00:00+00:00")
+    do_abrigo = [pedido_do_abrigo(10, "aberto", None), a_caminho, pedido_do_abrigo(12, "recebido", "Outro abrigo da região"),
+                 pedido_do_abrigo(13, "escalado", None), pedido_do_abrigo(14, "fechado", None)]
+    api.respostas[("GET", "/abrigos/4/pedidos")] = (200, do_abrigo)  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4/estoque")] = (200, [])
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    api.respostas[("GET", "/itens/grupos")] = (200, GRUPOS)
+    import json, re
+    html = cli.get("/brasil/abrigo/4/estoque").get_data(as_text=True)
+    dados = json.loads(re.search(r'<script id="br-estoque" type="application/json">(.*?)</script>', html, re.S).group(1))
+    assert dados.get("pedidos") == [a_caminho]
+    assert ("GET", "/abrigos/4/pedidos", 9) in [c[:3] for c in api.chamadas]
+
+
+def test_estoque_com_a_lista_de_pedidos_fora_do_ar_ainda_mostra_o_estoque_e_marca_a_falha_com_null(front, logar):
+    """`pedidos: null` diz "não deu para carregar"; `[]` diz "não há nenhum a caminho"."""
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos/4/pedidos")] = (503, {"detail": "fora"})  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4/estoque")] = (200, [])
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    api.respostas[("GET", "/itens/grupos")] = (200, GRUPOS)
+    import json, re
+    r = cli.get("/brasil/abrigo/4/estoque")
+    dados = json.loads(re.search(r'<script id="br-estoque" type="application/json">(.*?)</script>', r.get_data(as_text=True), re.S).group(1))
+    assert r.status_code == 200 and dados["estoque"] == []
+    assert "pedidos" in dados and dados["pedidos"] is None
 
 
 def test_estoque_de_abrigo_de_outro_gestor_da_404_e_outros_perfis_403(front, logar):

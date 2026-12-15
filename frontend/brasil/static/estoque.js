@@ -3,21 +3,20 @@
 // por todos os abrigos), status e quantidade; se nada servir, cria um item novo com grupo e unidade. Nome parecido com
 // um item que existe aparece como "Possível duplicado de: …", com o botão para usar o existente (nunca une sozinho).
 // Embaixo, a lista do abrigo por grupo. Leve para sinal fraco: uma chamada pequena por pausa na digitação.
-import { el, acao, avisar, toast, data, comUnidade } from "./cliente.js";
+// "A caminho" (ADR 0012): o que o Regional mandou, com "Chegou"; a chegada muda a linha do item na hora.
+import { el, acao, avisar, toast, data, comUnidade, seloEstado, NOME_STATUS } from "./cliente.js";
+import { PRIORIDADE, textoPedido, avisoChegada, avisoPedidosIndisponiveis, avisoJaRecebido } from "./pedidos.js";
 
-const STATUS = { urgente: "Urgente", precisa: "Precisa", ok: "OK", sobrando: "Sobrando" };
 const ORDEM = ["urgente", "precisa", "ok", "sobrando"];
-const PEDIDO = ["urgente", "precisa"];
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
 const UNIDADE = { sustento: "unidades", profissionais: "pessoas", energia_mobilidade: "litros", estrutura_ativos: "unidades" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
-const estado = (s) => el("span", { class: `estado ${s}`, texto: STATUS[s] || s });
 
 // "precisa de 200 litros" / "1 unidade" / "" (sem quantidade)
 export function quanto(x) {
   if (x.quantidade == null) return "";
   const q = comUnidade(x.quantidade, x.unidade);
-  return PEDIDO.includes(x.status) ? `precisa de ${q}` : q;
+  return PRIORIDADE.includes(x.status) ? `precisa de ${q}` : q;
 }
 
 // O que mostrar depois das sugestões (regra simples, nunca une; ADR 0007):
@@ -33,12 +32,13 @@ export function sinalDuplicado(q, { itens = [], exato = null, possiveis_duplicad
   return { duplicados: dup.filter((d) => !itens.some((i) => i.id === d.id)), criar: texto.length >= 2 };
 }
 
-export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
-  const S = { estoque: [...estoque] };
+export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos }) {
+  const S = { estoque: [...estoque], pedidos };
   const nomeGrupo = (g) => grupos.find((x) => x.id === g)?.nome || g;
   const daLista = (id) => S.estoque.find((x) => x.id === id);
 
   const agora = el("section", { class: "secao", "aria-labelledby": "agora-t" });
+  const aCaminho = el("section", { class: "secao", "aria-labelledby": "caminho-t" });
   const busca = el("input", { type: "search", id: "busca", autocomplete: "off", maxlength: "80", placeholder: "ex.: água, colchões, diesel",
     enterkeyhint: "search" });
   const sugestoes = el("div", { class: "sugestoes", "aria-live": "polite" });
@@ -48,7 +48,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
     el("label", { class: "rotulo" }, ["Que item?", busca]), sugestoes, editor,
   ]);
   const lista = el("section", { class: "secao", "aria-labelledby": "lista-t" });
-  raiz.replaceChildren(agora, atualizar, lista);
+  raiz.replaceChildren(agora, aCaminho, atualizar, lista);
 
   // ---------- o que precisa agora ----------
   function linha(x) {
@@ -57,12 +57,12 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
         el("span", { class: "item-titulo", texto: x.nome }),
         el("span", { class: "item-meta", texto: [quanto(x), x.atualizado_em ? `atualizado ${data(x.atualizado_em)}` : ""].filter(Boolean).join(" · ") }),
       ]),
-      estado(x.status),
+      seloEstado(x.status),
     ])]);
   }
   function renderAgora() {
-    const falta = S.estoque.filter((x) => PEDIDO.includes(x.status)).sort((a, b) => PEDIDO.indexOf(a.status) - PEDIDO.indexOf(b.status));
-    agora.replaceChildren(el("h2", { id: "agora-t", texto: "Precisa agora" }),
+    const falta = S.estoque.filter((x) => PRIORIDADE.includes(x.status)).sort((a, b) => PRIORIDADE.indexOf(a.status) - PRIORIDADE.indexOf(b.status));
+    agora.replaceChildren(el("h2", { id: "agora-t", tabindex: "-1", texto: "Precisa agora" }),
       falta.length ? el("ul", { class: "lista" }, falta.map(linha))
         : el("p", { class: "dica", texto: S.estoque.length ? "Nada urgente agora. Atualize quando algo começar a faltar." : "Nenhum item marcado ainda. Comece pelo que mais falta." }));
   }
@@ -78,7 +78,66 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
     if (partes.length === 1) partes.push(el("p", { class: "dica", texto: "A lista aparece aqui conforme você marca os itens." }));
     lista.replaceChildren(...partes);
   }
-  const renderTudo = () => { renderAgora(); renderLista(); };
+  const renderTudo = () => { renderAgora(); renderACaminho(); renderLista(); };
+
+  // ---------- a caminho (ADR 0012) ----------
+  // Sem nenhum a caminho, a seção some; se a página não conseguiu carregar os pedidos, avisa.
+  function renderACaminho() {
+    const falhou = avisoPedidosIndisponiveis(S.pedidos);
+    aCaminho.hidden = !falhou && !S.pedidos.length;
+    aCaminho.replaceChildren(el("h2", { id: "caminho-t", tabindex: "-1", texto: "A caminho" }),
+      falhou ? el("p", { class: "aviso", texto: falhou }) : el("ul", { class: "lista" }, S.pedidos.map(linhaACaminho)));
+  }
+  function linhaACaminho(p) {
+    const erro = el("p", { class: "erro-campo", role: "alert" });
+    const chegou = el("button", { type: "button", class: "botao botao-primario", texto: "Chegou", "aria-label": `Chegou: ${textoPedido(p)}` });
+    chegou.addEventListener("click", async () => {
+      chegou.disabled = true; chegou.textContent = "Registrando…"; erro.textContent = "";
+      const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: p.id } });
+      if (r.status === 409) { await jaRecebido(p); return; }
+      if (!r.ok) {
+        erro.textContent = r.erro; chegou.disabled = false; chegou.textContent = "Chegou";
+        chegou.focus(); erro.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      S.pedidos = S.pedidos.filter((x) => x.id !== p.id);
+      await chegada(p, r.dados.item_agora);
+    });
+    return el("li", { class: "a-caminho" }, [
+      el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: textoPedido(p) }),
+        el("span", { class: "item-meta", texto: p.enviado_em ? `enviado ${data(p.enviado_em)}` : "" })]),
+      chegou, erro]);
+  }
+  const recarregarEstoque = async () => {
+    const r = await acao("estoque_abrigo", { p: { abrigo_id: abrigo.id } });
+    if (r.ok) S.estoque = r.dados; else avisar(msg, r.erro);
+  };
+  // 409: outra tela já recebeu o pedido (e mudou o estoque). Tira a linha, traz o estoque de novo e põe o aviso no
+  // topo de "A caminho" (ou acima de "Precisa agora", se não sobrou nenhum), com o foco nele; o próximo desenho o tira.
+  async function jaRecebido(p) {
+    S.pedidos = S.pedidos.filter((x) => x.id !== p.id);
+    await recarregarEstoque();
+    renderTudo();
+    const aviso = el("p", { class: "aviso info", tabindex: "-1", texto: avisoJaRecebido(p) });
+    if (aCaminho.hidden) agora.prepend(aviso); else aCaminho.firstChild.after(aviso);
+    aviso.focus();
+  }
+  // A linha do item muda pelo item_agora. Item que tinha saído da lista volta sem o grupo: o estoque vem de novo.
+  // Se o item continua Urgente/Precisa sem quantidade, abre o item para o gestor dizer se ainda precisa (Q8).
+  async function chegada(p, item) {
+    if (item && !daLista(p.item_id)) {
+      await recarregarEstoque();
+    } else if (item) {
+      S.estoque = S.estoque.map((x) => (x.id === p.item_id ? { ...x, ...item } : x));
+    } else {
+      S.estoque = S.estoque.filter((x) => x.id !== p.item_id);
+    }
+    renderTudo();
+    toast(`Recebido: ${textoPedido(p)}`);
+    const nota = avisoChegada(p, item);
+    if (nota) { abrirItem(daLista(p.item_id), nota); return; }
+    document.getElementById(aCaminho.hidden ? "agora-t" : "caminho-t")?.focus();
+  }
 
   // ---------- sugestões enquanto digita ----------
   let t, pedido = 0;
@@ -97,7 +156,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
         return el("li", {}, [el("button", { type: "button", class: "item-linha", onclick: () => abrirItem(noAbrigo || i) }, [
           el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: i.nome }),
             el("span", { class: "item-meta", texto: `${i.grupo_nome} · ${i.unidade}` })]),
-          noAbrigo ? estado(noAbrigo.status) : null,
+          noAbrigo ? seloEstado(noAbrigo.status) : null,
         ])]);
       })));
     }
@@ -129,13 +188,13 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
   function abrirItem(item, nota = null) {
     const atual = daLista(item.id);
     const pedidoSo = Boolean(item.so_necessidade);
-    const opcoes = pedidoSo ? PEDIDO : ORDEM;
+    const opcoes = pedidoSo ? PRIORIDADE : ORDEM;
     const E = { status: atual && opcoes.includes(atual.status) ? atual.status : null, quantidade: atual?.quantidade ?? null };
     sugestoes.replaceChildren();
     const salvar = el("button", { type: "button", class: "botao botao-primario", texto: "Salvar" });
     const pode = () => Boolean(E.status) && (!pedidoSo || (E.quantidade != null && E.quantidade > 0));
     const chips = el("div", { class: "segmentado", role: "group", "aria-label": "Status" },
-      opcoes.map((s) => el("button", { type: "button", "aria-pressed": String(E.status === s), "data-status": s, texto: STATUS[s],
+      opcoes.map((s) => el("button", { type: "button", "aria-pressed": String(E.status === s), "data-status": s, texto: NOME_STATUS[s],
         onclick: () => { E.status = s; for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.status === s)); salvar.disabled = !pode(); } })));
     const qtd = el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: E.quantidade == null ? "" : String(E.quantidade),
       oninput: (e) => { const v = e.target.value.trim(); E.quantidade = v === "" ? null : Number(v); salvar.disabled = !pode(); } });
@@ -146,7 +205,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
       if (!r.ok) { avisar(msg, r.erro); salvar.disabled = false; salvar.textContent = "Salvar"; return; }
       avisar(msg, "");
       S.estoque = [...S.estoque.filter((x) => x.id !== item.id), r.dados];
-      renderTudo(); fechar(); toast(`${item.nome}: ${STATUS[r.dados.status]}`);
+      renderTudo(); fechar(); toast(`${item.nome}: ${NOME_STATUS[r.dados.status]}`);
     });
     const tirar = atual ? el("button", { type: "button", class: "texto-link perigo pequeno", texto: "Tirar da lista", onclick: async (e) => {
       e.currentTarget.disabled = true;
@@ -157,7 +216,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
     } }) : null;
     editor.replaceChildren(...[
       el("div", { class: "editor-topo" }, [el("h3", { texto: item.nome }), el("span", { class: "item-meta", texto: item.grupo_nome || nomeGrupo(item.grupo) })]),
-      nota ? el("p", { class: "dica", texto: nota }) : null,
+      nota ? el("p", { class: "dica", id: "nota-item", texto: nota }) : null,
       el("div", { class: "rotulo" }, ["Status", chips]),
       pedidoSo ? el("p", { class: "dica", texto: NOTA_PEDIDO }) : null,
       el("label", { class: "rotulo" }, [pedidoSo ? "Quantos precisa" : "Quantidade aproximada",
@@ -165,7 +224,9 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos }) {
       linhaAcoes(salvar, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar }), tirar),
     ].filter(Boolean));
     editor.hidden = false;
-    (E.status ? qtd : chips.firstChild).focus();
+    const foco = E.status ? qtd : chips.firstChild;
+    if (nota) foco.setAttribute("aria-describedby", "nota-item");  // o leitor de tela lê a nota junto com o campo
+    foco.focus();
   }
 
   // ---------- item novo (vale para todos os abrigos) ----------

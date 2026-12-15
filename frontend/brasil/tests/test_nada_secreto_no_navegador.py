@@ -28,6 +28,16 @@ PAINEL_REGIONAL = {"municipios": [{"id": 4314902, "nome": "Porto Alegre", "uf": 
                                 "uf": "RS", "capacidade": 60, "presentes": 5, "verificado": False, "sensivel": False,
                                 "ativo": True, "necessidades": [], "sobras": [], "visao": {"motivo": "cobertura"}}]}
 
+# Pedidos pelas telas (ADR 0012): o que a API entrega ao Regional e ao gestor do destino, com a fonte em texto
+PEDIDO_A_CAMINHO = {"id": 11, "abrigo_id": 1, "abrigo_nome": "Ginásio Fictício", "item_id": 3, "item_nome": "Água", "unidade": "litros",
+                    "so_necessidade": False, "prioridade": "urgente", "quantidade": 200, "estado": "a_caminho",
+                    "criado_em": "2026-11-18T10:00:00+00:00", "enviado_em": "2026-11-18T11:00:00+00:00", "escalado_em": None,
+                    "recebido_em": None, "fechado_em": None}
+PEDIDO_DO_REGIONAL = {**PEDIDO_A_CAMINHO, "fonte_tipo": "doador", "fonte_abrigo_id": None, "fonte_nome": "Doador Ficticio",
+                      "fonte": "Doador: Doador Ficticio"}
+PEDIDO_DO_GESTOR = {**PEDIDO_A_CAMINHO, "fonte": "Doador: Doador Ficticio"}
+RECEBIDO = {"pedido": {**PEDIDO_DO_GESTOR, "estado": "recebido"}, "item_agora": {"status": "ok", "quantidade": None}}
+
 
 def _banco_do_crisis(caminho: Path):
     """Cria o banco do Crisis com o esquema de init_db.py (o script grava em data/, então só o SQL é reaproveitado)."""
@@ -62,6 +72,13 @@ def navegador(front, logar, monkeypatch, tmp_path):
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
     api.respostas[("GET", "/regional/painel")] = (200, PAINEL_REGIONAL)
     api.respostas[("GET", "/regional/municipios")] = (200, PAINEL_REGIONAL["municipios"])
+    api.respostas[("GET", "/regional/pedidos")] = (200, [PEDIDO_DO_REGIONAL])
+    # a ApiFalsa casa por prefixo: o mais específico primeiro; "/abrigos/1" é o que a varredura abre (<int:aid> vira 1)
+    api.respostas[("POST", "/abrigos/x1/pedidos/x1/receber")] = (200, RECEBIDO)
+    api.respostas[("GET", "/abrigos/1/pedidos")] = (200, [PEDIDO_DO_GESTOR])
+    api.respostas[("GET", "/abrigos/1/estoque")] = (200, [])
+    api.respostas[("GET", "/abrigos/1")] = (200, {"id": 1, "nome": "Ginásio Fictício"})
+    api.respostas[("GET", "/itens/grupos")] = (200, [])
 
     respostas = []
 
@@ -119,6 +136,17 @@ def test_a_varredura_viu_o_painel_e_os_municipios_do_regional_confirmado(navegad
     textos = dict(respostas)
     assert 'id="br-painel"' in textos["GET /brasil/regional como gestor_regional"]
     assert 'id="br-cobertura"' in textos["GET /brasil/regional/municipios como gestor_regional"]
+
+
+def test_a_varredura_viu_os_pedidos_nas_duas_telas(navegador):
+    """Regional: a ação que carrega os pedidos e a que recarrega o painel; gestor do abrigo: o estoque com os a caminho
+    embutidos e a resposta de receber. Sem isto a varredura não passaria pelos dados novos."""
+    respostas, _ = navegador
+    textos = dict(respostas)
+    assert "Doador: Doador Ficticio" in textos.get("POST /brasil/acao/pedidos_regional", "")
+    assert 'id="br-painel"' in textos["GET /brasil/regional como gestor_regional"]
+    assert "Doador: Doador Ficticio" in textos.get("GET /brasil/abrigo/<int:aid>/estoque como gestor_abrigo", "")
+    assert "item_agora" in textos.get("POST /brasil/acao/pedido_receber", "")
 
 
 def test_nenhuma_resposta_ao_navegador_tem_chave_ou_token(navegador):

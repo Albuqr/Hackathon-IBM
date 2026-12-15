@@ -1,11 +1,11 @@
-// Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura e os abrigos que ele vê) e a escolha dos
-// municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
-import { el, acao, avisar, textoSeguro, toast, textoItem, NOME_STATUS, comConfirmacao } from "./cliente.js";
+// Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura, os pedidos e os abrigos que ele vê) e a
+// escolha dos municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
+import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirmacao, comUnidade, porNome } from "./cliente.js";
+import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoMudou, faltaParaMandar } from "./pedidos.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const num = new Intl.NumberFormat("pt-BR");
-const porNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR");
 
 // Por que o abrigo está no painel: "Na sua cobertura" ou "Mais próximo · 20,8 km de Porto Alegre", e, se dividido,
 // quem ficou com ele.
@@ -41,7 +41,7 @@ export const MAXIMO_MUNICIPIOS = 200;  // o mesmo limite da API (cobertura.MUNIC
 function itens(titulo, lista) {
   return lista.length > 0 && el("div", { class: "regional-itens" }, [
     el("h4", { texto: titulo }),
-    el("ul", {}, lista.map((x) => el("li", {}, [el("span", { class: `estado ${x.status}`, texto: NOME_STATUS[x.status] }), ` ${textoItem(x)}`]))),
+    el("ul", {}, lista.map((x) => el("li", {}, [seloEstado(x.status), ` ${textoItem(x)}`]))),
   ]);
 }
 
@@ -84,7 +84,149 @@ function cartao(a, { msg, trocar }) {
   return art;
 }
 
-export function iniciarPainel(raiz, { msg, painel, mapa }) {
+// ---------- pedidos (ADR 0012) ----------
+
+const DOADOR = "doador";
+
+// "Mandar": de onde vem (outro abrigo com sobra ou doador/órgão), quanto (começa no aberto; menos é envio parcial) e,
+// do doador, o nome. Escolher um abrigo limita a quantidade à sobra dele (Q17). Os erros (422 e outros) aparecem no
+// próprio formulário; o 409 (o pedido mudou em outra tela) vai para mudou(erro). fechar() devolve o foco a quem
+// abriu; enviado(pedido) é chamado depois que a API aceitou.
+function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou }) {
+  const origens = origensPossiveis(p, abrigos);
+  const origem = el("select", {}, [...origens.map((o) => el("option", { value: String(o.id),
+    texto: `${o.nome} (sobram ${comUnidade(o.sobra, p.unidade)})` })), el("option", { value: DOADOR, texto: "Doador ou órgão" })]);
+  const qtd = el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: String(p.quantidade) });
+  const nome = el("input", { maxlength: "200", autocomplete: "off", placeholder: "ex.: Defesa Civil de Canoas" });
+  const campoNome = el("label", { class: "rotulo" }, ["Nome do doador ou órgão", nome]);
+  const dica = el("p", { class: "dica", id: `mandar-dica-${p.id}` });
+  const erro = el("p", { class: "erro-campo", role: "alert" });
+  const mandar = el("button", { type: "submit", class: "botao botao-primario", texto: "Mandar" });
+  const escolhida = () => origens.find((o) => String(o.id) === origem.value);
+  const limite = () => escolhida()?.limite ?? p.quantidade;
+  const pode = () => {
+    const q = Number(qtd.value);
+    return qtd.value.trim() !== "" && q > 0 && q <= limite() && (Boolean(escolhida()) || nome.value.trim() !== "");
+  };
+  let dicaOrigem = "";
+  const mudarOrigem = () => {
+    const o = escolhida();
+    campoNome.hidden = Boolean(o);
+    qtd.max = String(limite());
+    if (Number(qtd.value) > limite()) qtd.value = String(limite());
+    dicaOrigem = o && o.limite < p.quantidade
+      ? `${o.nome} tem ${comUnidade(o.sobra, p.unidade)} sobrando: dá para mandar até ${comUnidade(o.limite, p.unidade)}. O resto continua aberto.`
+      : `Mandar menos que ${comUnidade(p.quantidade, p.unidade)} deixa o resto aberto.`;
+  };
+  // Com "Mandar" desligado, a dica diz o motivo e marca a entrada, mas só depois que a pessoa mexeu nela (digitou, ou
+  // escolheu "Doador ou órgão" para o nome): o formulário não abre já acusando erro.
+  const mexeu = { quantidade: false, nome: false };
+  const marcarEntrada = (entrada, invalida) => {
+    if (invalida) { entrada.setAttribute("aria-invalid", "true"); entrada.setAttribute("aria-describedby", dica.id); }
+    else { entrada.removeAttribute("aria-invalid"); entrada.removeAttribute("aria-describedby"); }
+  };
+  const revalidar = () => {
+    erro.textContent = "";
+    mandar.disabled = !pode();
+    const falta = faltaParaMandar({ quantidade: qtd.value, limite: limite(), unidade: p.unidade, doador: !escolhida(),
+      nome: nome.value });
+    const mostrar = falta && mexeu[falta.campo] ? falta : null;
+    dica.textContent = mostrar?.texto ?? dicaOrigem;
+    marcarEntrada(qtd, mostrar?.campo === "quantidade");
+    marcarEntrada(nome, mostrar?.campo === "nome");
+  };
+  origem.addEventListener("change", () => { if (!escolhida()) mexeu.nome = true; mudarOrigem(); revalidar(); });
+  qtd.addEventListener("input", () => { mexeu.quantidade = true; revalidar(); });
+  nome.addEventListener("input", () => { mexeu.nome = true; revalidar(); });
+  const form = el("form", { class: "regional-mandar", "aria-label": rotulo }, [
+    el("label", { class: "rotulo" }, ["De onde vem", origem]),
+    el("label", { class: "rotulo" }, ["Quantidade", el("div", { class: "com-unidade" }, [qtd, el("span", { texto: p.unidade })])]),
+    dica, campoNome, erro,
+    el("div", { class: "acoes" }, [mandar, el("button", { type: "button", class: "botao botao-neutro", texto: "Cancelar", onclick: fechar })]),
+  ]);
+  form.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pode()) return;
+    const o = escolhida();
+    mandar.disabled = true; mandar.textContent = "Mandando…"; erro.textContent = "";
+    const r = await acao("pedido_enviar", { p: { pedido_id: p.id }, corpo: { quantidade: Number(qtd.value),
+      fonte: o ? { tipo: "abrigo", abrigo_id: o.id } : { tipo: DOADOR, nome: nome.value.trim() } } });
+    mandar.textContent = "Mandar";
+    if (r.status === 409) { await mudou(r.erro); return; }
+    if (!r.ok) { erro.textContent = r.erro; mandar.disabled = false; mandar.focus(); return; }
+    await enviado(r.dados);
+  });
+  mudarOrigem();
+  revalidar();
+  return { form, primeiro: origem };
+}
+
+// Um pedido: prioridade, estado e o texto. Aberto e escalado ganham "Mandar"; só o aberto ganha "Escalar" (toque
+// duplo, como o Verificar). depois(id, aviso) recarrega os pedidos e o painel e devolve o foco ao pedido;
+// mudou(p, erro) faz o mesmo depois de um 409 e mostra o aviso acima dos pedidos do abrigo; abrir "Mandar" ou
+// "Escalar" o tira (limparMudou).
+function linhaPedido(p, { abrigos, depois, mudou, limparMudou }) {
+  const paraMandar = `Mandar ${p.item_nome} para ${p.abrigo_nome}`;
+  const doAbrigo = `${p.item_nome} de ${p.abrigo_nome}`;
+  const li = el("li", { class: "regional-pedido", id: `pedido-${p.id}`, tabindex: "-1" }, [
+    el("div", { class: "selos" }, [
+      p.prioridade && seloEstado(p.prioridade),
+      el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
+    el("p", { texto: textoPedido(p) }),
+  ]);
+  if (p.estado === "a_caminho") return li;
+  const acoes = el("div", { class: "acoes" });
+  const abrirMandar = el("button", { type: "button", class: "botao botao-primario", texto: "Mandar",
+    "aria-label": paraMandar });
+  let aberto = null;
+  const fechar = () => { aberto?.remove(); aberto = null; acoes.hidden = false; abrirMandar.focus(); };
+  abrirMandar.addEventListener("click", () => {
+    const { form, primeiro } = formMandar(p, { abrigos, rotulo: paraMandar, fechar,
+      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro) });
+    limparMudou();
+    aberto = form; acoes.hidden = true; li.append(form); primeiro.focus();
+  });
+  acoes.append(abrirMandar);
+  li.append(acoes);
+  if (p.estado === "aberto") {
+    const { botao, caixa } = comConfirmacao({ rotulo: "Escalar",
+      aviso: "O pedido vai para a Área. Não dá para desfazer; você ainda pode mandar depois.",
+      confirmar: "Confirmar escalada", fazendo: "Escalando…",
+      fazer: async () => {
+        const r = await acao("pedido_escalar", { p: { pedido_id: p.id } });
+        if (r.status === 409) { await mudou(p, r.erro); return null; }
+        if (!r.ok) return r.erro;
+        await depois(p.id, `${doAbrigo}: escalado para a Área`);
+        return null;
+      },
+      classes: { abrir: "botao botao-secundario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
+      nomes: { abrir: `Escalar ${doAbrigo}`, confirmar: `Confirmar escalada de ${doAbrigo}` } });
+    botao.addEventListener("click", limparMudou);
+    acoes.append(botao);
+    li.append(caixa);
+  }
+  return li;
+}
+
+// Os pedidos por abrigo, na ordem de ordenarPedidos.
+function desenharPedidos(caixa, pedidos, ctx) {
+  if (!pedidos.length) {
+    caixa.replaceChildren(el("p", { class: "dica", texto: "Nenhum pedido aberto ou a caminho nos seus abrigos." }));
+    return;
+  }
+  const porAbrigo = new Map();
+  for (const p of ordenarPedidos(pedidos)) {
+    if (!porAbrigo.has(p.abrigo_id)) porAbrigo.set(p.abrigo_id, []);
+    porAbrigo.get(p.abrigo_id).push(p);
+  }
+  caixa.replaceChildren(...[...porAbrigo.values()].map((lista) => el("article", { class: "cartao regional-abrigo" }, [
+    el("h3", { texto: lista[0].abrigo_nome }),
+    el("ul", { class: "regional-pedidos", id: `pedidos-abrigo-${lista[0].abrigo_id}` },
+      lista.map((p) => linhaPedido(p, ctx)))])));
+}
+
+export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos }) {
   let abrigos = ordenarAbrigos(painel.abrigos);
   const desenhar = () => {
     if (!abrigos.length) {
@@ -98,14 +240,63 @@ export function iniciarPainel(raiz, { msg, painel, mapa }) {
   // Depois de assumir ou verificar, a API devolve o abrigo como ele ficou. O cartão fica no mesmo lugar (a lista não
   // pula embaixo do dedo); a ordem nova vale na próxima visita. O marcador do mapa acompanha o selo.
   const marcadores = new Map();
+  const marcar = (a) => marcadores.get(a.id)?.setIcon(iconeAbrigo(a.verificado));
   const trocar = (novo) => {
     abrigos = abrigos.map((a) => (a.id === novo.id ? novo : a));
     desenhar();
-    marcadores.get(novo.id)?.setIcon(iconeAbrigo(novo.verificado));
+    marcar(novo);
     document.getElementById(`abrigo-${novo.id}`)?.focus();
   };
   desenhar();
   if (mapa) montarMapa(mapa, painel.abrigos, marcadores);
+  if (!pedidos) return;
+  // Os pedidos vêm pela ação, não embutidos. Depois de mandar ou escalar, os pedidos e o painel vêm de novo juntos:
+  // um envio muda a sobra da origem (Q19). Os cartões dos abrigos ficam no mesmo lugar. Se os pedidos não vêm, o aviso
+  // e "Tentar de novo" ficam no lugar da lista e o foco vai para o título da seção (também depois de tentar de novo).
+  const tentarDeNovo = async (e) => {
+    e.target.disabled = true;
+    if (await recarregar()) tituloPedidos.focus();
+  };
+  const mostrarPedidos = (rp) => {
+    if (!rp.ok) {
+      pedidos.replaceChildren(el("p", { class: "aviso", role: "alert", texto: "Não deu para carregar os pedidos. Recarregue a página." }),
+        el("div", { class: "acoes" }, [el("button", { type: "button", class: "botao botao-secundario", texto: "Tentar de novo",
+          onclick: tentarDeNovo })]));
+      return false;
+    }
+    desenharPedidos(pedidos, rp.dados, { abrigos, depois, mudou, limparMudou });
+    return true;
+  };
+  const recarregar = async () => {
+    const [rp, rpa] = await Promise.all([acao("pedidos_regional"), acao("painel_regional")]);
+    if (rpa.ok) {
+      const novos = new Map(rpa.dados.abrigos.map((a) => [a.id, a]));
+      abrigos = abrigos.filter((a) => novos.has(a.id)).map((a) => novos.get(a.id));
+      desenhar();
+      abrigos.forEach(marcar);
+    }
+    if (mostrarPedidos(rp)) return true;
+    tituloPedidos.focus();
+    return false;
+  };
+  const depois = async (id, aviso) => {
+    toast(aviso);
+    avisar(msg, "");
+    if (await recarregar()) document.getElementById(`pedido-${id}`)?.focus();
+  };
+  // 409: a linha estava velha (outra tela mandou ou escalou). Com a lista nova, o aviso (qual pedido e a frase da API)
+  // fica logo acima dos pedidos do abrigo (ou no topo da seção, se o abrigo ficou sem pedidos), com o foco nele; o
+  // próximo desenho ou abrir "Mandar" ou "Escalar" o tira.
+  const limparMudou = () => pedidos.querySelector(".pedido-mudou")?.remove();
+  const mudou = async (p, erro) => {
+    avisar(msg, "");
+    if (!(await recarregar())) return;
+    const aviso = el("p", { class: "aviso info pedido-mudou", tabindex: "-1", texto: avisoMudou(p, erro) });
+    const lista = document.getElementById(`pedidos-abrigo-${p.abrigo_id}`);
+    if (lista) lista.before(aviso); else pedidos.prepend(aviso);
+    aviso.focus();
+  };
+  acao("pedidos_regional").then(mostrarPedidos);
 }
 
 const iconeAbrigo = (verificado) => L.divIcon({ className: verificado ? "marca-abrigo" : "marca-abrigo nv", iconSize: [22, 22] });
