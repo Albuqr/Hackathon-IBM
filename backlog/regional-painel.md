@@ -13,4 +13,4 @@
 `frontend/brasil/__init__.py` pergunta pelo status de dois jeitos diferentes nas rotas do Regional.
 
 **WALKTHROUGH da fatia 2a**
-`middleware/brasil/WALKTHROUGH.md` não tem nada do Regional (handoff, "Done when"). Escrever no fim da fatia 2a, na `regional-pedidos-telas`.
+`middleware/brasil/WALKTHROUGH.md` não tem nada do Regional (handoff, "Done when"). Escrever no fim da fatia 2a, na `regional-pedidos-telas`. Resolvido na `regional-pedidos-telas` (seção "Fatia 2a: Gestor Regional").
