@@ -19,3 +19,14 @@ test("unidade digitada pelo gestor: plurais comuns e o que não é plural", () =
   assert.equal(comUnidade(1, "Litros"), "1 Litro");
   assert.equal(comUnidade(1.5, "litros"), "1,5 litros");
 });
+
+for (const palavra of ["ônibus", "gás", "lápis", "mês"])
+  test(`palavra acentuada terminada em s não é plural: 1 ${palavra} fica como está`, () => {
+    assert.equal(comUnidade(1, palavra), `1 ${palavra}`);
+  });
+
+test("plurais comuns sem acento continuam no singular com quantidade 1", () => {
+  assert.equal(comUnidade(1, "sacos"), "1 saco");
+  assert.equal(comUnidade(1, "cestas"), "1 cesta");
+  assert.equal(comUnidade(1, "caixas"), "1 caixa");
+});

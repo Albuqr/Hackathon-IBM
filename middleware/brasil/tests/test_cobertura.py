@@ -204,7 +204,7 @@ def test_regional_verifica_e_a_busca_do_abrigo_passa_a_todos(cena):
     cli, _, ids = cena
     cobrir(cli, ids["regional"], POA)
     a = abrigo(cli, ids["gestor"], "poa")
-    buscar = lambda: cli.post(f"/brasil/abrigos/{a}/busca", json={"nome": "Fulana Fictícia"},  # noqa: E731
+    buscar = lambda: cli.post(f"/brasil/abrigos/{a}/busca", json={"nome": "Fulana Fictícia"},  # noqa: E731 -- lambda curta, chamada duas vezes no teste
                               headers=como(ids["gestor"])).json()["escopo"]
     assert buscar() == "este_abrigo"
     r = cli.post(f"/brasil/regional/abrigos/{a}/verificar", headers=como(ids["regional"]))

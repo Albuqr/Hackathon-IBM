@@ -100,7 +100,7 @@ def _mais_proximos(lat: float, lon: float, por_municipio: dict[int, set[int]]) -
 
 
 def visao(conn, abrigo: dict, por_municipio: dict[int, set[int]]) -> dict:
-    """Quem vê o abrigo e por quê: {"regionais", "motivo", "dono", "km", "referencia"}."""
+    """Quem vê o abrigo e por quê: {"regionais", "candidatos", "motivo", "dono", "km", "referencia"}."""
     cobrem = por_municipio.get(abrigo["municipio_ibge"])
     km = referencia = None
     if cobrem:

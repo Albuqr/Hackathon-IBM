@@ -110,7 +110,7 @@ const etapaNoticias = {
 // Gestores Regionais esperando confirmação (ADR 0010): a etapa só aparece quando há alguém esperando
 const etapaRegionais = {
   nome: "Confirmar Regionais", pergunta: "Confirme os Gestores Regionais.", ajuda: "Pessoal da Defesa Civil que se cadastrou. Até a confirmação, a pessoa não vê nenhum abrigo.",
-  resumo: () => (confirmados ? `${confirmados} confirmado(s)` : "") + (regionais.length ? `${confirmados ? " · " : ""}${regionais.length} esperando` : confirmados ? "" : "Ninguém esperando"),
+  resumo: () => [confirmados ? `${confirmados} confirmado(s)` : "", regionais.length ? `${regionais.length} esperando` : ""].filter(Boolean).join(" · "),
   corpo(c, ok) {
     const lista = el("ul", { class: "lista" });
     const b = continuar("Continuar", () => !regionais.length);

@@ -1,7 +1,8 @@
 """Gestor Regional: cadastro pendente e confirmação (ADR 0010), pela API /brasil."""
 import pytest
-
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
+
+from middleware.brasil import db
 
 
 def regional(**kw) -> dict:
@@ -86,3 +87,48 @@ def test_mapa_de_crises_so_para_o_regional_confirmado(api):
     assert cli.get("/brasil/crises", headers=identidade(pendente)).status_code == 403
     assert cli.get("/brasil/crises", headers=identidade(confirmado)).status_code == 200
     assert cli.get("/brasil/crises").status_code == 200  # sem identidade, como antes (só o segredo da API)
+
+
+@pytest.mark.parametrize("perfil", ["regional_pendente", "regional"])
+def test_previsoes_ficam_fechadas_para_o_regional_pendente_e_para_o_confirmado(api, perfil):
+    cli, _ = api
+    uid = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
+    assert cli.get("/brasil/previsoes", headers=identidade(uid)).status_code == 403
+
+
+@pytest.mark.parametrize("perfil", ["voluntario", "ong", "admin", "gestor"])
+def test_previsoes_continuam_abertas_para_os_outros_papeis(api, perfil):
+    cli, _ = api
+    uid = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
+    assert cli.get("/brasil/previsoes", headers=identidade(uid)).status_code == 200
+
+
+def gestor_com_linha_em_regionais(cli, rotas) -> int:
+    """O que um merge repetido com --forcar pode deixar: linha em `regionais` de um usuário de outro papel (ADR 0010)."""
+    gestor = cli.post("/brasil/dev/usuario/gestor").json()["id"]
+    conn = db.conectar(rotas.CFG)
+    try:
+        conn.execute("INSERT INTO regionais (user_id, orgao, status) VALUES (?, 'Órgão Fictício', 'pendente')", (gestor,))
+        conn.commit()
+    finally:
+        conn.close()
+    return gestor
+
+
+def test_linha_em_regionais_de_quem_nao_e_regional_nao_aparece_na_fila(api):
+    cli, rotas = api
+    adm = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    gestor_com_linha_em_regionais(cli, rotas)
+    assert cli.get("/brasil/admin/regionais", headers=identidade(adm)).json() == []
+
+
+def test_linha_em_regionais_de_quem_nao_e_regional_nao_se_confirma_e_continua_pendente(api):
+    cli, rotas = api
+    adm = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    gestor = gestor_com_linha_em_regionais(cli, rotas)
+    assert cli.post(f"/brasil/admin/regionais/{gestor}/confirmar", headers=identidade(adm)).status_code == 404
+    conn = db.conectar(rotas.CFG)
+    try:
+        assert conn.execute("SELECT status FROM regionais WHERE user_id=?", (gestor,)).fetchone()["status"] == "pendente"
+    finally:
+        conn.close()

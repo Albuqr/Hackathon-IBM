@@ -23,6 +23,11 @@ PAPEIS_BRASIL = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional"
 CAMPANHA = {"id": 1, "org_id": 1, "title": "Apoio", "status": "active", "crisis_id": "c1", "skills_needed": "[]",
             "target_volunteers": 10, "description": "", "urgency": "media"}
 
+PAINEL_REGIONAL = {"municipios": [{"id": 4314902, "nome": "Porto Alegre", "uf": "RS"}],
+                   "abrigos": [{"id": 5, "nome": "Ginásio Fictício", "lat": -30.03, "lon": -51.21, "municipio": "Porto Alegre",
+                                "uf": "RS", "capacidade": 60, "presentes": 5, "verificado": False, "sensivel": False,
+                                "ativo": True, "necessidades": [], "sobras": [], "visao": {"motivo": "cobertura"}}]}
+
 
 def _banco_do_crisis(caminho: Path):
     """Cria o banco do Crisis com o esquema de init_db.py (o script grava em data/, então só o SQL é reaproveitado)."""
@@ -53,6 +58,10 @@ def navegador(front, logar, monkeypatch, tmp_path):
     monkeypatch.setattr(crisis_app, "api_get", lambda path, *a, **kw: CAMPANHA if path == "/campaigns/1" else api_get(path, *a, **kw))
     api.respostas[("GET", "/usuarios/1")] = (200, {"id": 1, "name": "Ana", "skills": [], "lat": -30, "lon": -51,
                                                   "radius_km": 100, "available": 1, "link_code": "AB12-CD34"})
+    # Regional confirmado: sem estas respostas a API falsa dá 404 e a varredura só veria a página de erro.
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
+    api.respostas[("GET", "/regional/painel")] = (200, PAINEL_REGIONAL)
+    api.respostas[("GET", "/regional/municipios")] = (200, PAINEL_REGIONAL["municipios"])
 
     respostas = []
 
@@ -102,6 +111,14 @@ def test_a_varredura_cobre_crisis_brasil_estaticos_e_encaminhador(navegador):
     assert any("tiles.stadiamaps.com" in t for _, t in respostas)  # o mapa do Crisis também
     assert set(segredos) >= {"SECRET_KEY", "ANTHROPIC_API_KEY", "BRASIL_IDENTIDADE_KEY", "BRASIL_INGESTAO_TOKEN", "X-Crisis-Token",
                              "chave da sessão", "X-Brasil-Usuario"}
+
+
+def test_a_varredura_viu_o_painel_e_os_municipios_do_regional_confirmado(navegador):
+    """Sem isto a varredura só via a página de erro (a API falsa respondia 404 a /regional/eu)."""
+    respostas, _ = navegador
+    textos = dict(respostas)
+    assert 'id="br-painel"' in textos["GET /brasil/regional como gestor_regional"]
+    assert 'id="br-cobertura"' in textos["GET /brasil/regional/municipios como gestor_regional"]
 
 
 def test_nenhuma_resposta_ao_navegador_tem_chave_ou_token(navegador):
