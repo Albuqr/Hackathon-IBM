@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import abrigados, abrigos, campanhas, db, estoque, ingestao, inteligencia, malha, noticias
+from . import abrigados, abrigos, campanhas, db, estoque, ingestao, inteligencia, malha, noticias, regionais
 from .acesso import Acesso
 from .config import carregar
 
@@ -24,6 +24,7 @@ router.include_router(inteligencia.criar_router(CFG, ACESSO))
 router.include_router(abrigos.criar_router(CFG, ACESSO))
 router.include_router(estoque.criar_router(CFG, ACESSO))  # ADR 0007
 router.include_router(abrigados.criar_router(CFG, ACESSO))  # ADR 0006
+router.include_router(regionais.criar_router(CFG, ACESSO))  # ADR 0010
 _PARAR_AUTO = ingestao.iniciar_automatico(CFG)  # FR-016; None quando BRASIL_INGESTAO_AUTO_MIN=0
 
 USUARIOS_TESTE = {
@@ -37,6 +38,16 @@ USUARIOS_TESTE = {
                "lat": -30.0346, "lon": -51.2177},
     "gestor2": {"email": "gestor2@teste.brasil", "role": "gestor_abrigo", "name": "Gestor de Abrigo de Teste 2",
                 "lat": -29.9177, "lon": -51.1836},
+    # Gestores Regionais fictícios (ADR 0010): dois confirmados, para dividir um município, e um pendente
+    "regional": {"email": "regional@teste.brasil", "role": "gestor_regional", "name": "Regional de Teste",
+                 "orgao": "Defesa Civil Fictícia, Região Metropolitana", "status": "confirmado",
+                 "lat": -30.0346, "lon": -51.2177},
+    "regional2": {"email": "regional2@teste.brasil", "role": "gestor_regional", "name": "Regional de Teste 2",
+                  "orgao": "Defesa Civil Fictícia, Vale do Sinos", "status": "confirmado",
+                  "lat": -29.9177, "lon": -51.1836},
+    "regional_pendente": {"email": "regional.pendente@teste.brasil", "role": "gestor_regional",
+                          "name": "Regional Pendente de Teste", "orgao": "Defesa Civil Fictícia, Serra",
+                          "status": "pendente", "lat": -29.1678, "lon": -51.1794},
 }
 
 SQL_USUARIO = (
@@ -114,23 +125,46 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 EMAIL_REPETIDO = "Já existe uma conta com este e-mail. Entre com a sua senha."
 
 
-@router.post("/cadastro")
-def cadastro(d: Cadastro):
-    """Cadastro aberto, só de gestor de abrigo (ADR 0005). Voluntário, ONG e admin continuam como estão."""
+def _criar_conta(conn, d: Cadastro, papel: str) -> int:
+    """Insere o usuário com o papel fixado pela rota (nunca pelo corpo); não faz commit."""
     email = d.email.strip().lower()
     if not EMAIL.match(email):
         raise HTTPException(422, "Informe um e-mail válido")
+    if conn.execute("SELECT 1 FROM users WHERE lower(email)=?", (email,)).fetchone():
+        raise HTTPException(409, EMAIL_REPETIDO)
+    try:
+        cur = conn.execute("INSERT INTO users (email, password_hash, role, name, phone, lat, lon) VALUES (?,?,?,?,?,?,?)",
+                           (email, _hash(d.senha), papel, d.name.strip(), (d.phone or "").strip() or None, 0, 0))
+    except sqlite3.IntegrityError:  # e-mail repetido (também na corrida entre dois cadastros)
+        raise HTTPException(409, EMAIL_REPETIDO)
+    return cur.lastrowid
+
+
+@router.post("/cadastro")
+def cadastro(d: Cadastro):
+    """Cadastro aberto, só de gestor de abrigo (ADR 0005). Voluntário, ONG e admin continuam como estão."""
     conn = db.conectar(CFG)
     try:
-        if conn.execute("SELECT 1 FROM users WHERE lower(email)=?", (email,)).fetchone():
-            raise HTTPException(409, EMAIL_REPETIDO)
-        try:
-            cur = conn.execute("INSERT INTO users (email, password_hash, role, name, phone, lat, lon) VALUES (?,?,?,?,?,?,?)",
-                               (email, _hash(d.senha), "gestor_abrigo", d.name.strip(), (d.phone or "").strip() or None, 0, 0))
-            conn.commit()
-        except sqlite3.IntegrityError:  # e-mail repetido (também na corrida entre dois cadastros)
-            raise HTTPException(409, EMAIL_REPETIDO)
-        return _usuario(conn, cur.lastrowid)
+        uid = _criar_conta(conn, d, "gestor_abrigo")
+        conn.commit()
+        return _usuario(conn, uid)
+    finally:
+        conn.close()
+
+
+class CadastroRegional(Cadastro):
+    orgao: str = Field(min_length=2, max_length=200)
+
+
+@router.post("/cadastro/regional")
+def cadastro_regional(d: CadastroRegional):
+    """Cadastro aberto de Gestor Regional (ADR 0010): a conta nasce pendente e não vê nada até ser confirmada."""
+    conn = db.conectar(CFG)
+    try:
+        uid = _criar_conta(conn, d, regionais.PAPEL)
+        conn.execute("INSERT INTO regionais (user_id, orgao) VALUES (?,?)", (uid, d.orgao.strip()))
+        conn.commit()
+        return _usuario(conn, uid)
     finally:
         conn.close()
 
@@ -153,8 +187,10 @@ def dev_usuario(perfil: str):
                 (t["email"], _hash(secrets.token_hex(16)), t["role"], t["name"], json.dumps(t.get("skills", [])),
                  t["lat"], t["lon"], 300, t.get("org_name"), _link_code() if t["role"] == "volunteer" else None),
             )
-            conn.commit()
             uid = cur.lastrowid
+            if t["role"] == regionais.PAPEL:
+                conn.execute("INSERT INTO regionais (user_id, orgao, status) VALUES (?,?,?)", (uid, t["orgao"], t["status"]))
+            conn.commit()
         return _usuario(conn, uid)
     finally:
         conn.close()
@@ -212,10 +248,11 @@ def atualizar_usuario(uid: int, p: Perfil, u: dict = Depends(ACESSO.identidade))
 
 
 # ── crises ────────────────────────────────────────────────────────────
-@router.get("/crises")
+@router.get("/crises", dependencies=[Depends(ACESSO.sem_regional_pendente)])
 def listar_crises(sev_min: float = 0, uf: str = "", tipo: str = "", fonte: str = "", verificacao: str = "",
                   q: str = "", limite: int = 0):
-    """FR-022: mesmos filtros do mapa; UF = qualquer município da crise na UF (FR-009)."""
+    """FR-022: mesmos filtros do mapa; UF = qualquer município da crise na UF (FR-009).
+    Regional pendente: 403 (ADR 0010); o confirmado só lê."""
     return ingestao.filtrar(ingestao.crises_ativas(CFG), sev_min=sev_min, uf=uf, tipo=tipo, fonte=fonte,
                             verificacao=verificacao, q=q, limite=limite)
 

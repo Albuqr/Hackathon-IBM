@@ -17,18 +17,13 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** o João, ao definir quem faz a curadoria (papel novo ou admin) e como unir sem perder
   dados de outro abrigo. Adiado por decisão do João (2026-11-23).
 
-## 3. CSRF na página de cadastro quando `fix/security-backlog` entrar
-- **O quê:** `frontend/brasil/templates/brasil/cadastro.html` não estende `base.html`. Ao juntar a branch
-  `fix/security-backlog` (CSRF), a página precisa de `{% csrf_token %}` no formulário e, no `<head>`, das duas linhas
-  do `base.html` daquela branch (`<meta name="csrf-token" content="{{ csrf_value() }}">` e o `<script>` de
-  `csrf.js`); e `cadastro.html` deve entrar em `FORMULARIOS` no `test_csrf.py` daquela branch.
-- **Também `entrar.html`:** o Semgrep (`django-no-csrf-token`) acusa o formulário de `entrar.html` (linha 24) do mesmo jeito.
-  A página já existia em `main` e também não estende `base.html`; vale a mesma correção e entrar em `FORMULARIOS` no
-  `test_csrf.py` daquela branch.
-- **Por quê:** com o CSRF em modo de bloqueio, o `POST` do cadastro sem o token responde 400 e ninguém consegue se
-  cadastrar como gestor de abrigo.
-- **Quem decide / o que destrava:** quem fizer o merge de `fix/security-backlog` com esta branch; não precisa de decisão
-  de produto.
+## 3. Ligar o CSRF em modo de bloqueio (bloqueia deploy)
+- **O quê:** ligar `CSRF_MODE=enforce`. Antes, todo formulário leva `{% csrf_token %}` (hoje só
+  `cadastro_regional.html`; faltam `entrar.html`, `cadastro.html` e os de `frontend/templates/`) e o fetch do
+  encaminhador leva o cabeçalho `X-CSRF-Token` (o `csrf.js` e a `<meta name="csrf-token">` da `fix/security-backlog`).
+- **Por quê:** `frontend/csrf.py` está instalado em modo `report`: ele só registra no log o POST sem token e deixa
+  passar. Até o `enforce`, nenhum formulário está protegido por token; só pelo cookie `SameSite=Lax`.
+- **Bloqueio de deploy:** não publicar em produção sem este item (decisão do João, 2026-12-15).
 
 ## 4. Link da marca no cabeçalho com altura menor que 44px no celular (feito)
 - **Feito (2026-12-08):** os links do cabeçalho (marca, menu, Tema, Sair) têm 44px de altura e largura em qualquer
@@ -136,3 +131,16 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Direção possível (não decidida):** atualizar só quando `crises.source = excluded.source`; e, numa notícia
   confirmada, não mexer no conteúdo ou devolvê-la para "não verificada".
 - **Quem decide / o que destrava:** o João. Muda a regra de gravação da ingestão interna também.
+
+## 16. Cadastro revela se o e-mail já tem conta (bloqueia deploy)
+- **O quê:** `POST /brasil/cadastro` e `POST /brasil/cadastro/regional` respondem 409 "Já existe uma conta com este
+  e-mail" (`rotas.py`), e nada limita as tentativas. Dá para testar e-mails e encher a fila do admin com Regionais
+  falsos. Correção proposta (ainda não decidida): mensagem genérica e limite de tentativas por IP.
+- **Bloqueio de deploy:** não publicar em produção sem este item; branch própria (decisão do João, 2026-12-15).
+
+## 17. Senhas com SHA-256 sem sal (bloqueia deploy)
+- **O quê:** `rotas._hash` guarda a senha com SHA-256 sem sal. Trocar por `generate_password_hash` do Werkzeug (já
+  instalado, sem dependência nova); o hash antigo é trocado pelo novo no próximo login certo. O formato entra no
+  merge (ADR 0002): combinar antes.
+- **Bloqueio de deploy:** não publicar em produção sem este item; branch própria, com o desenho aprovado pelo João
+  antes do código (decisão do João, 2026-12-15).

@@ -6,3 +6,5 @@
 -r frontend/requirements.txt
 -r telegram_bot/requirements.txt
 pytest
+# Lint igual ao do CI. O semgrep fica fora (as dependências dele travam o pip-audit e o osv): veja o README.
+ruff

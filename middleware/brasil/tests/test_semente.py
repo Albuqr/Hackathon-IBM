@@ -94,3 +94,20 @@ def test_semente_casa_de_acolhimento_e_sensivel_e_fica_fora_da_busca_de_outro_ge
     r = cli.post(f"/brasil/abrigos/{abrigo['id']}/busca", json={"nome": "joana ficticia reis"}, headers=g1)
     assert r.json()["escopo"] == "todos" and r.json()["resultados"] == [] and "Joana" not in r.text
     assert len(cli.post(f"/brasil/abrigos/{casa[0]['id']}/busca", json={"nome": "joana ficticia reis"}, headers=g2).json()["resultados"]) == 1
+
+
+def test_semente_traz_dois_regionais_confirmados_e_um_pendente_mesmo_repetida(ambiente):
+    rotas = semear()
+    uid = rotas.dev_usuario("regional_pendente")["id"]
+    conn = db.conectar(rotas.CFG)
+    conn.execute("UPDATE regionais SET status='confirmado' WHERE user_id=?", (uid,))  # o admin confirmou no teste anterior
+    conn.commit()
+    conn.close()
+    rotas = semear()  # repetir a semente volta ao começo do roteiro
+    conn = db.conectar(rotas.CFG)
+    try:
+        status = dict(conn.execute("SELECT u.email, r.status FROM regionais r JOIN users u ON u.id=r.user_id").fetchall())
+    finally:
+        conn.close()
+    assert status == {"regional@teste.brasil": "confirmado", "regional2@teste.brasil": "confirmado",
+                      "regional.pendente@teste.brasil": "pendente"}

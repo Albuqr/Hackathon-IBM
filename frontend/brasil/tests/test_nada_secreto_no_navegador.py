@@ -19,7 +19,7 @@ SEGREDOS = {
 }
 IDENTIDADE_ASSINADA = re.compile(r"\b\d+\.\d{10}\.[0-9a-f]{64}\b")  # formato do X-Brasil-Usuario assinado
 PAPEIS_CRISIS = ("admin", "volunteer", "org")
-PAPEIS_BRASIL = ("volunteer", "org", "admin", "gestor_abrigo")
+PAPEIS_BRASIL = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
 CAMPANHA = {"id": 1, "org_id": 1, "title": "Apoio", "status": "active", "crisis_id": "c1", "skills_needed": "[]",
             "target_volunteers": 10, "description": "", "urgency": "media"}
 

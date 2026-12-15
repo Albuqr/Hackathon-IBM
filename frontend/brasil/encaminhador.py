@@ -9,7 +9,10 @@ import re
 from typing import NamedTuple
 from urllib.parse import quote
 
-TODOS = ("volunteer", "org", "admin", "gestor_abrigo")
+# Todos os papéis com login; do Gestor Regional, a API ainda recusa o pendente (ADR 0010)
+TODOS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
+# Quem confirma um Gestor Regional: igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
+QUEM_CONFIRMA_REGIONAL = ("admin",)
 
 
 class Regra(NamedTuple):
@@ -73,6 +76,10 @@ POLITICA: dict[str, Regra] = {
     "registrar_saida": Regra("POST", "/abrigados/{pessoa_id}/saida", ("gestor_abrigo",)),
     "lotacao_abrigo": Regra("GET", "/abrigos/{abrigo_id}/lotacao", ("gestor_abrigo",)),
     "buscar_abrigados": Regra("POST", "/abrigos/{abrigo_id}/busca", ("gestor_abrigo",)),
+    # Gestor Regional (ADR 0010): nasce pendente; a confirmação fica com QUEM_CONFIRMA_REGIONAL
+    "meu_status_regional": Regra("GET", "/regional/eu", ("gestor_regional",)),
+    "regionais_pendentes": Regra("GET", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
+    "confirmar_regional": Regra("POST", "/admin/regionais/{uid}/confirmar", QUEM_CONFIRMA_REGIONAL),
 }
 
 _PARAM = re.compile(r"\{(\w+)\}")

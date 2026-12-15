@@ -29,7 +29,7 @@ import { checklist, continuar } from "{{ url_for('brasil.static', filename='etap
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f.filter(Boolean));
-let coleta = [], noticias = [], decididas = { confirmar: 0, descartar: 0 }, dist = null, fila = [];
+let coleta = [], noticias = [], decididas = { confirmar: 0, descartar: 0 }, dist = null, fila = [], regionais = [], confirmados = 0;
 
 function resumoColeta() {
   if (!coleta.length) return "Nenhuma coleta ainda";
@@ -107,6 +107,32 @@ const etapaNoticias = {
   },
 };
 
+// Gestores Regionais esperando confirmação (ADR 0010): a etapa só aparece quando há alguém esperando
+const etapaRegionais = {
+  nome: "Confirmar Regionais", pergunta: "Confirme os Gestores Regionais.", ajuda: "Pessoal da Defesa Civil que se cadastrou. Até a confirmação, a pessoa não vê nenhum abrigo.",
+  resumo: () => [confirmados ? `${confirmados} confirmado(s)` : "", regionais.length ? `${regionais.length} esperando` : ""].filter(Boolean).join(" · "),
+  corpo(c, ok) {
+    const lista = el("ul", { class: "lista" });
+    const b = continuar("Continuar", () => !regionais.length);
+    const depois = el("button", { type: "button", class: "texto-link pequeno", texto: "Decidir depois", onclick: ok });
+    const desenhar = () => { lista.replaceChildren(...(regionais.length ? regionais.map((g) => el("li", {}, [
+      el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: g.name }),
+        el("span", { class: "item-meta", texto: [g.orgao, g.email, `cadastro em ${fmt(g.criado_em)}`].join(" · ") })]),
+      el("div", { class: "acoes" }, [el("button", { type: "button", class: "pilula contorno", texto: "Confirmar", onclick: () => confirmar(g) })]),
+    ])) : [el("li", { class: "vazio", texto: "Ninguém esperando confirmação." })]));
+      b.disabled = regionais.length > 0; depois.hidden = !regionais.length; };
+    async function confirmar(g) {
+      const r = await acao("confirmar_regional", { p: { uid: g.id } });
+      if (!r.ok) return avisar(msg, r.erro);
+      confirmados++; regionais = regionais.filter((x) => x.id !== g.id); toast("Regional confirmado.");
+      desenhar();
+    }
+    desenhar();
+    c.append(lista, linhaAcoes(b, depois));
+    b.addEventListener("click", ok);
+  },
+};
+
 const etapaDistribuicao = {
   nome: "Distribuição e avisos", pergunta: "Confira onde falta gente.", ajuda: "Crises graves sem voluntários, sugestões de realocação e mensagens esperando o Telegram.",
   resumo: () => (dist ? `${Math.round(dist.cobertura * 100)}% das crises com alguém · ${dist.lacunas.length} lacunas · ${fila.length} avisos na fila` : "Conferido"),
@@ -128,16 +154,17 @@ const etapaDistribuicao = {
   },
 };
 
-const [sc, , d, f] = await Promise.all([acao("status_coleta"), carregarNoticias(), acao("distribuicao"), acao("notificacoes")]);
-coleta = sc.ok ? sc.dados : []; dist = d.ok ? d.dados : null; fila = f.ok ? f.dados : [];
+const [sc, , d, f, rg] = await Promise.all([acao("status_coleta"), carregarNoticias(), acao("distribuicao"), acao("notificacoes"), acao("regionais_pendentes")]);
+coleta = sc.ok ? sc.dados : []; dist = d.ok ? d.dados : null; fila = f.ok ? f.dados : []; regionais = rg.ok ? rg.dados : [];
 pintarFontes(); pintarFila();
 // coleta de menos de 6 h conta como feita: a rotina começa nas notícias
 const ultima = coleta.map((s) => s.tentativa_em).filter(Boolean).sort().pop();
 const recente = ultima && Date.now() - new Date(ultima).getTime() < 6 * 36e5;
+const etapas = [etapaColeta, etapaNoticias, ...(regionais.length ? [etapaRegionais] : []), etapaDistribuicao];
 checklist($("etapas"), {
   titulo: "Rotina de hoje.",
-  sub: "Três passos mantêm o mapa confiável para voluntários e ONGs.",
-  etapas: [etapaColeta, etapaNoticias, etapaDistribuicao],
+  sub: `${etapas.length === 4 ? "Quatro" : "Três"} passos mantêm o mapa confiável para voluntários e ONGs.`,
+  etapas,
   inicio: { feitas: recente ? [0] : [], atual: recente ? 1 : 0 },
   final: () => el("section", { class: "final" }, [el("h2", { texto: "Rotina concluída." }),
     el("p", { texto: "Dados de hoje no mapa, notícias decididas e lacunas conferidas. As previsões de risco estão prontas para consulta." }),
