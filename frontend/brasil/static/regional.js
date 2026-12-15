@@ -1,7 +1,7 @@
 // Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura, os pedidos e os abrigos que ele vê) e a
 // escolha dos municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
 import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirmacao, comUnidade, porNome } from "./cliente.js";
-import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoMudou, faltaParaMandar } from "./pedidos.js";
+import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoMudou, faltaParaMandar, textoConfirmarEnvio } from "./pedidos.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -89,10 +89,12 @@ function cartao(a, { msg, trocar }) {
 const DOADOR = "doador";
 
 // "Mandar": de onde vem (outro abrigo com sobra ou doador/órgão), quanto (começa no aberto; menos é envio parcial) e,
-// do doador, o nome. Escolher um abrigo limita a quantidade à sobra dele (Q17). Os erros (422 e outros) aparecem no
-// próprio formulário; o 409 (o pedido mudou em outra tela) vai para mudou(erro). fechar() devolve o foco a quem
-// abriu; enviado(pedido) é chamado depois que a API aceitou.
-function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou }) {
+// do doador, o nome. Escolher um abrigo limita a quantidade à sobra dele (Q17). "Mandar" pede um segundo toque, como
+// o Escalar (a sobra da origem cai na hora e ainda não há como cancelar), com o envio inteiro escrito; vai o que a
+// caixa mostrou. Os erros (422 e outros) aparecem na caixa; o 409 (o pedido mudou em outra tela) vai para
+// mudou(erro). fechar() devolve o foco a quem abriu; enviado(pedido) é chamado depois que a API aceitou; abrir a
+// confirmação chama limparMudou.
+function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou, limparMudou }) {
   const origens = origensPossiveis(p, abrigos);
   const origem = el("select", {}, [...origens.map((o) => el("option", { value: String(o.id),
     texto: `${o.nome} (sobram ${comUnidade(o.sobra, p.unidade)})` })), el("option", { value: DOADOR, texto: "Doador ou órgão" })]);
@@ -100,14 +102,36 @@ function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou }) {
   const nome = el("input", { maxlength: "200", autocomplete: "off", placeholder: "ex.: Defesa Civil de Canoas" });
   const campoNome = el("label", { class: "rotulo" }, ["Nome do doador ou órgão", nome]);
   const dica = el("p", { class: "dica", id: `mandar-dica-${p.id}` });
-  const erro = el("p", { class: "erro-campo", role: "alert" });
-  const mandar = el("button", { type: "submit", class: "botao botao-primario", texto: "Mandar" });
   const escolhida = () => origens.find((o) => String(o.id) === origem.value);
   const limite = () => escolhida()?.limite ?? p.quantidade;
   const pode = () => {
     const q = Number(qtd.value);
     return qtd.value.trim() !== "" && q > 0 && q <= limite() && (Boolean(escolhida()) || nome.value.trim() !== "");
   };
+  // Com a confirmação aberta, os campos e o "Cancelar" do formulário ficam travados: vai o que a caixa mostra.
+  const cancelar = el("button", { type: "button", class: "botao botao-neutro", texto: "Cancelar", onclick: fechar });
+  const travar = (sim) => { for (const c of [origem, qtd, nome]) c.disabled = sim; cancelar.hidden = sim; };
+  let envio = null;
+  const { botao: mandar, caixa: confirmacao } = comConfirmacao({ rotulo: "Mandar", tipo: "submit",
+    aoAbrir: () => {
+      limparMudou();
+      const o = escolhida(), doador = nome.value.trim();
+      envio = { quantidade: Number(qtd.value), origemNome: o ? o.nome : doador,
+        fonte: o ? { tipo: "abrigo", abrigo_id: o.id } : { tipo: DOADOR, nome: doador } };
+      travar(true);
+    },
+    aoFechar: () => travar(false),
+    aviso: () => textoConfirmarEnvio(p, envio.quantidade, envio.origemNome),
+    confirmar: "Confirmar envio", fazendo: "Mandando…",
+    fazer: async () => {
+      const r = await acao("pedido_enviar", { p: { pedido_id: p.id }, corpo: { quantidade: envio.quantidade, fonte: envio.fonte } });
+      if (r.status === 409) { await mudou(r.erro); return null; }
+      if (!r.ok) return r.erro;
+      await enviado(r.dados);
+      return null;
+    },
+    classes: { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
+    nomes: { confirmar: `Confirmar envio de ${p.item_nome} de ${p.abrigo_nome}` } });
   let dicaOrigem = "";
   const mudarOrigem = () => {
     const o = escolhida();
@@ -126,7 +150,6 @@ function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou }) {
     else { entrada.removeAttribute("aria-invalid"); entrada.removeAttribute("aria-describedby"); }
   };
   const revalidar = () => {
-    erro.textContent = "";
     mandar.disabled = !pode();
     const falta = faltaParaMandar({ quantidade: qtd.value, limite: limite(), unidade: p.unidade, doador: !escolhida(),
       nome: nome.value });
@@ -141,22 +164,13 @@ function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou }) {
   const form = el("form", { class: "regional-mandar", "aria-label": rotulo }, [
     el("label", { class: "rotulo" }, ["De onde vem", origem]),
     el("label", { class: "rotulo" }, ["Quantidade", el("div", { class: "com-unidade" }, [qtd, el("span", { texto: p.unidade })])]),
-    dica, campoNome, erro,
-    el("div", { class: "acoes" }, [mandar, el("button", { type: "button", class: "botao botao-neutro", texto: "Cancelar", onclick: fechar })]),
+    dica, campoNome,
+    el("div", { class: "acoes" }, [mandar, cancelar]),
+    confirmacao,
   ]);
-  form.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!pode()) return;
-    const o = escolhida();
-    mandar.disabled = true; mandar.textContent = "Mandando…"; erro.textContent = "";
-    const r = await acao("pedido_enviar", { p: { pedido_id: p.id }, corpo: { quantidade: Number(qtd.value),
-      fonte: o ? { tipo: "abrigo", abrigo_id: o.id } : { tipo: DOADOR, nome: nome.value.trim() } } });
-    mandar.textContent = "Mandar";
-    if (r.status === 409) { await mudou(r.erro); return; }
-    if (!r.ok) { erro.textContent = r.erro; mandar.disabled = false; mandar.focus(); return; }
-    await enviado(r.dados);
-  });
+  // Esc dentro da confirmação só fecha a confirmação (ela já marcou o evento).
+  form.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); fechar(); } });
+  form.addEventListener("submit", (e) => e.preventDefault());
   mudarOrigem();
   revalidar();
   return { form, primeiro: origem };
@@ -183,7 +197,7 @@ function linhaPedido(p, { abrigos, depois, mudou, limparMudou }) {
   const fechar = () => { aberto?.remove(); aberto = null; acoes.hidden = false; abrirMandar.focus(); };
   abrirMandar.addEventListener("click", () => {
     const { form, primeiro } = formMandar(p, { abrigos, rotulo: paraMandar, fechar,
-      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro) });
+      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro), limparMudou });
     limparMudou();
     aberto = form; acoes.hidden = true; li.append(form); primeiro.focus();
   });

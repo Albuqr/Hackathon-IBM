@@ -111,21 +111,31 @@ export function avisar(alvo, texto, ok = false) {
 // nomes: { abrir, confirmar }, o nome para leitor de tela quando o rótulo sozinho não diz de quê (começa pelo rótulo).
 // fazendo: o texto do botão de confirmar durante o pedido. fazer(e) pode devolver uma mensagem de erro, que aparece
 // dentro da caixa. A caixa abre com o foco em "Cancelar"; Esc ou "Cancelar" fecham e devolvem o foco ao botão.
+// aviso: o texto, ou uma função que o monta na hora de abrir (quando ele depende do que a pessoa preencheu).
+// aoAbrir() e aoFechar(), opcionais: rodam quando a caixa abre (antes de montar o aviso) e quando Esc ou "Cancelar" a
+// fecham (antes de o foco voltar ao botão). tipo: o do botão de abrir; "submit" faz Enter num campo do formulário
+// abrir a caixa (e nada, com o botão desligado).
 // Quando fazer dá certo, a caixa não fecha aqui: quem chama redesenha.
 let confirmacoes = 0;
-export function comConfirmacao({ rotulo, aviso, confirmar, fazendo, fazer, classes, nomes = {} }) {
+export function comConfirmacao({ rotulo, aviso, confirmar, fazendo, fazer, classes, nomes = {}, tipo = "button", aoAbrir,
+  aoFechar }) {
   const idAviso = `confirmacao-aviso-${++confirmacoes}`;
-  const botao = el("button", { type: "button", class: classes.abrir, texto: rotulo, "aria-label": nomes.abrir });
+  const montarAviso = typeof aviso === "function" ? aviso : () => aviso;
+  const botao = el("button", { type: tipo, class: classes.abrir, texto: rotulo, "aria-label": nomes.abrir });
   const sim = el("button", { type: "button", class: classes.confirmar, texto: confirmar, "aria-label": nomes.confirmar,
     "aria-describedby": idAviso });
   const nao = el("button", { type: "button", class: classes.cancelar, texto: "Cancelar" });
-  const caixa = el("div", { class: "regional-confirmar", hidden: true }, [
-    el("p", { class: "dica", id: idAviso, texto: aviso }), el("div", { class: "acoes" }, [sim, nao])]);
+  const textoAviso = el("p", { class: "dica", id: idAviso });
+  const caixa = el("div", { class: "regional-confirmar", hidden: true }, [textoAviso, el("div", { class: "acoes" }, [sim, nao])]);
   const limparErro = () => caixa.querySelector("[role=alert]")?.remove();
-  const fechar = () => { caixa.hidden = true; botao.hidden = false; botao.focus(); };
+  const fechar = () => { caixa.hidden = true; aoFechar?.(); botao.hidden = false; botao.focus(); };
   nao.addEventListener("click", fechar);
   caixa.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
-  botao.addEventListener("click", () => { limparErro(); botao.hidden = true; caixa.hidden = false; nao.focus(); });
+  botao.addEventListener("click", () => {
+    aoAbrir?.();
+    textoAviso.textContent = montarAviso();
+    limparErro(); botao.hidden = true; caixa.hidden = false; nao.focus();
+  });
   sim.addEventListener("click", async (e) => {
     limparErro();
     sim.disabled = true;
