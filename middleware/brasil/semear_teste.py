@@ -1,7 +1,7 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
 e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007),
 e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010),
-com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011).
+com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011), e pedidos em cada estado (ADR 0012).
 
 Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 python -m middleware.brasil.semear_teste
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
@@ -10,7 +10,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from . import db, ingestao
+from . import db, ingestao, pedidos
 from .aprovacoes import aprovar
 from .config import carregar
 from .merge_brasil import _sql
@@ -58,6 +58,7 @@ def main():
     convites(cfg, agora)
     resumo = abrigos_teste(cfg, agora)
     regionais_teste(cfg)
+    pedidos_teste(cfg)  # depois dos Regionais: quem envia e escala precisa ver o abrigo
     print(f"semeado: {rel['gravadas']} crises em {cfg.db_path}")
     # só contagens: nunca nomes de pessoas abrigadas (ADR 0006)
     print("abrigos: {abrigos}, pessoas: {pessoas} ({presentes} presentes), famílias: {familias}, "
@@ -217,13 +218,53 @@ def abrigos_teste(cfg, agora) -> dict:
                          saida, json.dumps(nec)))
                     resumo["pessoas"] += 1
                     resumo["presentes"] += saida is None
+            conn.commit()  # pedidos.gravar abre a própria transação
             for item, status, qtd in a["estoque"]:  # itens da lista base (db.ESQUEMA), pelo nome_busca
-                iid = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (item,)).fetchone()["id"]
-                conn.execute("INSERT INTO abrigo_itens (abrigo_id, item_id, status, quantidade, atualizado_em) VALUES (?,?,?,?,?)",
-                             (aid, iid, status, qtd, agora.isoformat()))
+                # como o gestor marcaria: Urgente/Precisa com quantidade já abre o pedido (ADR 0012)
+                _gravar(conn, aid, _item_id(conn, item), status, qtd)
                 resumo["estoque"] += 1
-        conn.commit()
         return resumo
+    finally:
+        conn.close()
+
+
+def _item_id(conn, nome_busca: str) -> int:
+    return conn.execute("SELECT id FROM itens WHERE nome_busca=?", (nome_busca,)).fetchone()["id"]
+
+
+def _gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
+    """Marca o estoque como a rota marcaria e confirma: pedidos.gravar não faz commit."""
+    pedidos.gravar(conn, abrigo_id, item_id, status, quantidade)
+    conn.commit()
+
+
+def pedidos_teste(cfg):
+    """ADR 0012: pedidos aberto, escalado, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
+    INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, quando o estoque foi marcado."""
+    from . import rotas  # cria os usuários de teste como o dev-login faria
+    regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
+    conn = db.conectar(cfg)
+    try:
+        abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM abrigos WHERE gestor_id IN (?,?)",
+                                                           (rotas.dev_usuario("gestor")["id"], gestor2["id"]))}
+        escola, municipal = abrigo["Ginásio da Escola Estadual Fictícia"], abrigo["Ginásio Municipal de Teste"]
+        eldorado = abrigo["Escola Fictícia de Eldorado do Sul"]
+
+        def aberto(abrigo_id: int, item: str) -> int:
+            return conn.execute(pedidos.SQL_ABERTO, (abrigo_id, _item_id(conn, item))).fetchone()["id"]
+
+        # a caminho, e o resto continua aberto: 200 dos 500 litros de água da Escola, de um doador
+        doador = pedidos.Envio(quantidade=200, fonte={"tipo": "doador", "nome": "Doador Fictício"})
+        pedidos.enviar(conn, aberto(escola, "agua"), doador, regional)
+        # escalado: os cobertores do Ginásio Municipal
+        pedidos.escalar(conn, aberto(municipal, "cobertores"), regional)
+        # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola; 5 continuam abertos
+        sobra = pedidos.Envio(quantidade=10, fonte={"tipo": "abrigo", "abrigo_id": escola})
+        enviado = pedidos.enviar(conn, aberto(eldorado, "colchoes"), sobra, regional)
+        pedidos.receber(conn, eldorado, enviado["id"], gestor2)
+        # fechado: a cesta básica da Escola faltou e voltou ao OK
+        for status, qtd in (("urgente", 10), ("ok", 30)):
+            _gravar(conn, escola, _item_id(conn, "cesta basica"), status, qtd)
     finally:
         conn.close()
 

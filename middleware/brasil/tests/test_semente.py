@@ -167,3 +167,93 @@ def test_semente_aprova_a_casa_de_acolhimento_para_regional_e_nao_para_regional2
     (para_regional,) = casa_de_acolhimento("regional")
     assert (para_regional["endereco"], para_regional["lat"], para_regional["lon"]) == ("Endereço reservado (teste)", -29.92, -51.17)
     assert casa_de_acolhimento("regional2") == []
+
+
+# ── pedidos da semente: um em cada estado, gravados pelas funções do módulo, sem INSERT direto (ADR 0012) ──
+ESTADOS = {"aberto", "escalado", "a_caminho", "recebido", "fechado"}
+
+
+def pedidos_e_estoque_da_semente(rotas):
+    """Por abrigo dos dois gestores de teste, como cada gestor os vê pela API: (pedidos, estoque)."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(rotas.router)
+    cli = TestClient(app)
+    achados = []
+    for perfil in ("gestor", "gestor2"):
+        h = identidade(rotas.dev_usuario(perfil)["id"])
+        for a in cli.get("/brasil/abrigos", headers=h).json():
+            pedidos = cli.get(f"/brasil/abrigos/{a['id']}/pedidos", headers=h)
+            estoque = cli.get(f"/brasil/abrigos/{a['id']}/estoque", headers=h)
+            assert (pedidos.status_code, estoque.status_code) == (200, 200), (pedidos.text, estoque.text)
+            achados.append((pedidos.json(), estoque.json()))
+    return cli, achados
+
+
+def test_semente_tem_pedidos_em_cada_estado(ambiente):
+    rotas = semear()
+    _, achados = pedidos_e_estoque_da_semente(rotas)
+    assert {p["estado"] for pedidos, _ in achados for p in pedidos} >= ESTADOS
+
+
+def test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho(ambiente):
+    """A conta do ADR 0012, escrita aqui à mão: para cada item de cada abrigo, o que está aberto ou escalado é
+    "precisa de" menos a soma do que está a caminho (e nada aberto quando o item não é Urgente/Precisa com quantidade)."""
+    rotas = semear()
+    _, achados = pedidos_e_estoque_da_semente(rotas)
+    parciais = 0
+    for pedidos, estoque in achados:
+        for item in estoque:
+            do_item = [p for p in pedidos if p["item_id"] == item["id"]]
+            a_caminho = sum(p["quantidade"] for p in do_item if p["estado"] == "a_caminho")
+            abertos = [p["quantidade"] for p in do_item if p["estado"] in ("aberto", "escalado")]
+            precisa = item["quantidade"] if item["status"] in ("urgente", "precisa") and item["quantidade"] else 0
+            esperado = max(precisa - a_caminho, 0)
+            assert sum(abertos) == esperado and len(abertos) == (1 if esperado else 0), (item["nome"], abertos, esperado)
+            parciais += bool(abertos) and a_caminho > 0
+    assert parciais >= 1  # sem um envio parcial a conta acima não provaria o "menos o que está a caminho"
+
+
+def test_semente_deixa_os_registros_que_so_as_funcoes_do_modulo_gravam(ambiente):
+    """Sem INSERT direto: quem enviou e escalou, e as datas de cada passo, ficam gravados como a API os grava."""
+    from middleware.brasil import db
+    rotas = semear()
+    regionais = {rotas.dev_usuario(p)["id"] for p in ("regional", "regional2")}
+    conn = db.conectar(rotas.CFG)
+    try:
+        linhas = [dict(r) for r in conn.execute("SELECT * FROM pedidos")]
+    finally:
+        conn.close()
+    por_estado = {e: [p for p in linhas if p["estado"] == e] for e in ESTADOS}
+    assert all(por_estado[e] for e in ESTADOS), {e: len(v) for e, v in por_estado.items()}
+    for p in por_estado["a_caminho"] + por_estado["recebido"]:
+        assert p["enviado_por"] in regionais and p["enviado_em"] and p["fonte_tipo"], p
+    for p in por_estado["escalado"]:
+        assert p["escalado_por"] in regionais and p["escalado_em"], p
+    assert all(p["recebido_em"] for p in por_estado["recebido"])
+    assert all(p["fechado_em"] for p in por_estado["fechado"])
+
+
+def test_regional_de_teste_ve_na_semente_pedido_aberto_escalado_e_a_caminho(ambiente):
+    rotas = semear()
+    cli, _ = pedidos_e_estoque_da_semente(rotas)
+    h = identidade(rotas.dev_usuario("regional")["id"])
+    r = cli.get("/brasil/regional/pedidos", headers=h)
+    assert r.status_code == 200, r.text
+    assert {p["estado"] for p in r.json()} >= {"aberto", "escalado", "a_caminho"}
+
+
+def test_semente_repetida_nao_duplica_pedidos(ambiente):
+    def por_estado(rotas):
+        _, achados = pedidos_e_estoque_da_semente(rotas)
+        contagem = {}
+        for pedidos, _ in achados:
+            for p in pedidos:
+                contagem[p["estado"]] = contagem.get(p["estado"], 0) + 1
+        return contagem
+
+    primeira = por_estado(semear())
+    assert set(primeira) >= ESTADOS
+    assert por_estado(semear()) == primeira
+
