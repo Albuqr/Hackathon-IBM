@@ -14,10 +14,16 @@
   <p class="regional-cobre">{% if painel.municipios %}Você cobre: {{ painel.municipios|map(attribute='nome')|join(', ') }}.{% else %}Você ainda não escolheu municípios.{% endif %}</p>
   <div class="regional-painel">
     <div class="abrigo-mapa regional-mapa" id="mapa-regional" role="region" aria-label="Mapa dos seus municípios e dos abrigos que você vê"><p class="dica">Carregando o mapa…</p></div>
-    <section class="regional-lista" aria-labelledby="t-abrigos">
-      <h2 id="t-abrigos">Abrigos ({{ painel.abrigos|length }})</h2>
-      <div class="regional-abrigos" id="abrigos-regional"><p class="dica">Carregando…</p></div>
-    </section>
+    <div class="regional-coluna">
+      <section class="regional-lista" aria-labelledby="t-pedidos">
+        <h2 id="t-pedidos" tabindex="-1">Pedidos</h2>
+        <div class="regional-abrigos" id="pedidos-regional"><p class="dica">Carregando…</p></div>
+      </section>
+      <section class="regional-lista" aria-labelledby="t-abrigos">
+        <h2 id="t-abrigos">Abrigos ({{ painel.abrigos|length }})</h2>
+        <div class="regional-abrigos" id="abrigos-regional"><p class="dica">Carregando…</p></div>
+      </section>
+    </div>
   </div>
   {% endif %}
 </div></div>
@@ -29,7 +35,8 @@
 <script type="module">
 import { iniciarPainel } from "{{ url_for('brasil.static', filename='regional.js') }}";
 iniciarPainel(document.getElementById("abrigos-regional"), { msg: document.getElementById("msg"),
-  painel: JSON.parse(document.getElementById("br-painel").textContent), mapa: document.getElementById("mapa-regional") });
+  painel: JSON.parse(document.getElementById("br-painel").textContent), mapa: document.getElementById("mapa-regional"),
+  pedidos: document.getElementById("pedidos-regional"), tituloPedidos: document.getElementById("t-pedidos") });
 </script>
 {% endif %}
 {% endblock %}

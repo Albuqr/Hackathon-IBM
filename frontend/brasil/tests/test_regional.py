@@ -64,14 +64,18 @@ def test_regional_pendente_nao_ve_o_mapa_nem_as_previsoes(front, logar):
 
 
 def test_acoes_do_regional_na_politica():
-    """Tudo que o navegador do Regional alcança; as escritas são só as da cobertura (ADR 0011)."""
+    """Tudo que o navegador do Regional alcança; as escritas são as da cobertura (ADR 0011) e as dos pedidos (ADR 0012)."""
     from brasil.encaminhador import POLITICA
     do_regional = {n: (r.metodo, r.caminho) for n, r in POLITICA.items() if "gestor_regional" in r.papeis}
     assert do_regional == {"crises": ("GET", "/crises"), "meu_status_regional": ("GET", "/regional/eu"),
                            "mapa_regional": ("GET", "/regional/mapa"), "buscar_municipios": ("GET", "/municipios"),
                            "salvar_municipios": ("PUT", "/regional/municipios"),
                            "assumir_abrigo": ("POST", "/regional/abrigos/{abrigo_id}/assumir"),
-                           "verificar_abrigo": ("POST", "/regional/abrigos/{abrigo_id}/verificar")}
+                           "verificar_abrigo": ("POST", "/regional/abrigos/{abrigo_id}/verificar"),
+                           "pedidos_regional": ("GET", "/regional/pedidos"),
+                           "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar"),
+                           "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar"),
+                           "painel_regional": ("GET", "/regional/painel")}
     for nome in do_regional.keys() - {"crises"}:
         assert POLITICA[nome].papeis == ("gestor_regional",), nome
 
@@ -240,3 +244,42 @@ def test_painel_sem_abrigos_e_aviso_de_municipios_salvos(front, logar):
     html = cli.get("/brasil/regional?salvo=1").get_data(as_text=True)
     assert "Municípios salvos." in html and "Você ainda não escolheu municípios." in html
     assert embutido(html, "br-painel") == {"municipios": [], "abrigos": []}
+
+
+# ── pedidos pela tela (ADR 0012): quem alcança cada rota ─────────────
+PAPEIS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
+ACOES_DE_PEDIDOS = {  # ação: (método, caminho na API, único papel que a alcança)
+    "pedidos_regional": ("GET", "/regional/pedidos", "gestor_regional"),
+    "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar", "gestor_regional"),
+    "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar", "gestor_regional"),
+    "painel_regional": ("GET", "/regional/painel", "gestor_regional"),
+    "pedido_receber": ("POST", "/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber", "gestor_abrigo"),
+}
+
+
+def test_politica_dos_pedidos_tem_as_cinco_acoes_e_nenhuma_do_pedidos_abrigo():
+    """O gestor do abrigo recebe os pedidos a caminho embutidos na página (Q20): `pedidos_abrigo` não existe aqui."""
+    from brasil.encaminhador import POLITICA
+    achadas = {n: (r.metodo, r.caminho, r.papeis) for n, r in POLITICA.items() if "pedidos" in r.caminho}
+    esperadas = {n: (m, c, (papel,)) for n, (m, c, papel) in ACOES_DE_PEDIDOS.items() if "pedidos" in c}
+    assert len(esperadas) == 4
+    assert achadas == esperadas
+    assert POLITICA["painel_regional"][:3] == ("GET", "/regional/painel", ("gestor_regional",))
+    assert "pedidos_abrigo" not in POLITICA
+
+
+@pytest.mark.parametrize("papel", PAPEIS)
+@pytest.mark.parametrize("nome", ACOES_DE_PEDIDOS)
+def test_acao_de_pedidos_so_para_o_papel_certo_e_a_identidade_vem_da_sessao(front, logar, nome, papel):
+    cli, api = front
+    metodo, caminho, certo = ACOES_DE_PEDIDOS[nome]
+    logar(cli, papel, uid=21)
+    destino = caminho.replace("{pedido_id}", "8").replace("{abrigo_id}", "5")
+    api.respostas[(metodo, destino)] = (200, {"ok": True})
+    r = cli.post(f"/brasil/acao/{nome}", json={"p": {"pedido_id": 8, "abrigo_id": 5}, "corpo": {"user_id": 999}})
+    if papel == certo:
+        assert r.status_code == 200
+        assert api.chamadas[-1][:3] == (metodo, destino, 21)
+    else:
+        assert r.status_code == 403 and api.chamadas == []
+

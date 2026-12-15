@@ -268,6 +268,15 @@ def abrigo_editar(aid):
     return render_template("brasil/abrigo.html", abrigos=[a], criar=True, editar=a, erro=None, dev_login=dev_login_ligado())
 
 
+def _a_caminho(aid: int) -> list | None:
+    """Os pedidos a caminho do abrigo, embutidos na página como o estoque (ADR 0012). None diz "não deu para
+    carregar", e a tela avisa; [] diz que não há nenhum."""
+    st, lista = como_eu("GET", f"/abrigos/{aid}/pedidos")
+    if st != 200 or not isinstance(lista, list):
+        return None
+    return [p for p in lista if p.get("estado") == "a_caminho"]
+
+
 @bp.route("/abrigo/<int:aid>/estoque")
 @exige_login("gestor_abrigo")
 def abrigo_estoque(aid):
@@ -279,7 +288,7 @@ def abrigo_estoque(aid):
     st_g, grupos = como_eu("GET", "/itens/grupos")
     erro = None if st_e == 200 and st_g == 200 else "Não foi possível carregar o estoque agora. Tente de novo."
     dados = {"abrigo": {"id": a["id"], "nome": a["nome"]}, "estoque": estoque if st_e == 200 else [],
-             "grupos": grupos if st_g == 200 else []}
+             "grupos": grupos if st_g == 200 else [], "pedidos": _a_caminho(aid)}
     return render_template("brasil/estoque.html", a=a, dados=dados, erro=erro)
 
 

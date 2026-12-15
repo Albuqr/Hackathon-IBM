@@ -29,10 +29,13 @@ function singular(unidade) {
 }
 const fmtQtd = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 export const comUnidade = (n, unidade) => `${fmtQtd.format(n)} ${Number(n) === 1 ? singular(unidade) : unidade}`;
+// Ordem alfabética em português pelo campo `nome` (ou outro campo, ex.: "abrigo_nome").
+export const porNome = (a, b, campo = "nome") => a[campo].localeCompare(b[campo], "pt-BR");
 
 // Itens do abrigo: o rótulo do estado e o item com a quantidade ("Água (200 litros)", "Ambulância (1 veículo)" ou só
 // "Equipe de saúde" quando não há quantidade).
-export const NOME_STATUS = { urgente: "Urgente", precisa: "Precisa", sobrando: "Sobrando" };
+export const NOME_STATUS = { urgente: "Urgente", precisa: "Precisa", ok: "OK", sobrando: "Sobrando" };
+export const seloEstado = (s) => el("span", { class: `estado ${s}`, texto: NOME_STATUS[s] || s });
 export const textoItem = (x) => (x.quantidade ? `${x.nome} (${comUnidade(x.quantidade, x.unidade)})` : x.nome);
 
 const fmtData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
