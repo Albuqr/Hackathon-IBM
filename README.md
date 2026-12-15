@@ -526,7 +526,15 @@ python -m venv .venv
 .venv/Scripts/python -m pytest -q -p no:cacheprovider
 ```
 
-A suíte roda sem rede e sem chaves (o LLM é substituído por um provedor falso). `requirements-dev.txt` inclui o middleware, as tools, o Flask do frontend e o pytest.
+A suíte roda sem rede e sem chaves (o LLM é substituído por um provedor falso). `requirements-dev.txt` inclui o middleware, as tools, o Flask do frontend, o pytest e o ruff.
+
+Antes do push, rode as mesmas checagens do CI. O semgrep fica fora do `requirements-dev.txt`, porque as dependências dele têm alertas de segurança que travam o CI; instale-o à parte:
+
+```bash
+.venv/Scripts/python -m ruff check --select E9,F63,F7,F82 .
+.venv/Scripts/python -m pip install semgrep
+.venv/Scripts/semgrep scan --config p/default --metrics=off --error --baseline-commit origin/main
+```
 
 #### 5. Deploy em produção com Easypanel
 
@@ -1116,7 +1124,15 @@ python -m venv .venv
 .venv/Scripts/python -m pytest -q -p no:cacheprovider
 ```
 
-The suite runs without network or keys (the LLM is replaced by a fake provider). `requirements-dev.txt` includes the middleware, the tools, the frontend's Flask and pytest.
+The suite runs without network or keys (the LLM is replaced by a fake provider). `requirements-dev.txt` includes the middleware, the tools, the frontend's Flask, pytest and ruff.
+
+Before pushing, run the same checks as CI. Semgrep stays out of `requirements-dev.txt` because its dependencies have security advisories that fail CI; install it separately:
+
+```bash
+.venv/Scripts/python -m ruff check --select E9,F63,F7,F82 .
+.venv/Scripts/python -m pip install semgrep
+.venv/Scripts/semgrep scan --config p/default --metrics=off --error --baseline-commit origin/main
+```
 
 #### 5. Production deployment with Easypanel
 
