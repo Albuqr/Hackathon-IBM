@@ -32,6 +32,19 @@ def _dentro(lon, lat, polys):
     return any(_dentro_anel(lon, lat, p[0]) and not any(_dentro_anel(lon, lat, h) for h in p[1:]) for p in polys)
 
 
+def _centroide(polys):
+    """Centro de área (fórmula do laço) dos anéis externos, em (lat, lon). A média dos vértices erraria até ~15 km
+    nos municípios compridos do litoral do RS (ADR 0011)."""
+    area = cx = cy = 0.0
+    for p in polys:
+        anel = p[0]
+        for (x0, y0), (x1, y1) in zip(anel, anel[1:]):
+            c = x0 * y1 - x1 * y0
+            area, cx, cy = area + c, cx + (x0 + x1) * c, cy + (y0 + y1) * c
+    area /= 2
+    return cy / (6 * area), cx / (6 * area)
+
+
 def _caixa(polys):
     pts = [pt for p in polys for pt in p[0]]
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -42,6 +55,9 @@ class Malha:
     def __init__(self, dados: dict):
         self.dados = dados
         self.municipios = {}
+        self._polys: dict[int, list] = {}
+        self._feicoes: dict[int, dict] = {}
+        self._centros: dict[int, tuple[float, float]] = {}
         self._caixas: list[tuple[dict, tuple]] = []
         self._baldes: dict[tuple[int, int], list] = {}
         for f in dados["geojson"]["features"]:
@@ -50,6 +66,8 @@ class Malha:
             caixa = _caixa(polys)
             item = (p["id"], polys, caixa)
             self.municipios[p["id"]] = p
+            self._polys[p["id"]] = polys
+            self._feicoes[p["id"]] = f
             self._caixas.append((f, caixa))
             for x in range(math.floor(caixa[0]), math.floor(caixa[2]) + 1):
                 for y in range(math.floor(caixa[1]), math.floor(caixa[3]) + 1):
@@ -68,6 +86,20 @@ class Malha:
 
     def info(self, cod: int) -> dict | None:
         return self.municipios.get(cod)
+
+    def centro(self, cod: int) -> tuple[float, float] | None:
+        """(lat, lon) do centro de área do município, calculado uma vez; None se o código não existe."""
+        if cod not in self._centros and cod in self._polys:
+            self._centros[cod] = _centroide(self._polys[cod])
+        return self._centros.get(cod)
+
+    def feicao(self, cod: int) -> dict | None:
+        """A feição GeoJSON do município, ou None."""
+        return self._feicoes.get(cod)
+
+    def caixa(self, cod: int) -> tuple[float, float, float, float]:
+        """(oeste, sul, leste, norte) do município."""
+        return _caixa(self._polys[cod])
 
     def na_caixa(self, sul: float, oeste: float, norte: float, leste: float, ufs: bool = False) -> dict:
         """GeoJSON dos municípios (ou, com ufs=True, das UFs) cuja caixa cruza a caixa dada

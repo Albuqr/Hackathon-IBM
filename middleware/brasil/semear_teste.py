@@ -62,8 +62,12 @@ def main():
           "itens de estoque: {estoque}".format(**resumo))
 
 
+COBERTURA_TESTE = {"regional": (4314902, 4304606), "regional2": (4304606, 4307708)}  # POA e Canoas; Canoas e Esteio
+
+
 def regionais_teste(cfg):
-    """ADR 0010: dois Regionais confirmados e um pendente; repetir a semente devolve cada um ao status inicial."""
+    """ADR 0010: dois Regionais confirmados e um pendente; repetir a semente devolve cada um ao status inicial.
+    ADR 0011: os dois confirmados dividem Canoas (COBERTURA_TESTE); o pendente não cobre nada."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
     ids = {p: rotas.dev_usuario(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
     conn = db.conectar(cfg)
@@ -71,6 +75,9 @@ def regionais_teste(cfg):
         for perfil, uid in ids.items():
             conn.execute("UPDATE regionais SET status=?, confirmado_por=NULL, confirmado_em=NULL WHERE user_id=?",
                          (rotas.USUARIOS_TESTE[perfil]["status"], uid))
+            conn.execute("DELETE FROM regional_municipios WHERE regional_id=?", (uid,))
+            conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
+                             [(uid, m) for m in COBERTURA_TESTE.get(perfil, ())])
         conn.commit()
     finally:
         conn.close()
@@ -152,12 +159,16 @@ ABRIGOS_TESTE = [
      "lat": -29.92, "lon": -51.17, "capacidade": 12, "tipo": "permanente", "sensivel": True, "crises": [],
      "chegadas": [[("Joana Fictícia Reis", "Sara Fictícia Reis", ["saude"], 5, None)]],
      "estoque": [("roupas", "precisa", 30)]},
+    # Eldorado do Sul: nenhum Regional cobre; aparece para o mais próximo (ADR 0011)
+    {"gestor": "gestor2", "nome": "Escola Fictícia de Eldorado do Sul", "endereco": "Rua Fictícia, 50 – Eldorado do Sul",
+     "lat": -30.08, "lon": -51.38, "capacidade": 30, "tipo": "temporario", "sensivel": False, "crises": [],
+     "chegadas": [], "estoque": [("colchoes", "urgente", 15)]},
 ]
 
 
 def abrigos_teste(cfg, agora) -> dict:
     """Recria os abrigos de teste de `gestor` e `gestor2` (todos os abrigos desses dois, só deles), não verificados.
-    Idempotente: apaga antes estoque, pessoas, famílias, vínculos e abrigos desses gestores. Devolve só contagens."""
+    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores. Devolve só contagens."""
     import json
     from . import rotas  # cria os usuários de teste como o dev-login faria
     from .abrigados import nome_busca
@@ -166,7 +177,9 @@ def abrigos_teste(cfg, agora) -> dict:
     conn = db.conectar(cfg)
     try:
         ids = tuple(gestores.values())
-        for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises"):
+        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))
+                        OR fonte_abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))""", ids + ids)
+        for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes"):
             conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))", t=tabela), ids)
         conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?)", ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}

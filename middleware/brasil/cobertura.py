@@ -1,0 +1,283 @@
+"""Cobertura do Gestor Regional (ADR 0011).
+
+O Regional escolhe os municípios que cobre (códigos IBGE da malha). Só o Regional confirmado chega aqui.
+
+Quem vê um abrigo (`visao`), com os Regionais confirmados:
+- o município do abrigo é coberto: os Regionais que o cobrem;
+- ninguém cobre o município: os Regionais mais próximos, pela distância do abrigo ao centro de área do
+  município coberto mais perto (empate só acontece num município dividido);
+- havendo mais de um, os dois veem até um assumir; o dono só vale enquanto estiver entre eles.
+Quem não vê o abrigo recebe 404 em todas as rotas, como se ele não existisse (`abrigo_do_regional`).
+O Regional vê contagens, nunca nomes de abrigados.
+"""
+from datetime import datetime, timezone
+from functools import lru_cache
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from . import db, malha
+from .abrigados import contar_presentes
+from .abrigos import SQL_ABRIGO
+from .acesso import Acesso
+from .assistentes import haversine_km
+from .config import Config
+from .texto import normalizar
+
+MUNICIPIOS_POR_REGIONAL = 200
+SUGESTOES = 20
+MARGEM_MAPA = 0.05  # graus em volta da região, para os marcadores não ficarem na borda
+
+
+class Cobertura(BaseModel):
+    municipios: list[int] = Field(max_length=MUNICIPIOS_POR_REGIONAL)
+
+
+@lru_cache(maxsize=1)
+def _nomes() -> list[tuple[str, dict]]:
+    """(nome normalizado, município) de todos os municípios, em ordem alfabética."""
+    return sorted(((normalizar(m["nome"]), m) for m in malha.carregar().municipios.values()), key=lambda x: x[0])
+
+
+def _municipio(m: dict) -> dict:
+    return {"id": m["id"], "nome": m["nome"], "uf": m["uf"]}
+
+
+def buscar_municipios(q: str) -> list[dict]:
+    """Municípios cujo nome começa com o texto (sem acento nem caixa); depois, os que o contêm."""
+    alvo = normalizar(q)
+    if len(alvo) < 2:
+        return []
+    comeca = [m for n, m in _nomes() if n.startswith(alvo)]
+    contem = [m for n, m in _nomes() if alvo in n and not n.startswith(alvo)]
+    return [_municipio(m) for m in (comeca + contem)[:SUGESTOES]]
+
+
+def municipios_do_regional(conn, regional_id: int) -> list[dict]:
+    m = malha.carregar()
+    cods = [r[0] for r in conn.execute("SELECT municipio_ibge FROM regional_municipios WHERE regional_id=?", (regional_id,))]
+    return sorted((_municipio(m.info(c)) for c in cods), key=lambda x: (normalizar(x["nome"]), x["uf"]))
+
+
+SQL_TODOS = (
+    "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
+    "verificado, verificado_em, criado_em FROM abrigos ORDER BY nome, id"
+)
+SQL_COBERTOS = (
+    "SELECT rm.municipio_ibge, rm.regional_id FROM regional_municipios rm "
+    "JOIN regionais r ON r.user_id = rm.regional_id AND r.status = 'confirmado' "
+    "JOIN users u ON u.id = rm.regional_id AND u.role = 'gestor_regional'"
+)
+SQL_ITENS_DO_ABRIGO = (
+    "SELECT i.id, i.nome, i.nome_busca, i.grupo, i.unidade, ai.status, ai.quantidade FROM abrigo_itens ai "
+    "JOIN itens i ON i.id = ai.item_id WHERE ai.abrigo_id=? AND ai.status IN ('urgente','precisa','sobrando') "
+    "ORDER BY CASE ai.status WHEN 'urgente' THEN 0 WHEN 'precisa' THEN 1 ELSE 2 END, i.nome_busca"
+)
+
+
+def coberturas(conn) -> dict[int, set[int]]:
+    """Município → Regionais confirmados que o cobrem."""
+    por_municipio: dict[int, set[int]] = {}
+    for mun, rid in conn.execute(SQL_COBERTOS):
+        por_municipio.setdefault(mun, set()).add(rid)
+    return por_municipio
+
+
+def _mais_proximos(lat: float, lon: float, por_municipio: dict[int, set[int]]) -> tuple[set[int], float | None, int | None]:
+    """Regionais com o município coberto mais perto do ponto (todos os empatados), a distância e esse município."""
+    m = malha.carregar()
+    melhor, ganhadores, referencia = None, set(), None
+    for mun, rids in por_municipio.items():
+        centro = m.centro(mun)
+        if centro is None:
+            continue
+        km = haversine_km(lat, lon, *centro)
+        if melhor is None or km < melhor:
+            melhor, ganhadores, referencia = km, set(rids), mun
+        elif km == melhor:
+            ganhadores |= rids
+    return ganhadores, melhor, referencia
+
+
+def visao(conn, abrigo: dict, por_municipio: dict[int, set[int]]) -> dict:
+    """Quem vê o abrigo e por quê: {"regionais", "candidatos", "motivo", "dono", "km", "referencia"}."""
+    cobrem = por_municipio.get(abrigo["municipio_ibge"])
+    km = referencia = None
+    if cobrem:
+        candidatos, motivo = set(cobrem), "cobertura"
+    else:
+        candidatos, km, referencia = _mais_proximos(abrigo["lat"], abrigo["lon"], por_municipio)
+        motivo = "mais_proximo"
+    linha = conn.execute("SELECT regional_id FROM abrigo_regional WHERE abrigo_id=?", (abrigo["id"],)).fetchone()
+    dono = linha[0] if linha and linha[0] in candidatos else None
+    return {"regionais": {dono} if dono else candidatos, "candidatos": candidatos, "motivo": motivo, "dono": dono,
+            "km": km, "referencia": referencia}
+
+
+def _visao_para(v: dict, rid: int) -> dict:
+    """O que o Regional `rid` vê do motivo (sem ids de outros Regionais)."""
+    d: dict = {"motivo": v["motivo"]}
+    if v["motivo"] == "mais_proximo":
+        d["km"] = round(v["km"], 1)
+        d["referencia"] = malha.carregar().info(v["referencia"])["nome"]
+    if len(v["candidatos"]) > 1:
+        d["dividido"] = True
+        d["dono"] = "voce" if v["dono"] == rid else "ninguem"
+    elif v["dono"] == rid:
+        d["dono"] = "voce"
+    return d
+
+
+def abrigos_visiveis(conn, rid: int) -> list[tuple[dict, dict]]:
+    """(abrigo, visão) de cada abrigo que o Regional `rid` vê, em ordem de nome."""
+    por_municipio = coberturas(conn)
+    saida = []
+    for linha in conn.execute(SQL_TODOS).fetchall():
+        a = dict(linha)
+        v = visao(conn, a, por_municipio)
+        if rid in v["regionais"]:
+            saida.append((a, v))
+    return saida
+
+
+def abrigo_do_regional(conn, abrigo_id: int, u: dict) -> tuple[dict, dict]:
+    """O abrigo e a visão dele, se este Regional o vê. Inexistente ou fora da visão → 404 (não revela)."""
+    r = conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone()
+    if r:
+        v = visao(conn, dict(r), coberturas(conn))
+        if u["id"] in v["regionais"]:
+            return dict(r), v
+    raise HTTPException(404, "Abrigo não encontrado")
+
+
+def _item(r) -> dict:
+    return {"id": r["id"], "nome": r["nome"], "nome_busca": r["nome_busca"], "grupo": r["grupo"], "unidade": r["unidade"],
+            "status": r["status"], "quantidade": r["quantidade"]}
+
+
+def resumo(conn, a: dict, v: dict, rid: int) -> dict:
+    """Lista fechada de campos do abrigo para o Regional: contagem de pessoas, nunca nomes."""
+    m = malha.carregar().info(a["municipio_ibge"]) or {}
+    itens = [_item(x) for x in conn.execute(SQL_ITENS_DO_ABRIGO, (a["id"],))]
+    return {"id": a["id"], "nome": a["nome"], "endereco": a["endereco"], "lat": a["lat"], "lon": a["lon"],
+            "municipio_ibge": a["municipio_ibge"], "municipio": m.get("nome"), "uf": a["uf"],
+            "capacidade": a["capacidade"], "presentes": contar_presentes(conn, a["id"]), "tipo": a["tipo"],
+            "ativo": bool(a["ativo"]), "sensivel": bool(a["sensivel"]), "verificado": bool(a["verificado"]),
+            "verificado_em": a["verificado_em"],
+            "necessidades": [x for x in itens if x["status"] in ("urgente", "precisa")],
+            "sobras": [x for x in itens if x["status"] == "sobrando"],
+            "visao": _visao_para(v, rid)}
+
+
+def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
+    r = APIRouter()
+    regional = acesso.regional_confirmado()
+
+    @r.get("/municipios")
+    def busca(q: str = "", u: dict = Depends(regional)):
+        return buscar_municipios(q[:80])
+
+    @r.get("/regional/municipios")
+    def meus_municipios(u: dict = Depends(regional)):
+        conn = db.conectar(cfg)
+        try:
+            return municipios_do_regional(conn, u["id"])
+        finally:
+            conn.close()
+
+    @r.put("/regional/municipios")
+    def cobrir(d: Cobertura, u: dict = Depends(regional)):
+        """Troca a lista inteira de municípios cobertos. Sem aprovação, mas cada inclusão e remoção fica em
+        `regional_municipios_log` (quem, qual município, quando), na mesma transação."""
+        m = malha.carregar()
+        cods = sorted(set(d.municipios))
+        if any(m.info(c) is None for c in cods):
+            raise HTTPException(422, "Município desconhecido")
+        conn = db.conectar(cfg)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            antes = {x[0] for x in conn.execute("SELECT municipio_ibge FROM regional_municipios WHERE regional_id=?",
+                                                (u["id"],))}
+            agora = datetime.now(timezone.utc).isoformat()
+            mudancas = ([(u["id"], c, "incluiu", agora) for c in cods if c not in antes]
+                        + [(u["id"], c, "removeu", agora) for c in sorted(antes - set(cods))])
+            conn.execute("DELETE FROM regional_municipios WHERE regional_id=?", (u["id"],))
+            conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
+                             [(u["id"], c) for c in cods])
+            conn.executemany("INSERT INTO regional_municipios_log (regional_id, municipio_ibge, acao, em) VALUES (?,?,?,?)",
+                             mudancas)
+            conn.commit()
+            return municipios_do_regional(conn, u["id"])
+        finally:
+            conn.close()
+
+    @r.get("/regional/mapa")
+    def mapa(u: dict = Depends(regional)):
+        """Fundo do mapa do painel: só os municípios cobertos e as UFs em volta, e a vista que cabe a cobertura e os
+        abrigos que o Regional vê (os pontos dos abrigos vêm do painel)."""
+        m = malha.carregar()
+        conn = db.conectar(cfg)
+        try:
+            cods = [x["id"] for x in municipios_do_regional(conn, u["id"])]
+            pontos = [(a["lon"], a["lat"]) for a, _ in abrigos_visiveis(conn, u["id"]) if a["lat"] is not None]
+        finally:
+            conn.close()
+        caixas = [m.caixa(c) for c in cods] + [(x, y, x, y) for x, y in pontos]
+        if not caixas:
+            vazio = {"type": "FeatureCollection", "features": []}
+            return {"municipios": vazio, "estados": vazio, "limites": None}
+        oeste, sul = min(c[0] for c in caixas) - MARGEM_MAPA, min(c[1] for c in caixas) - MARGEM_MAPA
+        leste, norte = max(c[2] for c in caixas) + MARGEM_MAPA, max(c[3] for c in caixas) + MARGEM_MAPA
+        return {"municipios": {"type": "FeatureCollection", "features": [m.feicao(c) for c in cods]},
+                "estados": m.na_caixa(sul, oeste, norte, leste, ufs=True), "limites": [[sul, oeste], [norte, leste]]}
+
+    @r.get("/regional/painel")
+    def painel(u: dict = Depends(regional)):
+        """Abrigos que este Regional vê, com contagens, necessidades, sobras e o motivo de cada um aparecer."""
+        conn = db.conectar(cfg)
+        try:
+            return {"municipios": municipios_do_regional(conn, u["id"]),
+                    "abrigos": [resumo(conn, a, v, u["id"]) for a, v in abrigos_visiveis(conn, u["id"])]}
+        finally:
+            conn.close()
+
+    @r.post("/regional/abrigos/{abrigo_id}/assumir")
+    def assumir(abrigo_id: int, u: dict = Depends(regional)):
+        """O abrigo passa a ser só deste Regional (município dividido ou empate no mais próximo). Só com mais de um
+        Regional vendo o abrigo: sozinho não assume, para que quem passar a cobrir o município depois também o veja.
+        BEGIN IMMEDIATE: dois Regionais assumindo ao mesmo tempo não ficam os dois com o abrigo."""
+        conn = db.conectar(cfg)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            a, v = abrigo_do_regional(conn, abrigo_id, u)
+            if len(v["candidatos"]) < 2:
+                raise HTTPException(409, "Só você vê este abrigo; não há com quem dividir")
+            conn.execute("""INSERT INTO abrigo_regional (abrigo_id, regional_id, atribuido_em) VALUES (?,?,?)
+                            ON CONFLICT(abrigo_id) DO UPDATE SET regional_id=excluded.regional_id,
+                            atribuido_em=excluded.atribuido_em WHERE abrigo_regional.regional_id != excluded.regional_id""",
+                         (abrigo_id, u["id"], datetime.now(timezone.utc).isoformat()))
+            conn.commit()
+            return resumo(conn, a, visao(conn, a, coberturas(conn)), u["id"])
+        finally:
+            conn.close()
+
+    @r.post("/regional/abrigos/{abrigo_id}/verificar")
+    def verificar(abrigo_id: int, u: dict = Depends(regional)):
+        """A verificação de verdade (ADR 0005): libera a busca em todos os abrigos a partir deste (ADR 0009).
+        Verificar de novo não muda a data. Quem verificou fica em `abrigo_verificacoes`."""
+        conn = db.conectar(cfg)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            a, v = abrigo_do_regional(conn, abrigo_id, u)
+            if not a["verificado"]:
+                agora = datetime.now(timezone.utc).isoformat()
+                conn.execute("UPDATE abrigos SET verificado=1, verificado_em=? WHERE id=?", (agora, abrigo_id))
+                conn.execute("INSERT INTO abrigo_verificacoes (abrigo_id, regional_id, verificado_em) VALUES (?,?,?)",
+                             (abrigo_id, u["id"], agora))
+                a = dict(conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone())
+            conn.commit()
+            return resumo(conn, a, v, u["id"])
+        finally:
+            conn.close()
+
+    return r

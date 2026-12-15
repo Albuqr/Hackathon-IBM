@@ -18,6 +18,18 @@ export const VERIFICACAO = { verificada: "Verificada", nao_verificada: "Não ver
 export const rotulo = (dic, k) => dic[k] || (k ? String(k) : "—");
 export const nivel = (s) => Math.max(1, Math.min(5, Math.round(Number(s) || 1)));
 
+// Unidade no singular para a quantidade 1 ("1 veículo", "2 veículos"). Vale para a lista base e para a unidade que o
+// gestor digita: muda só a primeira palavra (-ões/-ães → -ão, -res/-zes → -r/-z, -s final depois de vogal sem acento
+// sai); o resto fica igual. Não mudam: "gás", "mês" (vogal acentuada antes do s) e "ônibus", "lápis" (acentuada e -us/-is).
+function singular(unidade) {
+  const [primeira, ...resto] = unidade.split(" ");
+  if (/[áéíóúâêô].*[ui]s$/i.test(primeira)) return unidade;
+  const s = primeira.replace(/[õã]es$/, "ão").replace(/([rz])es$/i, "$1").replace(/([aeiou])s$/i, "$1");
+  return [s, ...resto].join(" ");
+}
+const fmtQtd = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+export const comUnidade = (n, unidade) => `${fmtQtd.format(n)} ${Number(n) === 1 ? singular(unidade) : unidade}`;
+
 const fmtData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 export function data(iso) {
   if (!iso) return "—";

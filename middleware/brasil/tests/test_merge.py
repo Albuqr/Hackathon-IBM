@@ -207,6 +207,76 @@ def test_regionais_entram_no_merge_com_usuario_e_confirmador_remapeados(bancos):
         (r, "Defesa Civil Fictícia", "confirmado", 7, "brasil"), (p, "Defesa Civil Fictícia 2", "pendente", None, "brasil")]
 
 
+def test_cobertura_assumido_e_verificacoes_entram_no_merge_remapeados(bancos):
+    """ADR 0011: municípios do Regional, o registro deles, abrigo assumido e quem verificou apontam para os ids novos."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('regional@br.org','h','gestor_regional','R')")  # id 4
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 5
+    b.execute("INSERT INTO regionais (user_id, orgao, status) VALUES (4, 'Defesa Civil Fictícia', 'confirmado')")
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (5, 'Abrigo Fictício', -29.91, -51.18, 4304606, 'RS', 80, 'temporario')""")  # id 1
+    b.execute("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (4, 4304606)")
+    b.execute("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (4, 4314902)")
+    b.execute("INSERT INTO abrigo_regional (abrigo_id, regional_id, atribuido_em) VALUES (1, 4, '2026-12-09T10:00:00+00:00')")
+    b.execute("INSERT INTO abrigo_verificacoes (abrigo_id, regional_id, verificado_em) VALUES (1, 4, '2026-12-09T11:00:00+00:00')")
+    b.execute("""INSERT INTO regional_municipios_log (regional_id, municipio_ibge, acao, em)
+                 VALUES (4, 4304606, 'incluiu', '2026-12-09T09:00:00+00:00')""")
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem um abrigo com id 1: o do Brasil ganha outro id
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    c.commit(); c.close()
+    rel = unir(crisis, brasil)
+    assert (rel["regional_municipios"], rel["abrigo_regional"], rel["abrigo_verificacoes"], rel["regional_municipios_log"]) == (2, 1, 1, 1)
+    [(r,)] = linhas(crisis, "SELECT id FROM users WHERE email='regional@br.org'")
+    [(aid,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Fictício'")
+    assert r != 4 and aid != 1
+    assert linhas(crisis, "SELECT regional_id, municipio_ibge, origem FROM regional_municipios ORDER BY municipio_ibge") == [
+        (r, 4304606, "brasil"), (r, 4314902, "brasil")]
+    assert linhas(crisis, "SELECT abrigo_id, regional_id FROM abrigo_regional") == [(aid, r)]
+    assert linhas(crisis, "SELECT abrigo_id, regional_id, verificado_em FROM abrigo_verificacoes") == [
+        (aid, r, "2026-12-09T11:00:00+00:00")]
+    assert linhas(crisis, "SELECT regional_id, municipio_ibge, acao FROM regional_municipios_log") == [(r, 4304606, "incluiu")]
+
+
+def test_pedidos_entram_no_merge_com_abrigo_item_fonte_e_autores_remapeados(bancos):
+    """Sprint regional-pedidos: o pedido aponta para o abrigo de destino, o item, o abrigo de origem, quem enviou e
+    quem escalou; tudo isso ganha os ids novos."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('regional@br.org','h','gestor_regional','R')")  # id 5
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (4, 'Abrigo Destino Fictício', -30.03, -51.22, 4314902, 'RS', 80, 'temporario')""")  # id 1
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (4, 'Abrigo Origem Fictício', -30.04, -51.23, 4314902, 'RS', 80, 'temporario')""")  # id 2
+    agua_br = b.execute("SELECT id FROM itens WHERE nome_busca='agua'").fetchone()[0]
+    b.execute("""INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id, enviado_por)
+                 VALUES (1, ?, 200, 'a_caminho', 'abrigo', 2, 5)""", (agua_br,))
+    b.execute("""INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, escalado_por, escalado_em)
+                 VALUES (1, ?, 100, 'escalado', 5, '2026-12-14T10:00:00+00:00')""", (agua_br,))
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem abrigos, usuários e a Água com outros ids
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis 2',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Lonas', 'lonas', 'estrutura_ativos', 'unidades')")
+    c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Água', 'agua', 'sustento', 'litros')")
+    c.commit(); c.close()
+    rel = unir(crisis, brasil)
+    assert rel["pedidos"] == 2
+    [(destino,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Destino Fictício'")
+    [(origem,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Origem Fictício'")
+    [(agua_cr,)] = linhas(crisis, "SELECT id FROM itens WHERE nome_busca='agua'")
+    [(regional,)] = linhas(crisis, "SELECT id FROM users WHERE email='regional@br.org'")
+    assert (destino, origem) != (1, 2) and agua_cr != agua_br and regional != 5
+    assert linhas(crisis, """SELECT abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id, enviado_por,
+                             escalado_por, escalado_em, origem FROM pedidos ORDER BY quantidade DESC""") == [
+        (destino, agua_cr, 200.0, "a_caminho", "abrigo", origem, regional, None, None, "brasil"),
+        (destino, agua_cr, 100.0, "escalado", None, None, None, regional, "2026-12-14T10:00:00+00:00", "brasil")]
+
+
 def test_ident_valida_e_coloca_aspas():
     import pytest
     from middleware.brasil.merge_brasil import _ident
