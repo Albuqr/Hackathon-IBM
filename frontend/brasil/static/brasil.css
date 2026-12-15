@@ -469,6 +469,12 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-abrigo .botao, .regional-municipios .botao, .regional-acoes .botao { min-height: 44px; }
 .regional-abrigos { display: grid; gap: 12px; }
 .regional-confirmar { display: grid; gap: 8px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
+/* abrigos de proteção na página do admin: a caixa de confirmação ocupa a linha inteira embaixo do par */
+.lista > li.par-sensivel { flex-wrap: wrap; }
+.par-sensivel > .regional-confirmar { flex: 1 1 100%; }
+.endereco-alterado { font-size: 14px; font-weight: 500; color: var(--erro); overflow-wrap: anywhere; }
+.sensiveis-grupo { display: grid; gap: 8px; }
+.sensiveis-grupo h3 { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--tinta-2); }
 .marca-abrigo.nv { background: var(--cartao); border-color: var(--verde); border-style: dashed; }
 .regional-municipios { display: grid; gap: 12px; }
 .regional-municipios .cartao { display: grid; gap: 12px; align-content: start; }
