@@ -6,3 +6,6 @@
 -r frontend/requirements.txt
 -r telegram_bot/requirements.txt
 pytest
+# Checagens locais iguais às do CI: lint (ruff) e análise estática (semgrep).
+ruff
+semgrep
