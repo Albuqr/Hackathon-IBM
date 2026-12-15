@@ -70,7 +70,7 @@ def nome_busca(texto: str) -> str:
     """Forma de busca, a mesma na gravação e na busca: sem acento, minúscula, espaços simples.
 
     Apóstrofos somem e juntam as partes ("D'Ávila" → "davila"); qualquer outra pontuação (hífen, ponto,
-    vírgula, `%`, `_`...) vira espaço ("Maria-Clara  S." → "maria clara s"). Não é o `estoque.normalizar`,
+    vírgula, `%`, `_`...) vira espaço ("Maria-Clara  S." → "maria clara s"). Não é o `texto.normalizar`,
     que troca apóstrofo por espaço e só guarda a-z/0-9.
     """
     s = _APOSTROFOS.sub("", texto or "")

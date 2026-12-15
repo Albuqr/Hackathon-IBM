@@ -22,7 +22,7 @@ from .abrigos import SQL_ABRIGO
 from .acesso import Acesso
 from .assistentes import haversine_km
 from .config import Config
-from .estoque import normalizar
+from .texto import normalizar
 
 MUNICIPIOS_POR_REGIONAL = 200
 SUGESTOES = 20

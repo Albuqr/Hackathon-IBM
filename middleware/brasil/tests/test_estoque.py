@@ -2,7 +2,8 @@
 import pytest
 
 from middleware.brasil import db, orquestracao
-from middleware.brasil.estoque import duplicados, normalizar
+from middleware.brasil.estoque import duplicados
+from middleware.brasil.texto import normalizar
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 POA = {"lat": -30.0346, "lon": -51.2177}
@@ -210,3 +211,52 @@ def test_outros_perfis_recebem_403_no_estoque(abrigo, perfil):
     assert cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok"}, headers=h).status_code == 403
     assert cli.delete(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", headers=h).status_code == 403
     assert cli.get("/brasil/itens/sugestoes", params={"q": "agua"}).status_code == 401
+
+
+def linha_de_agua(cli, uid, aid) -> tuple:
+    est = {x["nome"]: (x["status"], x["quantidade"]) for x in cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(uid)).json()}
+    return est["Água"]
+
+
+def pedidos_abertos_de_agua(cli, uid, aid, item_id) -> list[float]:
+    pedidos = cli.get(f"/brasil/abrigos/{aid}/pedidos", headers=como(uid)).json()
+    return [p["quantidade"] for p in pedidos if p["item_id"] == item_id and p["estado"] == "aberto"]
+
+
+@pytest.mark.parametrize("status", ["urgente", "precisa"])
+def test_gestor_que_pede_item_normal_com_quantidade_zero_recebe_422_e_nada_muda(abrigo, status):
+    cli, _, g1, _, aid = abrigo
+    agua = item(cli, g1, "Água")
+    url = f"/brasil/abrigos/{aid}/estoque/{agua['id']}"
+    assert cli.put(url, json={"status": status, "quantidade": 300}, headers=como(g1)).status_code == 200
+    r = cli.put(url, json={"status": status, "quantidade": 0}, headers=como(g1))
+    assert r.status_code == 422 and "Informe quantos precisa" in r.json()["detail"]
+    assert linha_de_agua(cli, g1, aid) == (status, 300)
+    assert pedidos_abertos_de_agua(cli, g1, aid, agua["id"]) == [300]
+
+
+def test_gestor_que_marca_sobrando_com_quantidade_zero_recebe_422_e_nada_muda(abrigo):
+    cli, _, g1, _, aid = abrigo
+    agua = item(cli, g1, "Água")
+    url = f"/brasil/abrigos/{aid}/estoque/{agua['id']}"
+    assert cli.put(url, json={"status": "sobrando", "quantidade": 40}, headers=como(g1)).status_code == 200
+    r = cli.put(url, json={"status": "sobrando", "quantidade": 0}, headers=como(g1))
+    assert r.status_code == 422 and "Informe quanto sobra" in r.json()["detail"]
+    assert linha_de_agua(cli, g1, aid) == ("sobrando", 40)
+
+
+def test_gestor_que_marca_ok_com_quantidade_zero_guarda_ok_zero(abrigo):
+    cli, _, g1, _, aid = abrigo
+    agua = item(cli, g1, "Água")
+    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok", "quantidade": 0}, headers=como(g1))
+    assert r.status_code == 200
+    assert linha_de_agua(cli, g1, aid) == ("ok", 0)
+
+
+@pytest.mark.parametrize("status", ["urgente", "precisa", "sobrando"])
+def test_item_normal_sem_quantidade_continua_permitido(abrigo, status):
+    cli, _, g1, _, aid = abrigo
+    agua = item(cli, g1, "Água")
+    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": status, "quantidade": None}, headers=como(g1))
+    assert r.status_code == 200
+    assert linha_de_agua(cli, g1, aid) == (status, None)

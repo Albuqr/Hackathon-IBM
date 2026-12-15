@@ -3,24 +3,23 @@
 A lista de itens é uma só para todos os abrigos e cresce: o gestor que não acha o item cria um novo (nome, grupo,
 unidade) e ele passa a aparecer para todos. Cada abrigo marca, por item, o status (Urgente/Precisa/OK/Sobrando) e uma
 quantidade aproximada. Profissionais e veículos são só pedidos (Urgente/Precisa com quantos precisa), nunca estoque.
+Aqui só se valida: quem grava o estoque, e abre ou fecha o pedido junto, é `pedidos.gravar`/`tirar` (ADR 0012).
 
 Duplicados: o mesmo nome normalizado reaproveita o item que existe; nomes parecidos ("agua" e "Água mineral") só são
 sinalizados pelo agente `itens_duplicados` (regra local em `orquestracao`), nunca unidos nem renomeados.
 """
 import difflib
-import re
 import sqlite3
-import unicodedata
-from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db, orquestracao
+from . import db, orquestracao, pedidos
 from .abrigos import PAPEL, abrigo_do_gestor
 from .acesso import Acesso
 from .config import Config
+from .texto import normalizar
 
 GRUPOS = {
     "sustento": "Sustento",
@@ -29,9 +28,9 @@ GRUPOS = {
     "estrutura_ativos": "Estrutura e Ativos",
 }
 STATUS = {"urgente": "Urgente", "precisa": "Precisa", "ok": "OK", "sobrando": "Sobrando"}
-SO_PEDIDO = ("urgente", "precisa")
 SO_PEDIDO_MSG = "Profissionais e veículos são só pedidos: marque Urgente ou Precisa."
 QUANTOS_MSG = "Informe quantos precisa (um número maior que zero)."
+SOBRA_MSG = "Informe quanto sobra (um número maior que zero)."
 LIMITE_SUGESTOES = 10
 LIMITE_DUPLICADOS = 5
 SEMELHANCA = 0.8
@@ -54,13 +53,6 @@ SQL_LINHA = (
 
 
 # ── nomes ─────────────────────────────────────────────────────────────
-def normalizar(nome: str) -> str:
-    """Sem acento, minúsculo, sem pontuação, espaços simples. É o `nome_busca` (único na tabela)."""
-    s = unicodedata.normalize("NFKD", nome or "")
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", s).split())
-
-
 def _singular(t: str) -> str:
     """Plural simples do português, só para comparar ("colchoes" → "colchao", "cobertores" → "cobertor")."""
     if len(t) <= 3:
@@ -215,7 +207,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     @r.put("/abrigos/{abrigo_id}/estoque/{item_id}")
     def atualizar_estoque(abrigo_id: int, item_id: int, d: Situacao, u: dict = Depends(gestor)):
         """Profissionais e veículos: só Urgente/Precisa e com quantos precisa. Os outros: qualquer status,
-        quantidade aproximada opcional."""
+        quantidade aproximada opcional. Urgente/Precisa com quantidade abre ou muda o pedido (ADR 0012).
+        Zero digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor."""
         conn = conectar()
         try:
             abrigo_do_gestor(conn, abrigo_id, u)
@@ -223,15 +216,15 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             if not item:
                 raise HTTPException(404, "Item não encontrado")
             if item["so_necessidade"]:
-                if d.status not in SO_PEDIDO:
+                if d.status not in pedidos.PRECISA:
                     raise HTTPException(422, SO_PEDIDO_MSG)
                 if d.quantidade is None or d.quantidade <= 0:
                     raise HTTPException(422, QUANTOS_MSG)
-            conn.execute(
-                """INSERT INTO abrigo_itens (abrigo_id, item_id, status, quantidade, atualizado_em) VALUES (?,?,?,?,?)
-                   ON CONFLICT(abrigo_id, item_id) DO UPDATE SET status=excluded.status, quantidade=excluded.quantidade,
-                   atualizado_em=excluded.atualizado_em""",
-                (abrigo_id, item_id, d.status, d.quantidade, datetime.now(timezone.utc).isoformat()))
+            if d.quantidade == 0 and d.status in pedidos.PRECISA:
+                raise HTTPException(422, QUANTOS_MSG)
+            if d.quantidade == 0 and d.status == "sobrando":
+                raise HTTPException(422, SOBRA_MSG)
+            pedidos.gravar(conn, abrigo_id, item_id, d.status, d.quantidade)
             conn.commit()
             return _linha(conn.execute(SQL_LINHA, (abrigo_id, item_id)).fetchone())
         finally:
@@ -239,13 +232,13 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.delete("/abrigos/{abrigo_id}/estoque/{item_id}")
     def remover_estoque(abrigo_id: int, item_id: int, u: dict = Depends(gestor)):
-        """Tira o item da lista deste abrigo (o item continua na lista compartilhada)."""
+        """Tira o item da lista deste abrigo (o item continua na lista compartilhada) e fecha o pedido aberto."""
         conn = conectar()
         try:
             abrigo_do_gestor(conn, abrigo_id, u)
-            n = conn.execute("DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?", (abrigo_id, item_id)).rowcount
+            removido = pedidos.tirar(conn, abrigo_id, item_id)
             conn.commit()
-            return {"ok": True, "removido": bool(n)}
+            return {"ok": True, "removido": removido}
         finally:
             conn.close()
 
