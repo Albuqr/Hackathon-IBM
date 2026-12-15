@@ -173,6 +173,7 @@ def _para_gestor(r) -> dict:
 
 
 def _um(conn, pedido_id: int):
+    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- SQL fixo do módulo; os valores vão como parâmetros ligados
     return conn.execute(SQL_LISTA + "WHERE p.id=?", (pedido_id,)).fetchone()
 
 
@@ -214,6 +215,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             ids = {a["id"] for a, _ in abrigos_visiveis(conn, u["id"])}
+            # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- SQL fixo do módulo; os valores vão como parâmetros ligados
             return [_para_regional(x, ids) for x in conn.execute(SQL_DO_REGIONAL) if x["abrigo_id"] in ids]
         finally:
             conn.close()
@@ -277,6 +279,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             abrigo_do_gestor(conn, abrigo_id, u)
+            # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- SQL fixo do módulo; os valores vão como parâmetros ligados
             return [_para_gestor(x) for x in conn.execute(SQL_DO_ABRIGO, (abrigo_id,))]
         finally:
             conn.close()
