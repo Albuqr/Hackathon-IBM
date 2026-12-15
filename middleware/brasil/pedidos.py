@@ -44,9 +44,9 @@ SQL_LISTA = (
     "p.escalado_em, p.recebido_em, p.fechado_em "
     "FROM pedidos p JOIN abrigos a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
     "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
+    "WHERE (:pedido IS NULL OR p.id = :pedido) AND (:abrigo IS NULL OR p.abrigo_id = :abrigo) "
+    "AND (:so_ativos = 0 OR p.estado IN ('aberto','escalado','a_caminho')) ORDER BY p.id"
 )
-SQL_DO_REGIONAL = SQL_LISTA + "WHERE p.estado IN ('aberto','escalado','a_caminho') ORDER BY p.id"
-SQL_DO_ABRIGO = SQL_LISTA + "WHERE p.abrigo_id=? ORDER BY p.id"
 
 
 class FonteAbrigo(BaseModel):
@@ -172,9 +172,13 @@ def _para_gestor(r) -> dict:
     return {**_comum(r), "fonte": _fonte_para_gestor(r)}
 
 
+def _lista(conn, pedido: int | None = None, abrigo: int | None = None, so_ativos: bool = False):
+    """Pedidos com abrigo e item, num SQL só; cada filtro vazio não filtra."""
+    return conn.execute(SQL_LISTA, {"pedido": pedido, "abrigo": abrigo, "so_ativos": int(so_ativos)})
+
+
 def _um(conn, pedido_id: int):
-    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- SQL fixo do módulo; os valores vão como parâmetros ligados
-    return conn.execute(SQL_LISTA + "WHERE p.id=?", (pedido_id,)).fetchone()
+    return _lista(conn, pedido=pedido_id).fetchone()
 
 
 def _pedido_do_regional(conn, pedido_id: int, u: dict) -> dict:
@@ -215,8 +219,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             ids = {a["id"] for a, _ in abrigos_visiveis(conn, u["id"])}
-            # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- SQL fixo do módulo; os valores vão como parâmetros ligados
-            return [_para_regional(x, ids) for x in conn.execute(SQL_DO_REGIONAL) if x["abrigo_id"] in ids]
+            return [_para_regional(x, ids) for x in _lista(conn, so_ativos=True) if x["abrigo_id"] in ids]
         finally:
             conn.close()
 
@@ -279,8 +282,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             abrigo_do_gestor(conn, abrigo_id, u)
-            # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query -- SQL fixo do módulo; os valores vão como parâmetros ligados
-            return [_para_gestor(x) for x in conn.execute(SQL_DO_ABRIGO, (abrigo_id,))]
+            return [_para_gestor(x) for x in _lista(conn, abrigo=abrigo_id)]
         finally:
             conn.close()
 
