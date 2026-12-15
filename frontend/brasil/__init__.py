@@ -1,7 +1,7 @@
 """Dash Brasil — páginas /brasil/... do frontend do Crisis Monitor (ADR 0001, ADR 0004).
 
 Fala só com a API /brasil/... (nunca abre banco). A sessão usa chaves próprias
-(br_user_id, br_role, br_nome) porque os IDs vêm do brasil.db, não do banco do Crisis.
+(br_user_id, br_role, br_nome, br_regional_confirmado) porque os IDs vêm do brasil.db, não do banco do Crisis.
 O navegador só alcança a API pelo encaminhador (/brasil/acao/<nome>), que aplica a POLITICA.
 """
 import os

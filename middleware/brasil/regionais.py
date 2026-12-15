@@ -13,8 +13,10 @@ from .config import Config
 
 SQL_PENDENTES = (
     "SELECT u.id, u.name, u.email, r.orgao, r.criado_em FROM regionais r JOIN users u ON u.id = r.user_id "
-    "WHERE r.status = 'pendente' ORDER BY r.criado_em, u.id"
+    "WHERE r.status = 'pendente' AND u.role = ? ORDER BY r.criado_em, u.id"
 )
+
+SQL_E_REGIONAL = "SELECT 1 FROM regionais r JOIN users u ON u.id = r.user_id WHERE r.user_id = ? AND u.role = ?"
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
@@ -27,7 +29,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         """Regionais esperando confirmação, mais antigos primeiro."""
         conn = db.conectar(cfg)
         try:
-            return [dict(x) for x in conn.execute(SQL_PENDENTES)]
+            return [dict(x) for x in conn.execute(SQL_PENDENTES, (PAPEL,))]
         finally:
             conn.close()
 
@@ -35,11 +37,12 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def confirmar(uid: int, u: dict = Depends(confirmador)):
         conn = db.conectar(cfg)
         try:
-            cur = conn.execute(
+            # a linha sozinha não basta: só quem tem o papel de Regional é confirmado (ADR 0010)
+            if not conn.execute(SQL_E_REGIONAL, (uid, PAPEL)).fetchone():
+                raise HTTPException(404, "Regional não encontrado")
+            conn.execute(
                 "UPDATE regionais SET status='confirmado', confirmado_por=?, confirmado_em=? WHERE user_id=? AND status='pendente'",
                 (u["id"], datetime.now(timezone.utc).isoformat(), uid))
-            if not cur.rowcount and not conn.execute("SELECT 1 FROM regionais WHERE user_id=?", (uid,)).fetchone():
-                raise HTTPException(404, "Regional não encontrado")
             conn.commit()
             return dict(conn.execute("SELECT user_id AS id, status, confirmado_em FROM regionais WHERE user_id=?", (uid,)).fetchone())
         finally:
