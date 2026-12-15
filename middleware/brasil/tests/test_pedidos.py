@@ -664,7 +664,7 @@ def test_gestor_ve_a_fonte_doador_como_texto_na_resposta_de_receber(cena):
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
     r = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"])
     assert r.status_code == 200
-    assert r.json().get("fonte") == "Doador: Doador Fictício"
+    assert r.json()["pedido"].get("fonte") == "Doador: Doador Fictício"
 
 
 def test_gestor_ve_abrigo_comum_de_origem_so_como_outro_abrigo_da_regiao_sem_nome_nem_id(cena):
@@ -677,7 +677,7 @@ def test_gestor_ve_abrigo_comum_de_origem_so_como_outro_abrigo_da_regiao_sem_nom
     assert a_caminho.get("fonte") == "Outro abrigo da região"
     assert "fonte_abrigo_id" not in a_caminho
     r = receber(c, c.gb, c.b, a_caminho["id"])
-    assert r.json().get("fonte") == "Outro abrigo da região"
+    assert r.json()["pedido"].get("fonte") == "Outro abrigo da região"
     assert "Abrigo Origem Fictício" not in lista.text
     assert "Abrigo Origem Fictício" not in r.text
 
@@ -693,7 +693,7 @@ def test_origem_sensivel_aparece_ao_gestor_so_como_outro_abrigo_da_regiao_sem_o_
     lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb))
     assert [p.get("fonte") for p in lista.json() if p["estado"] == "a_caminho"] == ["Outro abrigo da região"]
     chegada = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"])
-    assert chegada.json().get("fonte") == "Outro abrigo da região"
+    assert chegada.json()["pedido"].get("fonte") == "Outro abrigo da região"
     assert [n for n in ("Casa Abrigo Sigilosa", "Sigilosa") if n in lista.text + chegada.text] == []
 
 
@@ -736,7 +736,7 @@ def test_visao_do_gestor_nunca_traz_id_de_regional_nem_do_abrigo_de_origem_em_ne
     chegada = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "roupas", "a_caminho")["id"])
     lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb)).json()
     assert {p["estado"] for p in lista} == {"aberto", "escalado", "a_caminho", "recebido"}
-    assert [(p["estado"], k) for p in [*lista, chegada.json()] for k in ESCONDIDOS_DO_GESTOR if k in p] == []
+    assert [(p["estado"], k) for p in [*lista, chegada.json()["pedido"]] for k in ESCONDIDOS_DO_GESTOR if k in p] == []
 
 
 def test_enviar_grava_o_regional_que_enviou_sem_mostrar_ao_gestor(cena):
@@ -755,7 +755,7 @@ def test_enviar_grava_o_regional_que_enviou_sem_mostrar_ao_gestor(cena):
 # ── 18. campos fechados (ADR 0011/0012): uma coluna nova no SQL não chega a nenhum público sem querer ──
 COMUNS = {"id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "unidade", "so_necessidade", "prioridade",
           "quantidade", "estado", "criado_em", "enviado_em", "escalado_em", "recebido_em", "fechado_em"}
-CAMPOS_DO_REGIONAL = COMUNS | {"fonte_tipo", "fonte_abrigo_id", "fonte_nome"}
+CAMPOS_DO_REGIONAL = COMUNS | {"fonte_tipo", "fonte_abrigo_id", "fonte_nome", "fonte"}
 CAMPOS_DO_GESTOR = COMUNS | {"fonte"}
 
 
@@ -780,4 +780,178 @@ def test_visao_do_gestor_tem_exatamente_os_campos_combinados_na_lista_e_em_receb
     lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb)).json()
     assert chegada.status_code == 200
     assert len(lista) == 2
-    assert [set(p) for p in [*lista, chegada.json()]] == [CAMPOS_DO_GESTOR] * 3
+    assert [set(p) for p in [*lista, chegada.json()["pedido"]]] == [CAMPOS_DO_GESTOR] * 3
+
+
+# ── 19. receber devolve o pedido e o item como ficou, relido na mesma transação (Q15) ────
+AUSENTE = "<sem item_agora na resposta>"
+
+
+def item_agora(r):
+    """O `item_agora` da resposta de receber: {"status", "quantidade"}, ou None quando o item saiu da lista."""
+    assert r.status_code == 200, r.text
+    return r.json().get("item_agora", AUSENTE)
+
+
+def receber_a_caminho(c, nome_busca="agua"):
+    return receber(c, c.gb, c.b, pedido(c, c.gb, c.b, nome_busca, "a_caminho")["id"])
+
+
+def test_receber_devolve_so_o_pedido_recebido_e_o_item_agora(cena):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    r = receber_a_caminho(c)
+    assert r.status_code == 200
+    assert set(r.json()) == {"pedido", "item_agora"}
+    assert r.json()["pedido"].get("estado") == "recebido"
+    assert set(r.json()["item_agora"]) == {"status", "quantidade"}
+
+
+@pytest.mark.parametrize("status", ["urgente", "precisa"])
+def test_receber_parte_do_pedido_devolve_o_item_ainda_com_o_que_falta(cena, status):
+    c = cena
+    marcar(c, c.gb, c.b, "agua", status, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 200, DOADOR)
+    assert item_agora(receber_a_caminho(c)) == {"status": status, "quantidade": 100}
+
+
+def test_receber_exatamente_o_que_faltava_devolve_ok_sem_quantidade(cena):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    assert item_agora(receber_a_caminho(c)) == {"status": "ok", "quantidade": None}
+
+
+def test_receber_mais_do_que_faltava_devolve_ok_com_o_excedente(cena):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    marcar(c, c.gb, c.b, "agua", "urgente", 100)  # em trânsito o gestor reduz o que precisa
+    assert item_agora(receber_a_caminho(c)) == {"status": "ok", "quantidade": 200}
+
+
+@pytest.mark.parametrize("status,antes,depois", [("ok", 50, 150), ("sobrando", 40, 140), ("ok", None, None)])
+def test_receber_numa_linha_ok_ou_sobrando_devolve_a_soma_ou_continua_sem_quantidade(cena, status, antes, depois):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 100, DOADOR)
+    marcar(c, c.gb, c.b, "agua", status, antes)
+    assert item_agora(receber_a_caminho(c)) == {"status": status, "quantidade": depois}
+
+
+def test_item_que_tinha_saido_da_lista_volta_como_ok_com_a_quantidade_e_sem_grupo(cena):
+    """A resposta tem só status e quantidade; sem o grupo, a tela recarrega o estoque."""
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    tirar(c, c.gb, c.b, "agua")
+    assert item_agora(receber_a_caminho(c)) == {"status": "ok", "quantidade": 300}
+
+
+def test_ambulancia_tirada_da_lista_continua_fora_e_item_agora_e_null(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "ambulancia", "precisa", 1)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "ambulancia", "aberto")["id"], 1, DOADOR)
+    tirar(c, c.gb, c.b, "ambulancia")
+    assert item_agora(receber_a_caminho(c, "ambulancia")) is None
+
+
+def test_ambulancia_recebida_ate_zerar_sai_da_lista_e_item_agora_e_null(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "ambulancia", "precisa", 1)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "ambulancia", "aberto")["id"], 1, DOADOR)
+    assert item_agora(receber_a_caminho(c, "ambulancia")) is None
+
+
+@pytest.mark.parametrize("status", ["urgente", "precisa"])
+def test_precisa_sem_quantidade_nao_muda_ao_receber_e_item_agora_mostra_isso(cena, status):
+    """Q8: o pedido fica recebido, o item continua Urgente/Precisa sem quantidade e a tela é que avisa."""
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
+    marcar(c, c.gb, c.b, "agua", status, None)  # em trânsito o gestor tira a quantidade
+    assert item_agora(receber_a_caminho(c)) == {"status": status, "quantidade": None}
+    assert estoque(c, c.gb, c.b)["Água"] == (status, None)
+
+
+# ── 20. o Regional vê a fonte em texto: na visão, o nome da origem; fora, "Outro abrigo da região" ──
+def fonte_do_regional(c, uid, pid) -> str | None:
+    achados = [p for p in pedidos_do_regional(c, uid) if p["id"] == pid]
+    assert len(achados) == 1, achados
+    assert "fonte" in achados[0], sorted(achados[0])
+    return achados[0]["fonte"]
+
+
+def test_regional_ve_o_doador_pelo_nome_na_lista_e_na_resposta_de_enviar(cena):
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    enviado = enviar(c, c.reg, pid, 300, DOADOR)
+    assert enviado.status_code == 200
+    assert enviado.json().get("fonte") == "Doador: Doador Fictício"
+    assert fonte_do_regional(c, c.reg, pid) == "Doador: Doador Fictício"
+
+
+def test_regional_ve_o_abrigo_de_origem_da_visao_dele_pelo_nome(cena):
+    c = cena
+    agua_sobrando_na_origem(c, 500)
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    enviado = enviar(c, c.reg, pid, 300, de_abrigo(c.a))
+    assert enviado.status_code == 200
+    assert enviado.json().get("fonte") == "Outro abrigo: Abrigo Origem Fictício"
+    assert fonte_do_regional(c, c.reg, pid) == "Outro abrigo: Abrigo Origem Fictício"
+
+
+def test_regional_ve_o_abrigo_de_origem_fora_da_visao_dele_so_como_outro_abrigo_da_regiao(cena):
+    c = cena
+    cobrir(c.cli, c.reg, POA, CANOAS)  # Canoas só o `regional` cobre
+    cobrir(c.cli, c.reg2, POA)  # Porto Alegre é dividida: o destino é visto pelos dois
+    origem = novo_abrigo(c.cli, c.ga, "canoas", "Abrigo de Canoas Fictício")
+    marcar(c, c.ga, origem, "agua", "sobrando", 500)
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    assert enviar(c, c.reg, pid, 300, de_abrigo(origem)).status_code == 200
+    assert fonte_do_regional(c, c.reg2, pid) == "Outro abrigo da região"
+    assert "Abrigo de Canoas Fictício" not in c.cli.get("/brasil/regional/pedidos", headers=como(c.reg2)).text
+
+
+def test_origem_sensivel_aprovada_so_para_um_regional_aparece_ao_outro_sem_o_nome(cena):
+    c = cena
+    cobrir(c.cli, c.reg2, POA)  # Porto Alegre é dividida: o destino é visto pelos dois
+    secreto = novo_abrigo(c.cli, c.ga, "poa", "Casa Abrigo Sigilosa Fictícia", sensivel=True)
+    aprovado = c.cli.post(f"/brasil/admin/sensiveis/{c.reg}/{secreto}/aprovar", headers=como(c.ids["admin"]))
+    assert aprovado.status_code == 200, aprovado.text  # aprovado só para `regional`; `regional2` não vê o abrigo
+    marcar(c, c.ga, secreto, "agua", "sobrando", 500)
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    assert enviar(c, c.reg, pid, 300, de_abrigo(secreto)).status_code == 200
+    assert fonte_do_regional(c, c.reg, pid) == "Outro abrigo: Casa Abrigo Sigilosa Fictícia"
+    assert fonte_do_regional(c, c.reg2, pid) == "Outro abrigo da região"
+    assert "Sigilosa" not in c.cli.get("/brasil/regional/pedidos", headers=como(c.reg2)).text
+
+
+def test_regional_ve_o_centro_de_distribuicao_pelo_nome(cena):
+    """A API ainda recusa 'centro' (422), então a linha entra direto no banco, como no teste do gestor."""
+    from middleware.brasil import db
+    c = cena
+    agua_urgente_no_destino(c, 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    conn = db.conectar(c.rotas.CFG)
+    conn.execute("UPDATE pedidos SET estado='a_caminho', fonte_tipo='centro', fonte_nome='Centro Fictício Norte' "
+                 "WHERE id=?", (pid,))
+    conn.commit()
+    conn.close()
+    assert fonte_do_regional(c, c.reg, pid) == "Centro de distribuição: Centro Fictício Norte"
+
+
+def test_pedido_aberto_ou_escalado_tem_fonte_nula_na_lista_do_regional(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 20)
+    escalado = pedido(c, c.gb, c.b, "colchoes", "aberto")["id"]
+    assert escalar(c, c.reg, escalado).status_code == 200
+    aberto = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    assert fonte_do_regional(c, c.reg, aberto) is None
+    assert fonte_do_regional(c, c.reg, escalado) is None

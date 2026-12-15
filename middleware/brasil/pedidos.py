@@ -5,8 +5,8 @@ a caminho (`_sincronizar`, a única conta). O Regional escolhe a fonte (sobra de
 manda; o abrigo de destino confirma a chegada. O estoque muda sozinho: a origem perde ao enviar, o destino ganha ao
 receber, o doador não conta.
 
-Pela API, este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`; só a semente de
-teste grava direto) e nunca importa o estoque.
+Este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`; a semente de teste também
+passa por `gravar`, `enviar`, `escalar` e `receber`) e nunca importa o estoque.
 Só um pedido aberto ou escalado por (abrigo, item): a regra mora aqui, não num índice do banco (ADR 0012), então toda
 gravação abre BEGIN IMMEDIATE antes da primeira leitura e confere e grava na mesma transação. Os ajudantes não dão
 commit; quem abre a transação fecha.
@@ -40,9 +40,10 @@ SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_LISTA = (
     "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
     "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
-    "p.fonte_tipo, p.fonte_abrigo_id, p.fonte_nome, p.criado_em, p.enviado_em, "
+    "p.fonte_tipo, p.fonte_abrigo_id, o.nome AS fonte_abrigo_nome, p.fonte_nome, p.criado_em, p.enviado_em, "
     "p.escalado_em, p.recebido_em, p.fechado_em "
     "FROM pedidos p JOIN abrigos a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
+    "LEFT JOIN abrigos o ON o.id = p.fonte_abrigo_id "
     "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
     "WHERE (:pedido IS NULL OR p.id = :pedido) AND (:abrigo IS NULL OR p.abrigo_id = :abrigo) "
     "AND (:so_ativos = 0 OR p.estado IN ('aberto','escalado','a_caminho')) ORDER BY p.id"
@@ -150,26 +151,29 @@ def _comum(r) -> dict:
     return {**{k: r[k] for k in CAMPOS}, "so_necessidade": bool(r["so_necessidade"])}
 
 
-def _para_regional(r, visiveis: set[int]) -> dict:
-    """Lista fechada para o Regional: pedido, abrigo, item e fonte, sem ids de Regionais e sem dado de abrigado. O
-    abrigo de origem fora da visão dele aparece só como "veio de um abrigo", sem id nem nome (ADR 0011, 0012)."""
-    return {**_comum(r), "fonte_tipo": r["fonte_tipo"], "fonte_nome": r["fonte_nome"],
-            "fonte_abrigo_id": r["fonte_abrigo_id"] if r["fonte_abrigo_id"] in visiveis else None}
-
-
-def _fonte_para_gestor(r) -> str | None:
-    """A fonte como o gestor do destino a vê, nunca um id (Q13). Abrigo de origem sempre sem nome (Q14): um rótulo só
-    para o sensível seria o sinal que a ADR 0008 recusa."""
+def _fonte(r, origem_na_visao: bool) -> str | None:
+    """A fonte em texto, nunca um id (Q13). O abrigo de origem tem nome só para o Regional que o vê; para os outros e
+    para o gestor do destino é sempre "Outro abrigo da região" (Q14: um rótulo só para o sensível seria o sinal que a
+    ADR 0008 recusa)."""
     if r["fonte_tipo"] == "abrigo":
-        return "Outro abrigo da região"
+        return f"Outro abrigo: {r['fonte_abrigo_nome']}" if origem_na_visao else "Outro abrigo da região"
     if r["fonte_tipo"] in ROTULOS:
         return f"{ROTULOS[r['fonte_tipo']]}: {r['fonte_nome']}"
     return None
 
 
+def _para_regional(r, visiveis: set[int]) -> dict:
+    """Lista fechada para o Regional: pedido, abrigo, item e fonte, sem ids de Regionais e sem dado de abrigado. O
+    abrigo de origem aparece como "Outro abrigo: <nome>" se ele o vê; fora da visão, só como "Outro abrigo da região",
+    sem id nem nome (ADR 0011, 0012)."""
+    na_visao = r["fonte_abrigo_id"] in visiveis
+    return {**_comum(r), "fonte_tipo": r["fonte_tipo"], "fonte_nome": r["fonte_nome"],
+            "fonte_abrigo_id": r["fonte_abrigo_id"] if na_visao else None, "fonte": _fonte(r, na_visao)}
+
+
 def _para_gestor(r) -> dict:
     """Lista fechada para o gestor do destino: sem id de Regional e sem id do abrigo de origem (Q13)."""
-    return {**_comum(r), "fonte": _fonte_para_gestor(r)}
+    return {**_comum(r), "fonte": _fonte(r, False)}
 
 
 def _lista(conn, pedido: int | None = None, abrigo: int | None = None, so_ativos: bool = False):
@@ -208,6 +212,70 @@ def _descontar_da_origem(conn, p: dict, f: FonteAbrigo, quantidade: float, u: di
     _sincronizar(conn, f.abrigo_id, p["item_id"])
 
 
+# ── movimentos (as rotas e a semente de teste chamam estas; cada uma abre a transação e dá o commit) ──
+def enviar(conn, pedido_id: int, d: Envio, u: dict) -> dict:
+    """Manda X do pedido aberto ou escalado. X igual ao aberto: o próprio pedido vai a caminho; menor: um pedido
+    novo a caminho e o resto continua aberto (ou escalado). Conferência e gravação na mesma transação: dois
+    Regionais mandando ao mesmo tempo não passam do que está aberto."""
+    nome = " ".join(d.fonte.nome.split()) if isinstance(d.fonte, FonteDoador) else None
+    if nome == "":
+        raise HTTPException(422, "Informe o nome do doador")
+    conn.execute("BEGIN IMMEDIATE")
+    p = _pedido_do_regional(conn, pedido_id, u)
+    if p["estado"] not in ABERTOS:
+        raise HTTPException(409, "Este pedido não está aberto")
+    if d.quantidade > p["quantidade"]:
+        raise HTTPException(409, "Mais do que o pedido aberto")
+    if isinstance(d.fonte, FonteAbrigo):
+        _descontar_da_origem(conn, p, d.fonte, d.quantidade, u)
+        fonte = ("abrigo", d.fonte.abrigo_id, None)
+    else:
+        fonte = ("doador", None, nome)
+    agora = _agora()
+    if d.quantidade == p["quantidade"]:
+        conn.execute("""UPDATE pedidos SET estado='a_caminho', fonte_tipo=?, fonte_abrigo_id=?, fonte_nome=?,
+                        enviado_por=?, enviado_em=? WHERE id=?""", (*fonte, u["id"], agora, p["id"]))
+        enviado = p["id"]
+    else:
+        enviado = conn.execute(
+            """INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id,
+               fonte_nome, enviado_por, enviado_em) VALUES (?,?,?,'a_caminho',?,?,?,?,?)""",
+            (p["abrigo_id"], p["item_id"], d.quantidade, *fonte, u["id"], agora)).lastrowid
+    _sincronizar(conn, p["abrigo_id"], p["item_id"])
+    conn.commit()
+    return _para_regional(_um(conn, enviado), {fonte[1]})  # a origem abrigo já passou por abrigo_do_regional
+
+
+def escalar(conn, pedido_id: int, u: dict) -> dict:
+    """Manda o pedido aberto para a Área (a tela da Área vem na fatia 3). Continua atendível pelo Regional."""
+    conn.execute("BEGIN IMMEDIATE")
+    p = _pedido_do_regional(conn, pedido_id, u)
+    cur = conn.execute("UPDATE pedidos SET estado='escalado', escalado_por=?, escalado_em=? "
+                       "WHERE id=? AND estado='aberto'", (u["id"], _agora(), p["id"]))
+    if cur.rowcount != 1:
+        raise HTTPException(409, "Só um pedido aberto pode ser escalado")
+    conn.commit()
+    return _para_regional(_um(conn, p["id"]), set())  # só um aberto escala, e o aberto não tem origem
+
+
+def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
+    """O gestor do destino confirma a chegada: o pedido a caminho vira recebido e o estoque do destino muda.
+    Devolve o pedido e o item como ficou (`item_agora`, lido na mesma transação; None quando saiu da lista)."""
+    conn.execute("BEGIN IMMEDIATE")
+    abrigo_do_gestor(conn, abrigo_id, u)
+    p = conn.execute(SQL_PEDIDO, (pedido_id,)).fetchone()
+    if not p or p["abrigo_id"] != abrigo_id:
+        raise HTTPException(404, NAO_ENCONTRADO)
+    cur = conn.execute("UPDATE pedidos SET estado='recebido', recebido_em=? WHERE id=? AND estado='a_caminho'",
+                       (_agora(), pedido_id))
+    if cur.rowcount != 1:
+        raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
+    _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"])
+    item = conn.execute(SQL_SITUACAO, (abrigo_id, p["item_id"])).fetchone()
+    conn.commit()
+    return {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": dict(item) if item else None}
+
+
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     regional = acesso.regional_confirmado()
@@ -224,55 +292,18 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             conn.close()
 
     @r.post("/regional/pedidos/{pedido_id}/enviar")
-    def enviar(pedido_id: int, d: Envio, u: dict = Depends(regional)):
-        """Manda X do pedido aberto ou escalado. X igual ao aberto: o próprio pedido vai a caminho; menor: um pedido
-        novo a caminho e o resto continua aberto (ou escalado). Conferência e gravação na mesma transação: dois
-        Regionais mandando ao mesmo tempo não passam do que está aberto."""
-        nome = " ".join(d.fonte.nome.split()) if isinstance(d.fonte, FonteDoador) else None
-        if nome == "":
-            raise HTTPException(422, "Informe o nome do doador")
+    def rota_enviar(pedido_id: int, d: Envio, u: dict = Depends(regional)):
         conn = db.conectar(cfg)
         try:
-            conn.execute("BEGIN IMMEDIATE")
-            p = _pedido_do_regional(conn, pedido_id, u)
-            if p["estado"] not in ABERTOS:
-                raise HTTPException(409, "Este pedido não está aberto")
-            if d.quantidade > p["quantidade"]:
-                raise HTTPException(409, "Mais do que o pedido aberto")
-            if isinstance(d.fonte, FonteAbrigo):
-                _descontar_da_origem(conn, p, d.fonte, d.quantidade, u)
-                fonte = ("abrigo", d.fonte.abrigo_id, None)
-            else:
-                fonte = ("doador", None, nome)
-            agora = _agora()
-            if d.quantidade == p["quantidade"]:
-                conn.execute("""UPDATE pedidos SET estado='a_caminho', fonte_tipo=?, fonte_abrigo_id=?, fonte_nome=?,
-                                enviado_por=?, enviado_em=? WHERE id=?""", (*fonte, u["id"], agora, p["id"]))
-                enviado = p["id"]
-            else:
-                enviado = conn.execute(
-                    """INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id,
-                       fonte_nome, enviado_por, enviado_em) VALUES (?,?,?,'a_caminho',?,?,?,?,?)""",
-                    (p["abrigo_id"], p["item_id"], d.quantidade, *fonte, u["id"], agora)).lastrowid
-            _sincronizar(conn, p["abrigo_id"], p["item_id"])
-            conn.commit()
-            return _para_regional(_um(conn, enviado), {fonte[1]})  # a origem abrigo já passou por abrigo_do_regional
+            return enviar(conn, pedido_id, d, u)
         finally:
             conn.close()
 
     @r.post("/regional/pedidos/{pedido_id}/escalar")
-    def escalar(pedido_id: int, u: dict = Depends(regional)):
-        """Manda o pedido aberto para a Área (a tela da Área vem na fatia 3). Continua atendível pelo Regional."""
+    def rota_escalar(pedido_id: int, u: dict = Depends(regional)):
         conn = db.conectar(cfg)
         try:
-            conn.execute("BEGIN IMMEDIATE")
-            p = _pedido_do_regional(conn, pedido_id, u)
-            cur = conn.execute("UPDATE pedidos SET estado='escalado', escalado_por=?, escalado_em=? "
-                               "WHERE id=? AND estado='aberto'", (u["id"], _agora(), p["id"]))
-            if cur.rowcount != 1:
-                raise HTTPException(409, "Só um pedido aberto pode ser escalado")
-            conn.commit()
-            return _para_regional(_um(conn, p["id"]), set())  # só um aberto escala, e o aberto não tem origem
+            return escalar(conn, pedido_id, u)
         finally:
             conn.close()
 
@@ -287,22 +318,10 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             conn.close()
 
     @r.post("/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber")
-    def receber(abrigo_id: int, pedido_id: int, u: dict = Depends(gestor)):
-        """O gestor do destino confirma a chegada: o pedido a caminho vira recebido e o estoque do destino muda."""
+    def rota_receber(abrigo_id: int, pedido_id: int, u: dict = Depends(gestor)):
         conn = db.conectar(cfg)
         try:
-            conn.execute("BEGIN IMMEDIATE")
-            abrigo_do_gestor(conn, abrigo_id, u)
-            p = conn.execute(SQL_PEDIDO, (pedido_id,)).fetchone()
-            if not p or p["abrigo_id"] != abrigo_id:
-                raise HTTPException(404, NAO_ENCONTRADO)
-            cur = conn.execute("UPDATE pedidos SET estado='recebido', recebido_em=? WHERE id=? AND estado='a_caminho'",
-                               (_agora(), pedido_id))
-            if cur.rowcount != 1:
-                raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
-            _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"])
-            conn.commit()
-            return _para_gestor(_um(conn, pedido_id))
+            return receber(conn, abrigo_id, pedido_id, u)
         finally:
             conn.close()
 
