@@ -41,9 +41,8 @@ SQL_LISTA = (
     "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
     "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
     "p.fonte_tipo, p.fonte_abrigo_id, p.fonte_nome, p.criado_em, p.enviado_em, "
-    "p.escalado_em, p.recebido_em, p.fechado_em, o.nome AS origem_nome, o.sensivel AS origem_sensivel "
+    "p.escalado_em, p.recebido_em, p.fechado_em "
     "FROM pedidos p JOIN abrigos a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
-    "LEFT JOIN abrigos o ON o.id = p.fonte_abrigo_id "
     "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
 )
 SQL_DO_REGIONAL = SQL_LISTA + "WHERE p.estado IN ('aberto','escalado','a_caminho') ORDER BY p.id"
@@ -159,11 +158,10 @@ def _para_regional(r, visiveis: set[int]) -> dict:
 
 
 def _fonte_para_gestor(r) -> str | None:
-    """A fonte como o gestor do destino a vê: tipo e nome, nunca um id (Q13). Abrigo sensível (ADR 0008): sem nome."""
+    """A fonte como o gestor do destino a vê, nunca um id (Q13). Abrigo de origem sempre sem nome (Q14): um rótulo só
+    para o sensível seria o sinal que a ADR 0008 recusa."""
     if r["fonte_tipo"] == "abrigo":
-        if r["origem_sensivel"] or not r["origem_nome"]:
-            return "Outro abrigo da região"
-        return f"Outro abrigo: {r['origem_nome']}"
+        return "Outro abrigo da região"
     if r["fonte_tipo"] in ROTULOS:
         return f"{ROTULOS[r['fonte_tipo']]}: {r['fonte_nome']}"
     return None

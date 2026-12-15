@@ -667,16 +667,19 @@ def test_gestor_ve_a_fonte_doador_como_texto_na_resposta_de_receber(cena):
     assert r.json().get("fonte") == "Doador: Doador Fictício"
 
 
-def test_gestor_ve_o_nome_do_abrigo_de_origem_e_nao_o_id_dele(cena):
+def test_gestor_ve_abrigo_comum_de_origem_so_como_outro_abrigo_da_regiao_sem_nome_nem_id(cena):
     c = cena
     agua_sobrando_na_origem(c, 500)
     agua_urgente_no_destino(c, 300)
     assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, de_abrigo(c.a)).status_code == 200
+    lista = c.cli.get(f"/brasil/abrigos/{c.b}/pedidos", headers=como(c.gb))
     a_caminho = pedido(c, c.gb, c.b, "agua", "a_caminho")
-    assert a_caminho.get("fonte") == "Outro abrigo: Abrigo Origem Fictício"
+    assert a_caminho.get("fonte") == "Outro abrigo da região"
     assert "fonte_abrigo_id" not in a_caminho
     r = receber(c, c.gb, c.b, a_caminho["id"])
-    assert r.json().get("fonte") == "Outro abrigo: Abrigo Origem Fictício"
+    assert r.json().get("fonte") == "Outro abrigo da região"
+    assert "Abrigo Origem Fictício" not in lista.text
+    assert "Abrigo Origem Fictício" not in r.text
 
 
 def test_origem_sensivel_aparece_ao_gestor_so_como_outro_abrigo_da_regiao_sem_o_nome(cena):
