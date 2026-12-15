@@ -270,6 +270,25 @@ CREATE TABLE IF NOT EXISTS regional_municipios_log (
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- abrigo sensível só com aprovação (ADR 0011): o par Regional + abrigo, no município em que foi aprovado
+CREATE TABLE IF NOT EXISTS abrigo_aprovacoes (
+    regional_id INTEGER NOT NULL REFERENCES users(id),
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    municipio_ibge INTEGER NOT NULL,
+    aprovado_por INTEGER NOT NULL REFERENCES users(id),
+    aprovado_em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil',
+    PRIMARY KEY (regional_id, abrigo_id)
+);
+CREATE TABLE IF NOT EXISTS abrigo_aprovacoes_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    regional_id INTEGER NOT NULL REFERENCES users(id),
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    acao TEXT NOT NULL CHECK(acao IN ('aprovou','revogou','endereco_alterado','endereco_conferido')),
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 -- pedidos do abrigo (ADR 0012): Urgente/Precisa com quantidade é o pedido; pela API, só pedidos.py grava aqui e em abrigo_itens
 CREATE TABLE IF NOT EXISTS pedidos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

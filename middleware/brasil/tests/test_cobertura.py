@@ -31,6 +31,12 @@ def cobrir(cli, uid, *municipios):
     return r.json()
 
 
+def aprovar_sensivel(cli, ids, regional, abrigo_id):
+    """O admin aprova o par Regional + abrigo sensível: sem isso o abrigo sensível não entra na visão do Regional."""
+    r = cli.post(f"/brasil/admin/sensiveis/{regional}/{abrigo_id}/aprovar", headers=como(ids["admin"]))
+    assert r.status_code == 200, r.text
+
+
 def abrigo(cli, gestor, onde, **kw) -> int:
     corpo = {"nome": f"Abrigo Fictício {onde}", "endereco": "Rua de Teste, 1", **PONTOS[onde], "capacidade": 50,
              "tipo": "temporario", "ativo": True, "sensivel": False, **kw}
@@ -84,6 +90,7 @@ def test_painel_mostra_os_abrigos_da_cobertura_com_contagens_necessidades_e_sobr
     cobrir(cli, ids["regional"], POA, CANOAS)
     a = abrigo(cli, ids["gestor"], "poa", capacidade=40)
     s = abrigo(cli, ids["gestor2"], "canoas", sensivel=True)
+    aprovar_sensivel(cli, ids, ids["regional"], s)
     cli.post(f"/brasil/abrigos/{a}/chegadas", json={"pessoas": [{"nome": NOMES[0], "nome_mae": NOMES[1]},
                                                                 {"nome": NOMES[2], "nome_mae": NOMES[3]}]},
              headers=como(ids["gestor"]))
@@ -100,7 +107,7 @@ def test_painel_mostra_os_abrigos_da_cobertura_com_contagens_necessidades_e_sobr
     assert (x["presentes"], x["capacidade"], x["verificado"], x["sensivel"], x["municipio"]) == (2, 40, False, False, "Porto Alegre")
     assert [(n["nome_busca"], n["status"], n["quantidade"]) for n in x["necessidades"]] == [("agua", "urgente", 300)]
     assert [(n["nome_busca"], n["quantidade"]) for n in x["sobras"]] == [("colchoes", 20)]
-    assert abrigos[s]["sensivel"] is True  # o Regional é gestor: vê o abrigo sensível
+    assert abrigos[s]["sensivel"] is True  # aprovado pelo admin: entra na visão do Regional
     assert x["visao"] == {"motivo": "cobertura"}
 
 

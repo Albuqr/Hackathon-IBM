@@ -134,15 +134,36 @@ def test_semente_com_regionais_dividindo_canoas_e_um_abrigo_sem_cobertura(ambien
     p1, p2 = painel(cli, r1), painel(cli, r2)
     canoas = {"Ginásio Municipal de Teste", "Casa de Acolhimento de Teste"}
     assert set(p1) == {"Ginásio da Escola Estadual Fictícia", "Escola Fictícia de Eldorado do Sul"} | canoas
-    assert set(p2) == canoas
+    assert set(p2) == {"Ginásio Municipal de Teste"}  # a Casa de Acolhimento (sensível) só está aprovada para `regional`
     assert p1["Escola Fictícia de Eldorado do Sul"]["visao"]["motivo"] == "mais_proximo"
-    assert p1["Casa de Acolhimento de Teste"]["visao"] == {"motivo": "cobertura", "dividido": True, "dono": "ninguem"}
+    assert p1["Casa de Acolhimento de Teste"]["visao"] == {"motivo": "cobertura"}  # sem `regional2` vendo, não é dividido
+    assert p1["Ginásio Municipal de Teste"]["visao"] == {"motivo": "cobertura", "dividido": True, "dono": "ninguem"}
     eldorado = p1["Escola Fictícia de Eldorado do Sul"]["id"]
-    casa = p1["Casa de Acolhimento de Teste"]["id"]
-    assert cli.post(f"/brasil/regional/abrigos/{casa}/assumir", headers=r1).status_code == 200
+    ginasio = p1["Ginásio Municipal de Teste"]["id"]
+    assert cli.post(f"/brasil/regional/abrigos/{ginasio}/assumir", headers=r1).status_code == 200
     assert cli.post(f"/brasil/regional/abrigos/{eldorado}/verificar", headers=r1).status_code == 200
 
     rotas = semear()
     cli = cliente(rotas)
     p1, p2 = painel(cli, r1), painel(cli, r2)
-    assert set(p2) == canoas and not any(a["verificado"] for a in p1.values())
+    assert set(p2) == {"Ginásio Municipal de Teste"} and not any(a["verificado"] for a in p1.values())
+    assert "Casa de Acolhimento de Teste" in p1  # a aprovação foi recriada junto com o abrigo
+
+
+def test_semente_aprova_a_casa_de_acolhimento_para_regional_e_nao_para_regional2(ambiente):
+    """Mostra os dois estados do abrigo sensível: `regional` o vê com o endereço, `regional2` não o vê."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    rotas = semear()
+    app = FastAPI()
+    app.include_router(rotas.router)
+    cli = TestClient(app)
+
+    def casa_de_acolhimento(perfil):
+        h = identidade(rotas.dev_usuario(perfil)["id"])
+        return [a for a in cli.get("/brasil/regional/painel", headers=h).json()["abrigos"]
+                if a["nome"] == "Casa de Acolhimento de Teste"]
+
+    (para_regional,) = casa_de_acolhimento("regional")
+    assert (para_regional["endereco"], para_regional["lat"], para_regional["lon"]) == ("Endereço reservado (teste)", -29.92, -51.17)
+    assert casa_de_acolhimento("regional2") == []

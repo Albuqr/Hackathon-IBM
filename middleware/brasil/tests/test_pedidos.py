@@ -685,6 +685,8 @@ def test_gestor_ve_abrigo_comum_de_origem_so_como_outro_abrigo_da_regiao_sem_nom
 def test_origem_sensivel_aparece_ao_gestor_so_como_outro_abrigo_da_regiao_sem_o_nome(cena):
     c = cena
     secreto = novo_abrigo(c.cli, c.ga, "poa", "Casa Abrigo Sigilosa Fictícia", sensivel=True)
+    aprovado = c.cli.post(f"/brasil/admin/sensiveis/{c.reg}/{secreto}/aprovar", headers=como(c.ids["admin"]))
+    assert aprovado.status_code == 200, aprovado.text  # sem aprovação do admin o Regional nem vê o abrigo sensível
     marcar(c, c.ga, secreto, "agua", "sobrando", 500)
     agua_urgente_no_destino(c, 300)
     assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, de_abrigo(secreto)).status_code == 200
