@@ -23,6 +23,10 @@ class Notificar(BaseModel):
     limite: int = Field(10, ge=1, le=100)
 
 
+# sem o Gestor Regional, pendente ou confirmado (ADR 0010); a mesma lista de frontend/brasil PAPEIS_DAS_PREVISOES
+PAPEIS_DAS_PREVISOES = ("volunteer", "org", "admin", "gestor_abrigo")
+
+
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     admin = acesso.exige("admin")
@@ -138,7 +142,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         return assistentes.distribuicao(cfg)
 
     @r.get("/previsoes")
-    def previsoes(u: dict = Depends(acesso.identidade)):
+    def previsoes(u: dict = Depends(acesso.exige(*PAPEIS_DAS_PREVISOES))):
         ctx = {"previsoes": assistentes.previsoes(cfg)}
         return resposta(orquestracao.executar(cfg, "prediction_agent", "Quais municípios têm risco de nova crise nos próximos 7–30 dias?", ctx))
 
