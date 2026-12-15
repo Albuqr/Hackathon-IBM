@@ -131,3 +131,16 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Direção possível (não decidida):** atualizar só quando `crises.source = excluded.source`; e, numa notícia
   confirmada, não mexer no conteúdo ou devolvê-la para "não verificada".
 - **Quem decide / o que destrava:** o João. Muda a regra de gravação da ingestão interna também.
+
+## 16. Cadastro revela se o e-mail já tem conta (bloqueia deploy)
+- **O quê:** `POST /brasil/cadastro` e `POST /brasil/cadastro/regional` respondem 409 "Já existe uma conta com este
+  e-mail" (`rotas.py`), e nada limita as tentativas. Dá para testar e-mails e encher a fila do admin com Regionais
+  falsos. Mensagem genérica e limite de tentativas por IP.
+- **Bloqueio de deploy:** não publicar em produção sem este item; branch própria (decisão do João, 2026-12-15).
+
+## 17. Senhas com SHA-256 sem sal (bloqueia deploy)
+- **O quê:** `rotas._hash` guarda a senha com SHA-256 sem sal. Trocar por `generate_password_hash` do Werkzeug (já
+  instalado, sem dependência nova); o hash antigo é trocado pelo novo no próximo login certo. O formato entra no
+  merge (ADR 0002): combinar antes.
+- **Bloqueio de deploy:** não publicar em produção sem este item; branch própria, com o desenho aprovado pelo João
+  antes do código (decisão do João, 2026-12-15).
