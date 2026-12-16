@@ -13,7 +13,8 @@ export function textoAtualizado(ms) {
 
 // recarregar(pedida) → "ok", "falhou", "sair" (401 ou 403) ou "adiado" (a resposta não foi usada: não conta como sucesso
 // nem como falha); `pedida` é true quando foi o botão. mudou(estado): há o que redesenhar.
-// Devolve passou() (o relógio da tela andou), voltou() (a aba ficou visível), jaAgora() (o botão) e estado().
+// Devolve passou() (o relógio da tela andou), voltou() (a aba ficou visível), jaAgora() (o botão: false quando não recarrega,
+// e com a tela ocupada isso não adia a próxima), carregou() (a tela já trouxe os dados por uma ação) e estado().
 export function criarAtualizador({ recarregar, ocupado, visivel, agora, mudou, intervalo = MINUTO }) {
   let tentativa = agora(), sucesso = tentativa, falhou = false, parado = false, carregando = false;
   const estado = () => ({ texto: parado ? PAROU : textoAtualizado(agora() - sucesso) + (falhou ? `. ${NAO_DEU}` : ""),
@@ -31,5 +32,16 @@ export function criarAtualizador({ recarregar, ocupado, visivel, agora, mudou, i
     mudou(estado());
   };
   const sozinho = () => { if (visivel() && !ocupado() && agora() - tentativa >= intervalo) tentar(false); };
-  return { passou: sozinho, voltou: sozinho, jaAgora: () => tentar(true), estado };
+  const jaAgora = () => {
+    if (carregando || parado || ocupado()) return false;
+    tentar(true);
+    return true;
+  };
+  const carregou = () => {
+    if (parado) return;
+    tentativa = sucesso = agora();
+    falhou = false;
+    mudou(estado());
+  };
+  return { passou: sozinho, voltou: sozinho, jaAgora, carregou, estado };
 }

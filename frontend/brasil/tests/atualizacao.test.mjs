@@ -9,9 +9,9 @@ const soltar = () => new Promise((fim) => setImmediate(fim));  // deixa as prome
 
 // Tela de mentira. `t.ms` é o relógio; cada recarga fica pendente até o teste responder com `responder(...)`.
 function montar(extra = {}) {
-  const t = { ms: 0, visivel: true, ocupado: false, pendentes: [], chamadas: 0, avisos: [] };
+  const t = { ms: 0, visivel: true, ocupado: false, pendentes: [], chamadas: 0, quando: [], avisos: [] };
   const atualizador = criarAtualizador({
-    recarregar: () => { t.chamadas += 1; return new Promise((resolver) => t.pendentes.push(resolver)); },
+    recarregar: () => { t.chamadas += 1; t.quando.push(t.ms); return new Promise((resolver) => t.pendentes.push(resolver)); },
     ocupado: () => t.ocupado, visivel: () => t.visivel, agora: () => t.ms, mudou: (estado) => t.avisos.push(estado), ...extra });
   t.responder = async (resultado) => { t.pendentes.shift()(resultado); await soltar(); };
   return { t, atualizador };
@@ -118,12 +118,30 @@ test("com uma recarga em curso, nem o relógio nem o botão pedem outra", async 
   assert.equal(atualizador.estado().carregando, false);
 });
 
-test("o botão Atualizar recarrega na hora, mesmo com a tela ocupada e antes de um minuto", () => {
+test("o botão Atualizar com a tela livre recarrega na hora, mesmo antes de um minuto, e diz que recarregou", () => {
+  const { t, atualizador } = montar();
+  t.ms = 5_000;
+  assert.equal(atualizador.jaAgora(), true);
+  assert.equal(t.chamadas, 1);
+});
+
+test("o botão Atualizar com formulário ou confirmação aberta não recarrega e diz que não recarregou", () => {
   const { t, atualizador } = montar();
   t.ocupado = true;
   t.ms = 5_000;
+  assert.equal(atualizador.jaAgora(), false);
+  assert.equal(t.chamadas, 0);
+});
+
+test("o clique recusado por a tela estar ocupada não reinicia o minuto", () => {
+  const { t, atualizador } = montar();
+  t.ocupado = true;
+  t.ms = 180_000;
   atualizador.jaAgora();
-  assert.equal(t.chamadas, 1);
+  t.ocupado = false;
+  t.ms = 185_000;
+  atualizador.passou();
+  assert.deepEqual(t.quando, [185_000]);  // só o passou recarregou: a última tentativa foi há mais de um minuto
 });
 
 test("depois de atualizar pelo botão, o relógio recomeça a contar", async () => {
@@ -194,4 +212,77 @@ test("sair (401 ou 403): para de vez e pede para entrar de novo", async () => {
   atualizador.voltou();
   atualizador.jaAgora();
   assert.equal(t.chamadas, 1);
+});
+
+test("carregou: dados novos por outro caminho contam como atualização agora e limpam a falha anterior", async () => {
+  const { t, atualizador } = montar();
+  t.ms = MIN;
+  atualizador.passou();
+  await t.responder("falhou");
+  t.ms = 4 * MIN;
+  const antes = t.avisos.length;
+  atualizador.carregou();
+  const esperado = { texto: "Atualizado agora", falhou: false, parado: false, carregando: false };
+  assert.deepEqual(atualizador.estado(), esperado);
+  assert.equal(t.avisos.length, antes + 1);
+  assert.deepEqual(t.avisos.at(-1), esperado);
+});
+
+test("carregou: o tempo do texto conta dali e o minuto recomeça", () => {
+  const { t, atualizador } = montar();
+  t.ms = 100_000;
+  atualizador.carregou();
+  t.ms = 100_000 + 2 * MIN;
+  assert.equal(atualizador.estado().texto, "Atualizado há 2 min");
+  t.ms = 100_000 + MIN - 1;
+  atualizador.passou();
+  assert.equal(t.chamadas, 0);
+  t.ms = 100_000 + MIN;
+  atualizador.passou();
+  assert.equal(t.chamadas, 1);
+});
+
+test("carregou depois de sair não muda nada: o painel continua parado", async () => {
+  const { t, atualizador } = montar();
+  t.ms = MIN;
+  atualizador.passou();
+  await t.responder("sair");
+  const parado = atualizador.estado();
+  const avisos = t.avisos.length;
+  t.ms = 3 * MIN;
+  atualizador.carregou();
+  assert.deepEqual(atualizador.estado(), parado);
+  assert.equal(t.avisos.length, avisos);
+});
+
+test("adiado: nem sucesso nem falha, o texto e a falha ficam como estavam", async () => {
+  const { t, atualizador } = montar();
+  t.ms = 3 * MIN;
+  atualizador.passou();
+  t.ms = 3 * MIN + 30_000;
+  await t.responder("adiado");
+  assert.deepEqual(atualizador.estado(), { texto: "Atualizado há 3 min", falhou: false, parado: false, carregando: false });
+});
+
+test("adiado depois de uma falha não tira o aviso de falha", async () => {
+  const { t, atualizador } = montar();
+  t.ms = MIN;
+  atualizador.passou();
+  await t.responder("falhou");
+  atualizador.jaAgora();
+  await t.responder("adiado");
+  assert.equal(atualizador.estado().falhou, true);
+});
+
+test("depois de adiar, a próxima tentativa espera o intervalo normal", async () => {
+  const { t, atualizador } = montar();
+  t.ms = MIN;
+  atualizador.passou();
+  await t.responder("adiado");
+  t.ms = 2 * MIN - 1;
+  atualizador.passou();
+  assert.equal(t.chamadas, 1);
+  t.ms = 2 * MIN;
+  atualizador.passou();
+  assert.equal(t.chamadas, 2);
 });

@@ -308,8 +308,8 @@ function semPular(desenhar) {
   const aVista = [...document.querySelectorAll(".regional-coluna :is(article, li)[id]")]
     .map((n) => ({ id: n.id, caixa: n.getBoundingClientRect() })).filter((x) => x.caixa.bottom > topo);
   const foco = document.activeElement, dono = foco.closest(".regional-coluna [id]"), secao = dono?.closest("section");
-  const botoes = (n) => [...n.querySelectorAll("a, button")];
-  const indice = dono ? botoes(dono).indexOf(foco) : -1;
+  const nome = (n) => n.getAttribute("aria-label") ?? n.textContent;
+  const focado = nome(foco);
   desenhar();
   const ancora = aVista.find((x) => document.getElementById(x.id));
   if (ancora && rolagem.scrollTop > 0) {
@@ -318,7 +318,8 @@ function semPular(desenhar) {
   if (!dono || foco.isConnected) return;
   const agora = document.getElementById(dono.id), titulo = secao.querySelector("h2");
   titulo.tabIndex = -1;
-  (agora ? botoes(agora)[indice] ?? agora : titulo).focus({ preventScroll: true });
+  const mesmo = agora && [...agora.querySelectorAll("a, button")].find((n) => nome(n) === focado);
+  (mesmo ?? agora ?? titulo).focus({ preventScroll: true });
 }
 
 export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos, centros: caixaCentros, atualizacao }) {
@@ -389,6 +390,7 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     versao += 1;
     const [rp, rpa] = await buscar();
     if (rpa.ok) mostrarPainel(rpa.dados);
+    if (rp.ok && rpa.ok) atualizador?.carregou();
     if (mostrarPedidos(rp)) return true;
     tituloPedidos.focus();
     return false;
@@ -411,7 +413,7 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     aviso.focus();
   };
   acao("pedidos_regional").then(mostrarPedidos);
-  if (atualizacao) atualizarSozinho();
+  const atualizador = atualizacao ? atualizarSozinho() : null;
 
   // A cada minuto com a aba visível, e no botão "Atualizar". Sem novidade, nada é redesenhado. Com um formulário aberto
   // nada recarrega, para não apagar o que a pessoa digitou (o botão diz isso); aberto enquanto a resposta vinha, ou com
@@ -425,7 +427,6 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     const atualizador = criarAtualizador({ ocupado, visivel: () => document.visibilityState === "visible", agora: () => Date.now(),
       recarregar: async (pedida) => {
         pediu = pedida;
-        if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); pediu = false; return "adiado"; }
         const antes = versao;
         const [rp, rpa] = await buscar();
         if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
@@ -449,9 +450,14 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
       if (e.parado && document.activeElement === botao) entrar.focus();
       botao.hidden = e.parado;
     }
-    botao.addEventListener("click", () => { pediu = true; atualizador.jaAgora(); });
+    botao.addEventListener("click", () => {
+      if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); return; }
+      pediu = true;
+      atualizador.jaAgora();
+    });
     document.addEventListener("visibilitychange", () => { atualizador.voltou(); pintar(); });
     setInterval(() => { atualizador.passou(); pintar(); }, 5000);
+    return atualizador;
   }
 }
 
