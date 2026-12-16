@@ -2,7 +2,7 @@
 status: accepted · date: 2026-12-16
 
 ## Context
-Fecha o escopo da fatia 2a. O centro de distribuição é um lugar com estoque, status e sobra, sem pessoas, criado e gerido pelo Regional e pelo admin. No "Mandar" ele é uma origem, com as regras da ADR 0012; cobertura e visão seguem as dos abrigos (ADR 0011). Falta também a quem gere a origem ver o que saiu. João aprovou o desenho em 16 de dezembro de 2026, com as respostas Q21 a Q30; os documentos do cliente ficam fora do Git, então as decisões estão repetidas aqui.
+Fecha o escopo da fatia 2a. O centro de distribuição é um lugar com estoque, status e sobra, sem pessoas, criado e gerido pelo Regional e pelo admin. No "Mandar" ele é uma origem, com as regras da ADR 0012; cobertura e visão seguem as dos abrigos (ADR 0011). Falta também a quem gere a origem ver o que saiu. João aprovou o desenho em 16 de dezembro de 2026, com as respostas Q21 a Q31; os documentos do cliente ficam fora do Git, então as decisões estão repetidas aqui.
 
 Dois fatos do código pesam na escolha. `abrigo_itens`, `pedidos` (destino e origem) e `abrigo_regional` apontam para `abrigos`. E o `brasil.db` só recebe tabela nova: `db.conectar` roda `CREATE TABLE IF NOT EXISTS`, sem passo de `ALTER`, então uma coluna nova numa tabela que já existe não chega aos bancos existentes.
 
@@ -23,6 +23,7 @@ Dois fatos do código pesam na escolha. `abrigo_itens`, `pedidos` (destino e ori
 - **O centro criado por um Regional nasce assumido por ele (Q25):** vale a regra do dono da ADR 0011, e se ele deixar de cobrir o município o centro volta para quem cobre. O criado pelo admin segue a regra normal. Alternativa recusada: nascer sem dono. A cobertura não pede aprovação, então qualquer Regional confirmado poderia incluir o município, mexer no estoque e assumir o centro, e quem criou sozinho não conseguiria assumir antes (409). O preço é que os outros Regionais do município não o usam como origem.
 - **O centro também pede (Q22):** Urgente ou Precisa com quantidade abre pedido, e ele recebe envios. Alternativa recusada: só mandar.
 - **Centro inativo (Q30):** não manda (some de "De onde vem", e a API responde 409) e não abre pedido. Ao desativar, os pedidos abertos e escalados dele fecham; o que já está a caminho chega normalmente. Ao reativar, o que continua Urgente ou Precisa volta a ser pedido, pela conta única da ADR 0012. O abrigo inativo não muda. Alternativa recusada: o selo ser só informação, como no abrigo, o que deixaria o interruptor "Ativo" sem efeito.
+- **Desativar um centro compartilhado (Q31):** se outro Regional também vê o centro, é preciso assumi-lo antes de desativar (409), como na mudança de município, porque desativar fecha pedidos que o outro acompanha. Reativar continua livre para quem vê, e o admin desativa qualquer um. Alternativa recusada: deixar livre, porque quem vê gere (Q23).
 - **Chegada no centro:** o que chega entra como Sobrando, somando ao que já sobra, porque o centro existe para redistribuir. No abrigo, a regra da ADR 0012 não muda.
   | Item no centro | Chegam X |
   |---|---|
@@ -40,5 +41,5 @@ Dois fatos do código pesam na escolha. `abrigo_itens`, `pedidos` (destino e ori
 Positivo: nenhuma tabela existente muda, e o envio, a chegada e o "assumir" têm uma regra só. Negativo: `abrigos` guarda duas coisas, e a separação depende do filtro em `abrigos.py` e dos dois testes. **Reverter o código** depois de haver centros faz cada um aparecer no painel do Regional como abrigo comum, com capacidade 1 e "não verificado", até o código voltar; nenhum dado se perde, mas ninguém deve verificá-los nesse intervalo. Futuro: índice em `pedidos` para "O que saiu" (branch `indices-db`); cancelar envio a partir de um centro.
 
 ## Sources
-- `docs-cliente/HANDOFF_regional_completo.md`, item 1, e `docs-cliente/decisoes-abrigos.md` (fora do Git), e as respostas de João de 2026-12-16 (Q21 a Q30), repetidas aqui.
+- `docs-cliente/HANDOFF_regional_completo.md`, item 1, e `docs-cliente/decisoes-abrigos.md` (fora do Git), e as respostas de João de 2026-12-16 (Q21 a Q31), repetidas aqui.
 - [SQLite: ALTER TABLE](https://www.sqlite.org/lang_altertable.html) · tier A

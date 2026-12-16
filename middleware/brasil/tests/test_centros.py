@@ -892,10 +892,11 @@ def test_regional_nao_muda_o_municipio_do_centro_que_outro_regional_tambem_ve_se
 def test_regional_edita_nome_endereco_ativo_e_ponto_dentro_do_municipio_do_centro_que_outro_regional_tambem_ve(cena):
     c = cena
     cid = centro_dividido_do_admin(c)
-    r = editar(c, c.reg, cid, nome="Centro Fictício Renomeado", endereco="Av. Nova, 5", ativo=False, **OUTRO_PONTO_DE_POA)
+    mudar_ativo(c, cid, False)  # desligar sem assumir é do admin; reativar fica livre para o Regional
+    r = editar(c, c.reg, cid, nome="Centro Fictício Renomeado", endereco="Av. Nova, 5", ativo=True, **OUTRO_PONTO_DE_POA)
     assert r.status_code == 200, r.text
     assert (r.json()["nome"], r.json()["endereco"], r.json()["ativo"], r.json()["municipio_ibge"]) == (
-        "Centro Fictício Renomeado", "Av. Nova, 5", False, POA)
+        "Centro Fictício Renomeado", "Av. Nova, 5", True, POA)
     assert (r.json()["lat"], r.json()["lon"]) == (OUTRO_PONTO_DE_POA["lat"], OUTRO_PONTO_DE_POA["lon"])
     assert ler(c, c.reg2, cid).status_code == 200  # editar sem mudar de município não assume
 
@@ -1000,6 +1001,46 @@ def test_desativar_o_centro_fecha_os_pedidos_abertos_e_escalados_e_deixa_o_estoq
     assert (fila(c, admin(c), cid, "agua"), fila(c, admin(c), cid, "colchoes")) == ([("fechado", 300)], [("fechado", 20)])
     assert estoque(c, admin(c), cid) == {"Água": ("urgente", 300), "Colchões": ("precisa", 20)}
     assert abertos_do_centro(c, cid) == []
+
+
+def test_regional_nao_desativa_o_centro_que_outro_regional_tambem_ve_sem_assumir_409_e_nada_muda(cena):
+    c = cena
+    cid = centro_dividido_do_admin(c)
+    marcar(c, admin(c), cid, "agua", "urgente", 300)
+    marcar(c, admin(c), cid, "colchoes", "precisa", 20)
+    marcar(c, admin(c), cid, "roupas", "sobrando", 40)
+    assert escalar(c, c.reg, pedido(c, admin(c), cid, "colchoes", "aberto")["id"]).status_code == 200
+    r = editar(c, c.reg, cid, ativo=False)
+    assert r.status_code == 409, r.text
+    assert ler(c, c.reg, cid).json()["ativo"] is True
+    assert (fila(c, admin(c), cid, "agua"), fila(c, admin(c), cid, "colchoes")) == ([("aberto", 300)], [("escalado", 20)])
+    assert abertos_do_centro(c, cid) == [("Colchões", 20), ("Água", 300)]
+    assert estoque(c, admin(c), cid) == {"Água": ("urgente", 300), "Colchões": ("precisa", 20), "Roupas": ("sobrando", 40)}
+    assert ler(c, c.reg2, cid).status_code == 200  # a tentativa não o assumiu
+
+
+def test_regional_que_assumiu_o_centro_compartilhado_o_desativa(cena):
+    c = cena
+    cid = centro_dividido_do_admin(c)
+    assert assumir(c, c.reg, cid).status_code == 200
+    r = editar(c, c.reg, cid, ativo=False)
+    assert r.status_code == 200, r.text
+    assert r.json()["ativo"] is False and ler(c, c.reg, cid).json()["ativo"] is False
+
+
+def test_regional_que_e_o_unico_a_ver_o_centro_o_desativa_sem_assumir(cena):
+    c = cena
+    cid = novo_centro(c, admin(c))  # só `regional` cobre Porto Alegre
+    r = editar(c, c.reg, cid, ativo=False)
+    assert r.status_code == 200, r.text
+    assert r.json()["ativo"] is False and ler(c, c.reg, cid).json()["ativo"] is False
+
+
+def test_admin_desativa_o_centro_compartilhado_sem_assumir_e_sem_o_409(cena):
+    c = cena
+    cid = centro_dividido_do_admin(c)
+    mudar_ativo(c, cid, False)
+    assert [ler(c, q, cid).json()["ativo"] for q in (c.reg, c.reg2)] == [False, False]
 
 
 def test_o_que_ja_estava_a_caminho_do_centro_inativo_chega_pela_regra_da_chegada_sem_abrir_pedido(cena):

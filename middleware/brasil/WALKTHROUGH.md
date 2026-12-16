@@ -176,7 +176,8 @@ Ainda fora: a tela da Área (fatia 3) e cancelar um envio (issue #22).
 - Centro de distribuição: estoque sem pessoas. Quem gere é o Regional que o vê e o admin. O centro criado por um
   Regional já nasce assumido por ele. Ele é origem no "Mandar". O que chega nele vira Sobrando, depois de cobrir o que
   falta. Quem gere uma origem, abrigo ou centro, vê "O que saiu". Inativo, ele não manda e não pede. Para mudá-lo de
-  município, o Regional precisa cobrir o novo e, se outro também vê o centro, assumi-lo antes.
+  município, o Regional precisa cobrir o novo. Se outro Regional também vê o centro, é preciso assumi-lo antes de mudá-lo
+  de município ou de desativá-lo.
 
 ## Rodar local
 Os mesmos comandos da fatia 1 (seção "Rodar local" acima). A semente também cria:
@@ -246,7 +247,8 @@ Pedidos da semente, um em cada estado:
     "Abrir estoque" e "Editar".
 19. Entre como "Regional". O centro do admin está no painel com "Dividido, ninguém assumiu". Toque em "Assumir este
     centro". Aparece "Centro assumido. Os outros Regionais não o veem mais." Entre como "Regional 2": o centro não está mais no painel.
-    Se o Regional tentar mudar o centro para Porto Alegre antes de assumir, a tela pede para assumir primeiro.
+    Se o Regional tentar mudar o centro para Porto Alegre, ou desativá-lo, antes de assumir, a tela pede para assumir
+    primeiro.
 20. Como "Regional", no Centro de Distribuição de Teste, toque em "Editar", abra "Situação", desligue "Ativo" e salve. O
     centro fica "Inativo", some de "De onde vem" e o pedido aberto dele fecha. Ligue de novo: o que ainda falta volta a
     ser pedido.
@@ -335,7 +337,7 @@ Centros de distribuição (testes em `tests/test_centros.py`, salvo onde indicad
 | 22 | Nada secreto no navegador cobre as telas novas | `frontend/brasil/tests/test_nada_secreto_no_navegador.py::test_a_varredura_viu_as_tres_paginas_do_centro_e_as_saidas`, `::test_a_varredura_viu_as_saidas_no_estoque_do_gestor_do_abrigo` |
 | 23 | Merge e semente | `test_merge.py::test_centros_entram_no_merge_com_id_colidindo_e_o_pedido_que_sai_do_centro_aponta_para_o_id_novo`; `test_semente.py::test_semente_traz_o_centro_de_canoas_criado_e_assumido_pelo_regional`, `::test_semente_deixa_o_estoque_do_centro_com_agua_roupas_e_cesta_basica`, `::test_semente_tem_envio_a_caminho_de_10_roupas_do_centro_para_a_casa_de_acolhimento`, `::test_semente_repetida_nao_duplica_o_centro_nem_o_que_sai_dele` |
 | 24 | Mudar o município: só para um que o Regional cobre, e assumindo antes se outro também vê; fica com quem mudou | `::test_regional_que_muda_o_centro_compartilhado_para_fora_da_sua_cobertura_422_nada_muda_e_nao_o_assume`, `::test_regional_nao_muda_o_municipio_do_centro_que_outro_regional_tambem_ve_sem_assumir_409_e_nada_muda`, `::test_regional_que_muda_o_municipio_leva_o_centro_mesmo_com_atribuicao_antiga_de_outro_regional_valida_no_destino` |
-| 25 | Centro inativo não manda e não abre pedido; os abertos fecham; o que está a caminho chega; abrigo não muda | `::test_centro_inativo_nao_manda_409_e_nem_o_estoque_nem_o_pedido_mudam`, `::test_desativar_o_centro_fecha_os_pedidos_abertos_e_escalados_e_deixa_o_estoque_como_esta`, `::test_o_que_ja_estava_a_caminho_do_centro_inativo_chega_pela_regra_da_chegada_sem_abrir_pedido`, `::test_abrigo_inativo_continua_pedindo_e_desativar_nao_fecha_o_pedido_aberto` |
+| 25 | Centro inativo não manda e não abre pedido; os abertos fecham; o que está a caminho chega; abrigo não muda | `::test_centro_inativo_nao_manda_409_e_nem_o_estoque_nem_o_pedido_mudam`, `::test_regional_nao_desativa_o_centro_que_outro_regional_tambem_ve_sem_assumir_409_e_nada_muda`, `::test_desativar_o_centro_fecha_os_pedidos_abertos_e_escalados_e_deixa_o_estoque_como_esta`, `::test_o_que_ja_estava_a_caminho_do_centro_inativo_chega_pela_regra_da_chegada_sem_abrir_pedido`, `::test_abrigo_inativo_continua_pedindo_e_desativar_nao_fecha_o_pedido_aberto` |
 
 Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
 `::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`

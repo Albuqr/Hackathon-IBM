@@ -16,7 +16,7 @@ from .cobertura import atribuir, centro_de, coberturas, lugares_visiveis, resumo
 from .config import Config
 
 FORA_DA_COBERTURA = "O centro precisa ficar num município que você cobre. Mude o local ou inclua o município na sua cobertura."
-ASSUMA_ANTES = "Outro Regional também vê este centro. Para mudá-lo de município, assuma o centro antes, em Minha região."
+ASSUMA_ANTES = "Outro Regional também vê este centro. Para {}, assuma o centro antes, em Minha região."
 
 
 class DadosCentro(BaseModel):
@@ -91,8 +91,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     @r.put("/centros/{centro_id}")
     def editar_centro(centro_id: int, d: DadosCentro, u: dict = Depends(gerente)):
         """O município só é conferido quando muda: o centro visto como "mais próximo" continua editável. Para mudá-lo, o
-        Regional precisa cobrir o novo e, se outro também vê o centro, tê-lo assumido; o centro fica com quem mudou.
-        Ativar ou desativar refaz os pedidos do centro."""
+        Regional precisa cobrir o novo; o centro fica com quem mudou. Ativar ou desativar refaz os pedidos do centro.
+        Se outro Regional também vê o centro, mudar de município e desativar pedem que ele seja assumido antes."""
         lugar = local(d.lat, d.lon)
         conn = db.conectar(cfg)
         try:
@@ -101,8 +101,9 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             mudou = lugar["municipio_ibge"] != antes["municipio_ibge"]
             if mudou:
                 _conferir_cobertura(conn, lugar["municipio_ibge"], u)
-            if mudou and v and len(v["candidatos"]) > 1 and v["dono"] != u["id"]:
-                raise HTTPException(409, ASSUMA_ANTES)
+            desativou = bool(antes["ativo"]) and not d.ativo
+            if (mudou or desativou) and v and len(v["candidatos"]) > 1 and v["dono"] != u["id"]:
+                raise HTTPException(409, ASSUMA_ANTES.format("mudá-lo de município" if mudou else "desativá-lo"))
             conn.execute("UPDATE abrigos SET nome=?, endereco=?, lat=?, lon=?, municipio_ibge=?, uf=?, ativo=? WHERE id=?",
                          (d.nome.strip(), d.endereco.strip(), d.lat, d.lon, lugar["municipio_ibge"], lugar["uf"],
                           int(d.ativo), centro_id))
