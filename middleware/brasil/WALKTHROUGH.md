@@ -177,7 +177,7 @@ Ainda fora: a tela da Área (fatia 3) e cancelar um envio (issue #22).
   Regional já nasce assumido por ele. Ele é origem no "Mandar". O que chega nele vira Sobrando, depois de cobrir o que
   falta. Quem gere uma origem, abrigo ou centro, vê "O que saiu". Inativo, ele não manda e não pede. Para mudá-lo de
   município, o Regional precisa cobrir o novo. Se outro Regional também vê o centro, é preciso assumi-lo antes de mudá-lo
-  de município ou de desativá-lo.
+  de município ou de desativá-lo. O admin não precisa.
 
 ## Rodar local
 Os mesmos comandos da fatia 1 (seção "Rodar local" acima). A semente também cria:
