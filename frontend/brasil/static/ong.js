@@ -78,7 +78,7 @@ function formConvite({ rotulo, abrigoId, aoCriar, aoErro }) {
   return f;
 }
 
-function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, aoErro }) {
+function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, esconderCodigo, aoErro }) {
   const meta = [a.municipio, a.uf].filter(Boolean).join(" · ");
   const especiais = a.necessidades_especiais || {};
   const partes = [["idoso", "Idosos"], ["deficiencia", "Deficiência"], ["saude", "Saúde"], ["gestante", "Gestantes"]]
@@ -96,6 +96,7 @@ function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, aoErro }) {
       cancelar.disabled = true;
       const r = await acao("ong_cancelar_convite", { p: { convite_id: a.convite_pendente.id } });
       if (!r.ok) { aoErro(r.erro); cancelar.disabled = false; return; }
+      esconderCodigo(a.convite_pendente.id);
       recarregar();
     });
     corpo.push(el("p", { class: "dica", texto: `Convite pendente para ${a.convite_pendente.email}, vence em ${data(a.convite_pendente.expira_em)}.` }));
@@ -122,8 +123,14 @@ export function iniciarAbrigos({ lista, msg, aviso, entrada, codigo }) {
   const aoErro = (t) => avisar(msg, t);
   const mostrarCodigo = (c) => {
     codigo.replaceChildren(caixaDoCodigo(c.codigo, c.email));
+    codigo.dataset.convite = String(c.id);
     codigo.hidden = false;
     codigo.scrollIntoView?.({ block: "nearest" });
+  };
+  // convite cancelado: o código dele sai da tela na hora, sem esperar recarregar a página
+  const esconderCodigo = (id) => {
+    if (codigo.dataset.convite !== String(id)) return;
+    codigo.replaceChildren(); codigo.hidden = true; delete codigo.dataset.convite;
   };
   async function carregar() {
     const [r, rc] = await Promise.all([acao("ong_abrigos"), acao("ong_convites")]);
@@ -131,7 +138,7 @@ export function iniciarAbrigos({ lista, msg, aviso, entrada, codigo }) {
     const abrigos = ordenarAbrigos(r.dados);
     const n = avisoSemGestor(abrigos);
     aviso.textContent = n; aviso.hidden = !n;
-    lista.replaceChildren(...(abrigos.length ? abrigos.map((a) => cartaoDoAbrigo(a, { recarregar: carregar, mostrarCodigo, aoErro }))
+    lista.replaceChildren(...(abrigos.length ? abrigos.map((a) => cartaoDoAbrigo(a, { recarregar: carregar, mostrarCodigo, esconderCodigo, aoErro }))
       : [el("li", { class: "vazio", texto: "Você ainda não tem abrigos. Crie um ou traga um que já existe." })]));
     const pendentes = rc.ok ? rc.dados.filter((c) => c.tipo === "entrada" && c.estado === "pendente") : [];
     entrada.replaceChildren(...pendentes.map((c) => {
@@ -140,6 +147,7 @@ export function iniciarAbrigos({ lista, msg, aviso, entrada, codigo }) {
         cancelar.disabled = true;
         const x = await acao("ong_cancelar_convite", { p: { convite_id: c.id } });
         if (!x.ok) { aoErro(x.erro); cancelar.disabled = false; return; }
+        esconderCodigo(c.id);
         carregar();
       });
       return el("li", {}, [el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: `Convite para trazer um abrigo: ${c.email}` }),
@@ -154,7 +162,7 @@ export function iniciarAbrigos({ lista, msg, aviso, entrada, codigo }) {
 // ---------- pedido para todos os abrigos ----------
 export async function iniciarPedido({ msg, itemSel, lista, modos, total, enviar, resultado, enviados, conflito }) {
   const aoErro = (t) => avisar(msg, t);
-  const S = { itens: [], abrigos: [], marcados: new Set(), modo: "por_abrigo", quantidades: new Map() };
+  const S = { itens: [], abrigos: [], marcados: new Set(), modo: "por_abrigo", quantidades: new Map(), envio: null, travado: false };
   const [ri, ra] = await Promise.all([acao("ong_itens"), acao("ong_abrigos")]);
   if (!ri.ok || !ra.ok) { aoErro(ri.erro || ra.erro); return; }
   S.itens = ri.dados; S.abrigos = ordenarAbrigos(ra.dados);
@@ -162,21 +170,25 @@ export async function iniciarPedido({ msg, itemSel, lista, modos, total, enviar,
   itemSel.replaceChildren(...S.itens.sort(porNome).map((i) => el("option", { value: String(i.id), texto: `${i.nome} (${i.unidade})` })));
   const itemAtual = () => S.itens.find((i) => String(i.id) === itemSel.value);
 
+  const mesma = document.getElementById("mesma-quantidade");
   function desenhar() {
-    modos.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modo === S.modo)));
+    modos.querySelectorAll("button").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.modo === S.modo)); b.disabled = S.travado; });
     total.hidden = S.modo !== "igual";
+    if (mesma) { mesma.closest("label").hidden = S.modo !== "por_abrigo"; mesma.disabled = S.travado; }
+    itemSel.disabled = S.travado;
+    total.querySelector("input").disabled = S.travado;
     lista.replaceChildren(...(S.abrigos.length ? S.abrigos.map((a) => {
-      const marca = el("input", { type: "checkbox", checked: S.marcados.has(a.id), "aria-label": `Incluir ${a.nome}`,
+      const marca = el("input", { type: "checkbox", checked: S.marcados.has(a.id), disabled: S.travado, "aria-label": `Incluir ${a.nome}`,
         onchange: (e) => { e.target.checked ? S.marcados.add(a.id) : S.marcados.delete(a.id); desenhar(); } });
       const q = el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", class: "quantidade", "aria-label": `Quantidade para ${a.nome}`,
-        value: S.quantidades.get(a.id) ?? "", hidden: S.modo !== "por_abrigo" || !S.marcados.has(a.id),
+        value: S.quantidades.get(a.id) ?? "", hidden: S.modo !== "por_abrigo" || !S.marcados.has(a.id), disabled: S.travado,
         oninput: (e) => S.quantidades.set(a.id, e.target.value) });
       return el("li", {}, [el("label", { class: "item" }, [marca, el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: a.nome }),
         el("span", { class: "item-meta", texto: [a.municipio, a.uf].filter(Boolean).join(" · ") })])]), q]);
     }) : [el("li", { class: "vazio", texto: "Você não tem abrigos para pedir." })]));
   }
   modos.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { S.modo = b.dataset.modo; desenhar(); }));
-  document.getElementById("mesma-quantidade")?.addEventListener("input", (e) => {  // só copia o valor para as linhas; quem calcula é o servidor
+  mesma?.addEventListener("input", (e) => {  // só copia o valor para as linhas; quem calcula é o servidor
     for (const a of S.abrigos) S.quantidades.set(a.id, e.target.value);
     desenhar();
   });
@@ -199,15 +211,17 @@ export async function iniciarPedido({ msg, itemSel, lista, modos, total, enviar,
     conflito.replaceChildren(el("p", { texto: detalhe }), el("ul", { class: "lista" }, abrigos.map((x) => el("li", {}, [
       el("span", { class: "item-titulo", texto: x.abrigo_nome }),
       el("button", { type: "button", class: BTN.abrir, texto: "Tirar do pedido", onclick: () => {
-        S.marcados = tirarDoPedido(S.marcados, [x]); desenhar(); conflito.hidden = true; } })]))));
+        S.marcados = tirarDoPedido(S.marcados, [x]); fecharCaixa(); conflito.hidden = true; } })]))));
     conflito.hidden = false;
   }
 
   const { botao, caixa } = comConfirmacao({ rotulo: "Pedir para os abrigos", classes: BTN, confirmar: "Confirmar pedido", fazendo: "Enviando…",
-    aviso: () => { const m = montarCorpo(); return m.erro || textoDoPedido({ modo: S.modo, total: m.total, n: m.n, item: m.item.nome, unidade: m.item.unidade }); },
-    aoAbrir: () => { avisar(msg, ""); conflito.hidden = true; },
+    // o pedido é congelado ao abrir e os campos travam: o que a caixa diz é o que vai (como no Mandar)
+    aoAbrir: () => { avisar(msg, ""); conflito.hidden = true; S.envio = { ...montarCorpo(), modo: S.modo }; travar(true); },
+    aviso: () => { const m = S.envio; return m.erro || textoDoPedido({ modo: m.modo, total: m.total, n: m.n, item: m.item.nome, unidade: m.item.unidade }); },
+    aoFechar: () => travar(false),
     fazer: async () => {
-      const m = montarCorpo();
+      const m = S.envio;
       if (m.erro) return m.erro;
       const r = await acao("ong_pedir", { corpo: m.corpo });
       const afetados = abrigosDoConflito(r.status, r.dados);
@@ -217,9 +231,11 @@ export async function iniciarPedido({ msg, itemSel, lista, modos, total, enviar,
         el("li", {}, [el("span", { class: "item-titulo", texto: p.abrigo_nome }),
           el("span", { class: "item-meta", texto: `${comUnidade(p.quantidade, r.dados.item.unidade)} · ${EFEITO[p.efeito] || p.efeito}` })]))));
       resultado.hidden = false;
-      caixa.hidden = true; botao.hidden = false;
+      fecharCaixa();
       carregarEnviados();
     } });
+  function travar(sim) { S.travado = sim; desenhar(); }
+  function fecharCaixa() { caixa.hidden = true; botao.hidden = false; travar(false); }
   enviar.append(botao, caixa);
 
   async function carregarEnviados() {
