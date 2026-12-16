@@ -16,7 +16,7 @@ from token_api import modo_dev
 from .api_cliente import ApiHttp
 from .encaminhador import Recusa, encaminhar
 
-PERFIS = {"voluntario": "volunteer", "ong": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
+PERFIS = {"voluntario": "volunteer", "ong": "org", "ong2": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
           "regional": "gestor_regional", "regional2": "gestor_regional", "regional_pendente": "gestor_regional"}
 NOME_PAPEL = {"volunteer": "Voluntário", "org": "ONG", "admin": "Admin", "gestor_abrigo": "Gestor de Abrigo",
               "gestor_regional": "Gestor Regional"}
