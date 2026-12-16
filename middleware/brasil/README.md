@@ -68,11 +68,27 @@ de teste): `BRASIL_DB_PATH=... CRISIS_MODO_DEV=1 BRASIL_DEV_LOGIN=1 python -m mi
 repetir; recria).
 No Admin, "Atualizar dados" faz a primeira ingestão (≈ 15 s).
 
+## Rodar a demo fechada
+1. No servidor, use um banco novo. O `brasil.db` existente nunca é aberto:
+   `export BRASIL_DB_PATH=/app/data/brasil-demo.db BRASIL_CADASTRO=fechado`
+2. Defina a senha das contas, com 12+ caracteres, sem gravar em arquivo: `read -s BRASIL_DEMO_SENHA; export BRASIL_DEMO_SENHA`
+3. Crie as contas: `python -m middleware.brasil.contas_demo`
+   Você deve ver a lista de e-mails (todos `@teste.brasil`). A senha não aparece.
+4. Suba a API com as mesmas variáveis `BRASIL_DB_PATH` e `BRASIL_CADASTRO=fechado`.
+
+Rodar de novo refaz a demo e troca a senha. Se uma fonte de dados estiver fora do ar, o comando segue.
+
+Se algo der errado:
+- "já tem usuários que não são @teste.brasil": o banco tem conta real. O comando recusa. Use outro caminho em `BRASIL_DB_PATH`.
+- "defina BRASIL_CADASTRO=fechado" ou "defina BRASIL_DEMO_SENHA": falta a variável do passo 1 ou 2.
+
 ## Configuração
 | Variável | Padrão | Valores |
 |---|---|---|
 | `BRASIL_DB_PATH` | `brasil.db` ao lado de `DB_PATH` | caminho; não pode ser igual a `DB_PATH` |
 | `BRASIL_DEV_LOGIN` | desligado | `1` liga `/brasil/dev-login/<voluntario/ong/admin/gestor/gestor2>` e a verificação de teste do abrigo, só junto com `CRISIS_MODO_DEV=1`. Sem o modo de desenvolvimento, as rotas de teste nem existem (404). |
+| `BRASIL_CADASTRO` | `aberto` | `aberto` ou `fechado` (demo: só entra quem já tem conta). Outro valor: a API não sobe. |
+| `BRASIL_DEMO_SENHA` | — | só para `contas_demo` (abaixo): 12+ caracteres. Nunca é impressa. Não ponha em arquivo do repositório. |
 | `BRASIL_ORQUESTRADOR` | `local` | `local`, `watsonx`, `claude` |
 | `BRASIL_INGESTAO_AUTO_MIN` | `0` (só manual) | `0` ou `15`–`1440` |
 | `BRASIL_NOTIFICACOES` | `fila` | `fila` (nada sai; fila visível ao admin), `enviar` |

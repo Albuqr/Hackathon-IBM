@@ -130,6 +130,12 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 EMAIL_REPETIDO = "Já existe uma conta com este e-mail. Entre com a sua senha."
 
 
+def _cadastro_aberto():
+    """Com BRASIL_CADASTRO=fechado (demo), as rotas de cadastro respondem 404 sem olhar o banco nem o e-mail."""
+    if not CFG.cadastro_aberto:
+        raise HTTPException(404, "Não encontrado")
+
+
 def _criar_conta(conn, d: Cadastro, papel: str) -> int:
     """Insere o usuário com o papel fixado pela rota (nunca pelo corpo); não faz commit."""
     email = d.email.strip().lower()
@@ -148,6 +154,7 @@ def _criar_conta(conn, d: Cadastro, papel: str) -> int:
 @router.post("/cadastro")
 def cadastro(d: Cadastro):
     """Cadastro aberto, só de gestor de abrigo (ADR 0005). Voluntário, ONG e admin continuam como estão."""
+    _cadastro_aberto()
     conn = db.conectar(CFG)
     try:
         uid = _criar_conta(conn, d, "gestor_abrigo")
@@ -164,6 +171,7 @@ class CadastroRegional(Cadastro):
 @router.post("/cadastro/regional")
 def cadastro_regional(d: CadastroRegional):
     """Cadastro aberto de Gestor Regional (ADR 0010): a conta nasce pendente e não vê nada até ser confirmada."""
+    _cadastro_aberto()
     conn = db.conectar(CFG)
     try:
         uid = _criar_conta(conn, d, regionais.PAPEL)
@@ -176,9 +184,15 @@ def cadastro_regional(d: CadastroRegional):
 
 def dev_usuario(perfil: str):
     """FR-005: cria (se preciso) e devolve o usuário de teste do perfil. A rota só existe com o login de teste
-    (BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1); a semente de teste chama a função direto."""
+    (BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1)."""
     if not CFG.dev_login or perfil not in USUARIOS_TESTE:
         raise HTTPException(404, "Não encontrado")
+    return usuario_teste(perfil)
+
+
+def usuario_teste(perfil: str):
+    """Cria (se preciso) e devolve o usuário de teste do perfil, sem checar o login de teste: a semente de teste e a
+    demo publicada chamam direto."""
     t = USUARIOS_TESTE[perfil]
     conn = db.conectar(CFG)
     try:

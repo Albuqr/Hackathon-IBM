@@ -10,6 +10,7 @@ from middleware.seguranca import modo_dev
 
 ORQUESTRADORES = ("local", "watsonx", "claude")
 NOTIFICACOES = ("fila", "enviar")
+CADASTROS = ("aberto", "fechado")
 
 
 class ConfigInvalida(RuntimeError):
@@ -24,6 +25,7 @@ class Config:
     ingestao_auto_min: int
     notificacoes: str
     claude_modelo: str
+    cadastro_aberto: bool = True
 
 
 def _db_padrao(crisis_db: str) -> str:
@@ -63,6 +65,10 @@ def carregar(env=None) -> Config:
     if notif not in NOTIFICACOES:
         raise ConfigInvalida(f"BRASIL_NOTIFICACOES={notif}; válidos: {', '.join(NOTIFICACOES)}")
 
+    cadastro = env.get("BRASIL_CADASTRO", "aberto")
+    if cadastro not in CADASTROS:
+        raise ConfigInvalida(f"BRASIL_CADASTRO={cadastro}; válidos: {', '.join(CADASTROS)}")
+
     return Config(
         db_path=db_path,
         orquestrador=orq,
@@ -70,4 +76,5 @@ def carregar(env=None) -> Config:
         ingestao_auto_min=auto_min,
         notificacoes=notif,
         claude_modelo=env.get("BRASIL_CLAUDE_MODELO", "claude-sonnet-5-5"),
+        cadastro_aberto=cadastro == "aberto",
     )
