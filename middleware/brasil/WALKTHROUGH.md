@@ -163,7 +163,10 @@ sensível só com aprovação),
 [ADR 0013](../../docs/adr/0013-centros-de-distribuicao-como-linha-de-abrigos.md) (centros de distribuição),
 [ADR 0014](../../docs/adr/0014-cancelar-um-envio-a-caminho.md) (cancelar um envio),
 [ADR 0015](../../docs/adr/0015-painel-do-regional-se-atualiza-a-cada-minuto.md) (painel que se atualiza),
-[ADR 0016](../../docs/adr/0016-indices-medidos-do-banco-brasil.md) (índices).
+[ADR 0016](../../docs/adr/0016-indices-medidos-do-banco-brasil.md) (índices),
+[ADR 0017](../../docs/adr/0017-busca-por-nome-do-regional.md) (busca de pessoas pelo Regional),
+[ADR 0018](../../docs/adr/0018-ong-e-seus-abrigos.md) (a ONG e seus abrigos; o pedido dela chega ao Regional).
+O Gestor Regional fecha quando o cenário final passa: `middleware/brasil/tests/test_cenario_final_regional.py`.
 Ainda fora: a tela da Área (fatia 3).
 
 ## O que foi construído
@@ -177,6 +180,12 @@ Ainda fora: a tela da Área (fatia 3).
 - Pedidos: marcar Urgente ou Precisa com quantidade é o pedido. O Regional manda (de outro abrigo ou de um doador),
   pode mandar menos, escalar para a Área ou cancelar um envio a caminho. O abrigo de destino confirma a chegada. O estoque
   muda sozinho.
+- Buscar pessoa (ADR 0017): em `/brasil/regional/busca`, por nome e sobrenome, só nos abrigos que ele vê. Sem lista de nomes
+  no painel. Cada busca fica registrada; 30 por hora.
+- Relatório e CSV: uma linha por abrigo e centro, só contagens, com período para os pedidos recebidos.
+- Painel vivo: recarrega a cada minuto e tem o botão "Atualizar" (ADR 0015).
+- Pedido da ONG (ADR 0018): a ONG pede um item a vários abrigos; cada parte vira o pedido normal do abrigo, e o
+  Regional o atende como qualquer outro. Os abrigos criados pela ONG aparecem no painel dele.
 - Centro de distribuição: estoque sem pessoas. Quem gere é o Regional que o vê e o admin. O centro criado por um
   Regional já nasce assumido por ele. Ele é origem no "Mandar". O que chega nele vira Sobrando, depois de cobrir o que
   falta. Quem gere uma origem, abrigo ou centro, vê "O que saiu". Inativo, ele não manda e não pede. Para mudá-lo de
@@ -269,7 +278,20 @@ Pedidos da semente, um em cada estado:
     Com um formulário ou uma confirmação aberta, nada recarrega, e "Atualizar" pede para terminar ou cancelar antes.
     Se a API sair do ar, os dados ficam na tela e o texto diz "Não deu para atualizar; tentamos de novo em 1 min".
     Se a sessão acabar, aparece "O painel parou de atualizar. É preciso entrar de novo."
-24. Índices (ADR 0016): sete índices novos no banco, criados ao abrir a API. Nada muda na tela; na semente a diferença
+24. Buscar pessoa (ADR 0017). Entre como "Regional". No painel, toque em "Buscar pessoa" (`/brasil/regional/busca`).
+    Digite `reis joana` e toque em "Buscar". Aparece "Joana Fictícia Reis", com "Casa de Acolhimento de Teste · Porto
+    Alegre · RS", o selo "Sensível" e o aviso "Abrigo de proteção: não informe o local a quem procura." Nunca aparecem mãe,
+    CPF nem endereço. Digite `ma si`: "Ninguém com esse nome nos abrigos que você vê." (só vale palavra inteira.) Digite só
+    `joana`: pede nome e sobrenome (422). Como "Regional 2", a mesma busca não acha ninguém: ele não vê esse abrigo. Quem já
+    saiu do abrigo não aparece. Depois de 30 buscas na hora, "Você fez muitas buscas. Tente de novo em até uma hora."
+25. Pedido da ONG, visto pelo Regional. Entre como "ONG", abra `/brasil/ong/pedido` ("Pedir para todos" em "Meus
+    abrigos"), escolha o item Cobertores, marque só o "Abrigo da ONG Sem Gestor de Teste" com 30, toque em "Pedir para os
+    abrigos" e depois em "Confirmar pedido". Entre como "Regional": em "Pedidos" há Cobertores, 30 abertos, nesse abrigo,
+    igual a qualquer pedido de gestor. "Mandar", "Escalar" e "Cancelar envio" funcionam como nos passos 7 a 11 e 21. O
+    Regional não vê quem pediu: para ele o pedido da ONG e o do gestor são iguais. Se o abrigo já tem o item como OK ou
+    Sobrando, o pedido da ONG inteiro é barrado (409, com a lista de abrigos) e nada chega ao Regional. Abrigo sem gestor
+    não tem quem confirme a chegada (BACKLOG, item 27).
+26. Índices (ADR 0016): sete índices novos no banco, criados ao abrir a API. Nada muda na tela; na semente a diferença
     de tempo não aparece.
 
 ## Telas
@@ -287,6 +309,23 @@ Pedidos da semente, um em cada estado:
 | servidor (página) | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_itens`, `pedidos`, contagem de `abrigados` |
 | servidor (arquivo) | `GET /brasil/regional/relatorio.csv?de=&ate=` | lê as mesmas |
 | `pedidos_regional`, `painel_regional` | as mesmas rotas, de minuto em minuto e no botão "Atualizar" (`static/atualizacao.js`) | as mesmas |
+
+### `/brasil/regional/busca` (`regional_busca`; `static/busca_regional.js`, ADR 0017)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| servidor (a página só tem o formulário) | nenhuma | nenhuma |
+| `buscar_pessoas_regional` | `POST /brasil/regional/busca` (o nome vai no corpo, nunca na URL; o campo não tem `name`) | lê `abrigados` e a visão do painel; escreve `buscas_abrigados_log` e `buscas_abrigados_resultados` na mesma transação |
+
+Regional pendente volta para `/brasil/regional`; outros perfis, 403. Resposta de campos fechados: nome, abrigo (nome,
+município, UF), sensível e o aviso do abrigo de proteção. Até 10 resultados; centro nunca entra.
+
+### `/brasil/regional/relatorio` (`regional_relatorio`; `regional_relatorio.html`)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| servidor | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_itens`, `pedidos`, contagem de `abrigados` |
+| servidor (arquivo) | `GET /brasil/regional/relatorio.csv?de=&ate=` | as mesmas |
+
+Regional pendente volta para `/brasil/regional`. Os links "Relatório" e "Baixar CSV" estão no painel e na página.
 
 ### `/brasil/regional/municipios` (`regional_municipios`; `static/regional.js`)
 | POLITICA | API | Tabelas |
@@ -370,6 +409,23 @@ Centros de distribuição (testes em `tests/test_centros.py`, salvo onde indicad
 | 32 | Recarrega a cada minuto com a aba visível; não com formulário aberto; "Atualizar" na hora | `atualizacao.test.mjs` ("só recarrega quando passou um minuto…", "com a aba escondida não recarrega…", "com formulário ou confirmação aberta não recarrega sozinho…", "o botão Atualizar recarrega na hora…"); `test_regional.py::test_painel_tem_o_botao_atualizar` |
 | 33 | "Atualizado há X min"; falha mantém os dados e avisa; 401 ou 403 para | `atualizacao.test.mjs` ("o texto do tempo…", "falhou: guarda a hora do último sucesso…", "sair (401 ou 403)…"); `test_regional.py::test_painel_mostra_ha_quanto_tempo_atualizou_sem_anunciar_a_cada_minuto`, `::test_painel_anuncia_quando_nao_deu_para_atualizar` |
 | 34 | Sete índices existem, também no banco que já existia; a consulta usa o índice | `test_indices.py::test_indice_existe_no_banco_novo_na_tabela_e_nas_colunas_combinadas`, `::test_indice_chega_ao_banco_que_ja_existia_quando_a_api_o_abre`, `::test_consulta_do_modulo_usa_o_indice_feito_para_ela` |
+
+Busca por nome, ONG e cenário final (lotes 1 e 2). Testes em `middleware/brasil/tests/`, salvo onde indicado:
+| # | Critério | Testes |
+|---|---|---|
+| 35 | Busca do Regional: só Regional confirmado, nome no corpo, sem GET | `test_busca_regional.py::test_regional_confirmado_200_e_get_nao_existe`, `::test_regional_pendente_403_e_nada_gravado`, `::test_outros_papeis_403_e_nada_gravado`, `::test_sem_identidade_ou_adulterada_401` |
+| 36 | Palavras inteiras em qualquer ordem ("reis joana" acha; prefixo e curinga não); mínimo de duas palavras | `test_busca_regional.py::test_palavras_em_qualquer_ordem`, `::test_prefixo_nao_vale_e_a_busca_conta_e_grava`, `::test_curingas_nao_funcionam`, `::test_termo_invalido_422_nao_conta_nem_grava` |
+| 37 | Só a visão do painel; sensível só com aprovação e com aviso; centro e quem saiu nunca | `test_busca_regional.py::test_fora_da_visao_e_igual_a_ninguem`, `::test_sensivel_so_com_aprovacao_aviso_e_revogar`, `::test_centro_de_distribuicao_nunca_aparece`, `::test_quem_saiu_nao_aparece_e_o_homonimo_presente_sim` |
+| 38 | Campos fechados (sem mãe, CPF, endereço nem total); até 10 resultados; painel e relatório sem nomes | `test_busca_regional.py::test_campos_da_resposta_sao_so_os_da_lista_fechada`, `::test_dez_resultados_em_ordem_sem_total`, `::test_painel_e_relatorio_nao_trazem_nomes` |
+| 39 | 30 buscas por hora (a 31ª dá 429); cada busca fica registrada | `test_busca_regional.py::test_trinta_por_hora_a_31a_da_429_e_nao_grava_e_a_janela_e_movel`, `::test_registro_grava_termo_normalizado_inteiro_e_abrigos_distintos`, `::test_falha_na_gravacao_do_resultado_desfaz_o_log` |
+| 40 | Tela da busca: política, página, campo sem `name`, botão no painel | `frontend/brasil/tests/test_regional.py::test_busca_de_pessoas_so_para_o_regional_e_o_nome_vai_no_corpo`, `::test_pagina_de_busca_do_regional_confirmado_com_campo_sem_name`, `::test_pagina_de_busca_do_regional_pendente_volta_ao_status`, `::test_painel_tem_o_botao_buscar_pessoa`; `busca_regional.test.mjs` |
+| 41 | O abrigo que a ONG cria entra na visão do Regional; o "trazido" segue com o gestor | `test_ong_convites.py::test_ong_cria_abrigo_sem_gestor_e_funcional`, `::test_entrada_traz_o_abrigo_sem_mudar_gestor_nem_verificacao`, `::test_q40_toda_troca_de_gestor_zera_a_verificacao` |
+| 42 | O que a ONG vê: lista fechada, "menos de 5", nada de pessoa | `test_ong_visao.py::test_contagem_de_presentes_esconde_de_1_a_4`, `::test_nenhum_dado_de_pessoa_e_so_as_chaves_da_lista_fechada`, `::test_sensivel_proprio_aparece_sem_endereco_lat_lon_e_o_alheio_nao` |
+| 43 | O pedido da ONG vira pedido normal: o Regional manda e o gestor recebe | `test_ong_pedidos.py::test_por_abrigo_grava_precisa_regional_manda_e_gestor_recebe`, `::test_o_gestor_ve_o_pedido_da_ong_e_pode_tirar_ou_corrigir`, `::test_com_40_a_caminho_pedir_250_deixa_o_aberto_em_210` |
+| 44 | Pedido da ONG: tudo ou nada; OK ou Sobrando barra o pedido inteiro | `test_ong_pedidos.py::test_ok_ou_sobrando_barra_o_pedido_inteiro_e_so_lista_o_afetado`, `::test_falha_no_terceiro_abrigo_desfaz_os_dois_primeiros`, `::test_abrigo_fora_do_escopo_da_ong_da_o_mesmo_404_e_nada_grava` |
+| 45 | Cenário final do Regional, de ponta a ponta | `test_cenario_final_regional.py` |
+
+O Gestor Regional fecha quando `test_cenario_final_regional.py` passa.
 
 Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
 `::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`
