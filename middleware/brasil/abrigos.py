@@ -7,7 +7,8 @@ abrigo de outro gestor responde 404 (não revela que existe). A verificação de
 `abrigo_do_gestor` é reusado pelos módulos de abrigados e estoque.
 
 Um centro de distribuição é uma linha de `abrigos` marcada em `centros` (ADR 0013). O filtro mora no esquema (db.py): toda
-leitura passa por `vista_abrigos` (sem os centros, o padrão) ou por `vista_lugares` (com eles); só se grava na tabela.
+leitura passa por `vista_abrigos` (sem os centros, o padrão) ou por `vista_lugares` (com eles), menos a do merge, que copia
+a tabela inteira; gravar é na tabela.
 """
 import math
 from datetime import datetime, timezone

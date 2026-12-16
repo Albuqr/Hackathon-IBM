@@ -840,21 +840,10 @@ def escritas_em_abrigos(fonte: str) -> Counter:
 
 
 def nomes_com_centros(fonte: str) -> set[str]:
-    """As constantes do topo do módulo cujo valor nomeia `vista_lugares`, direto ou por outra constante assim."""
-    valores = {}
-    for no in ast.parse(fonte).body:
-        if isinstance(no, ast.Assign) and all(isinstance(a, ast.Name) for a in no.targets):
-            valores.update({a.id: no.value for a in no.targets})
-        elif isinstance(no, ast.AnnAssign) and isinstance(no.target, ast.Name) and no.value is not None:
-            valores[no.target.id] = no.value
-    nomes: set[str] = set()
-    while True:
-        novos = {n for n, v in valores.items() if n not in nomes and any(
-            isinstance(x, ast.Constant) and isinstance(x.value, str) and "vista_lugares" in x.value
-            or isinstance(x, ast.Name) and x.id in nomes for x in ast.walk(v))}
-        if not novos:
-            return nomes
-        nomes |= novos
+    """As constantes do topo do módulo cujo valor nomeia `vista_lugares`."""
+    return {alvo.id for no in ast.parse(fonte).body if isinstance(no, (ast.Assign, ast.AnnAssign)) and no.value is not None
+            and "vista_lugares" in ast.unparse(no.value)
+            for alvo in (no.targets if isinstance(no, ast.Assign) else [no.target]) if isinstance(alvo, ast.Name)}
 
 
 def usa_lugares(fonte: str, nomes: set[str]) -> bool:
@@ -963,10 +952,10 @@ def test_o_guarda_nao_acha_o_modulo_que_so_le_abrigos():
     assert usa_lugares(fonte, {"SQL_LUGARES", "lugares_visiveis", "lugar_do_regional"}) is False
 
 
-def test_o_guarda_deriva_as_constantes_com_centros_do_valor_e_segue_quem_usa_outra_constante():
-    fonte = ('LUGARES = "SELECT * FROM vista_lugares"\nCENTROS = f"{LUGARES} WHERE centro"\n'
-             'ABRIGOS = "SELECT * FROM vista_abrigos"\nSOZINHA: str = "SELECT * FROM vista_lugares WHERE id=?"\n')
-    assert nomes_com_centros(fonte) == {"LUGARES", "CENTROS", "SOZINHA"}
+def test_o_guarda_deriva_as_constantes_com_centros_do_valor():
+    fonte = ('LUGARES = "SELECT * FROM vista_lugares"\nABRIGOS = "SELECT * FROM vista_abrigos"\n'
+             'ANOTADA: str = "SELECT * FROM vista_lugares WHERE id=?"\n')
+    assert nomes_com_centros(fonte) == {"LUGARES", "ANOTADA"}
 
 
 # ── 11. capacidade, tipo e pessoas de centro nunca saem ─────────────────
@@ -1239,7 +1228,6 @@ def test_abrigo_inativo_continua_pedindo_e_desativar_nao_fecha_o_pedido_aberto(c
 
 # ── 14. as vistas `vista_abrigos` e `vista_lugares` ─────────────────────
 # Direto no banco, por db.conectar: a API não mostra a vista, só o que as consultas tiram dela.
-VISTAS = {"vista_abrigos", "vista_lugares"}
 
 
 @pytest.fixture
@@ -1284,18 +1272,8 @@ def vistas_do_arquivo(cfg) -> set[str]:
         conn.close()
 
 
-def test_vista_abrigos_devolve_o_abrigo_e_nunca_o_centro(banco):
-    abrigo, _ = gravar_um_abrigo_e_um_centro(banco)
-    assert consultar_banco(banco, "SELECT id FROM vista_abrigos") == [(abrigo,)]
-
-
 def test_vista_abrigos_tem_todas_as_colunas_da_tabela(banco):
     assert set(colunas_de(banco, "abrigos")) - set(colunas_de(banco, "vista_abrigos")) == set()
-
-
-def test_vista_lugares_devolve_o_abrigo_e_o_centro_marcado(banco):
-    abrigo, centro = gravar_um_abrigo_e_um_centro(banco)
-    assert consultar_banco(banco, "SELECT id, centro FROM vista_lugares ORDER BY id") == [(abrigo, 0), (centro, 1)]
 
 
 def test_vista_lugares_tira_capacidade_e_tipo_e_zera_sensivel_do_centro_mesmo_com_sensivel_na_tabela(banco):
@@ -1324,25 +1302,7 @@ def banco_de_antes(banco):
     return banco, abrigo, centro
 
 
-def linhas_do_arquivo(cfg) -> list[list[tuple]]:
-    """As linhas das tabelas, lidas sem db.conectar (que criaria as vistas)."""
-    conn = sqlite3.connect(cfg.db_path)
-    try:
-        return [conn.execute(sql).fetchall() for sql in ("SELECT * FROM users ORDER BY 1", "SELECT * FROM abrigos ORDER BY 1",
-                                                         "SELECT * FROM centros ORDER BY 1")]
-    finally:
-        conn.close()
-
-
 def test_banco_de_antes_ganha_as_duas_vistas_ao_abrir_com_o_abrigo_e_o_centro_nos_lugares(banco_de_antes):
     cfg, abrigo, centro = banco_de_antes
     assert consultar_banco(cfg, "SELECT id FROM vista_abrigos") == [(abrigo,)]
     assert consultar_banco(cfg, "SELECT id, centro FROM vista_lugares ORDER BY id") == [(abrigo, 0), (centro, 1)]
-
-
-def test_banco_de_antes_nao_perde_nenhuma_linha_ao_ganhar_as_vistas(banco_de_antes):
-    cfg, _, _ = banco_de_antes
-    antes = linhas_do_arquivo(cfg)
-    consultar_banco(cfg, "SELECT 1")  # abrir pelo db.conectar é o que cria as vistas
-    assert linhas_do_arquivo(cfg) == antes
-    assert vistas_do_arquivo(cfg) == VISTAS

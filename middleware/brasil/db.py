@@ -161,8 +161,8 @@ CREATE TABLE IF NOT EXISTS centros (
     abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
     origem TEXT DEFAULT 'brasil'
 );
--- toda leitura de `abrigos` passa por uma destas vistas (ADR 0013). IF NOT EXISTS não atualiza a vista de um banco que já
--- a tem: mudar uma delas pede DROP VIEW antes do CREATE, com autorização
+-- toda leitura de `abrigos` passa por uma destas vistas (ADR 0013), menos a cópia do merge. IF NOT EXISTS não atualiza a
+-- vista de um banco que já a tem: mudar uma delas pede DROP VIEW antes do CREATE, com autorização
 -- só os abrigos, o padrão
 CREATE VIEW IF NOT EXISTS vista_abrigos AS
 SELECT * FROM abrigos WHERE id NOT IN (SELECT abrigo_id FROM centros);
