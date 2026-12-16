@@ -88,7 +88,7 @@ def regionais_teste(cfg):
             conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
                              [(uid, m) for m in COBERTURA_TESTE.get(perfil, ())])
         for perfil, nome in APROVACAO_TESTE.items():
-            a = conn.execute("SELECT id, municipio_ibge FROM abrigos WHERE nome=? AND sensivel=1", (nome,)).fetchone()
+            a = conn.execute("SELECT id, municipio_ibge FROM vista_abrigos WHERE nome=? AND sensivel=1", (nome,)).fetchone()
             aprovar(conn, ids[perfil], a["id"], a["municipio_ibge"], admin)
         conn.commit()
     finally:
@@ -190,11 +190,11 @@ def abrigos_teste(cfg, agora) -> dict:
     conn = db.conectar(cfg)
     try:
         ids = (*gestores.values(), rotas.dev_usuario("regional")["id"])
-        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?,?))
-                        OR fonte_abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?,?))""", ids + ids)
+        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))
+                        OR fonte_abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))""", ids + ids)
         for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
                        "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
-            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?,?))", t=tabela), ids)
+            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))", t=tabela), ids)
         conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?,?)", ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
         for a in ABRIGOS_TESTE:
@@ -267,7 +267,7 @@ def pedidos_teste(cfg, centro: int):
     regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
     conn = db.conectar(cfg)
     try:
-        abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM abrigos WHERE gestor_id IN (?,?)",
+        abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM vista_abrigos WHERE gestor_id IN (?,?)",
                                                            (rotas.dev_usuario("gestor")["id"], gestor2["id"]))}
         escola, municipal = abrigo["Ginásio da Escola Estadual Fictícia"], abrigo["Ginásio Municipal de Teste"]
         eldorado, casa = abrigo["Escola Fictícia de Eldorado do Sul"], abrigo["Casa de Acolhimento de Teste"]

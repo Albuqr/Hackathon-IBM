@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db
-from .abrigos import LUGARES, PAPEL, SQL_CENTRO_INATIVO
+from .abrigos import PAPEL, SQL_CENTRO_INATIVO
 from .acesso import GEREM_CENTROS, Acesso
 from .cobertura import abrigo_do_regional, centro_de, lugar_do_gestor, lugar_do_regional, lugares_visiveis
 from .config import Config
@@ -43,10 +43,10 @@ SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_LISTA = (
     "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
     "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
-    f"p.fonte_tipo, p.fonte_abrigo_id, (SELECT o.nome FROM {LUGARES} o WHERE o.id = p.fonte_abrigo_id) AS fonte_abrigo_nome, "
+    "p.fonte_tipo, p.fonte_abrigo_id, (SELECT o.nome FROM vista_lugares o WHERE o.id = p.fonte_abrigo_id) AS fonte_abrigo_nome, "
     "p.fonte_nome, p.criado_em, p.enviado_em, "
     "p.escalado_em, p.recebido_em, p.fechado_em "
-    f"FROM pedidos p JOIN {LUGARES} a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
+    "FROM pedidos p JOIN vista_lugares a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
     "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
     "WHERE (:pedido IS NULL OR p.id = :pedido) AND (:abrigo IS NULL OR p.abrigo_id = :abrigo) "
     "AND (:so_ativos = 0 OR p.estado IN ('aberto','escalado','a_caminho')) ORDER BY p.id"

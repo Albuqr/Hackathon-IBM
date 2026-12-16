@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 # a aprovação vale para o abrigo ainda sensível e no município em que foi dada
 _SQL_APROVACOES = (
     "SELECT ap.regional_id, ap.abrigo_id FROM abrigo_aprovacoes ap "
-    "JOIN abrigos a ON a.id = ap.abrigo_id AND a.sensivel = 1 AND a.municipio_ibge = ap.municipio_ibge"
+    "JOIN vista_abrigos a ON a.id = ap.abrigo_id AND a.sensivel = 1 AND a.municipio_ibge = ap.municipio_ibge"
 )
 # a mudança de endereço mais recente depois da aprovação e da última conferência do par (Q9, Q10): o admin vê e
 # decide se revoga ou mantém

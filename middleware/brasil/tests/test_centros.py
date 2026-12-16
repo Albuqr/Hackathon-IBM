@@ -6,12 +6,14 @@ de `gestor` e `gestor2`. O banco é lido (ou preparado) só onde a API não most
 foi gravado em `abrigos` e a linha "mal vista" do teste de exclusão."""
 import ast
 import re
+import sqlite3
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from middleware.brasil import db
+from middleware.brasil.config import carregar
 
 from . import test_pedidos
 from .test_pedidos import (CANOAS, DOADOR, POA, PONTOS, agua_sobrando_na_origem, agua_urgente_no_destino, cobrir, como,
@@ -775,57 +777,196 @@ def test_gestor_dono_da_linha_do_centro_nao_o_edita_pela_rota_do_abrigo(centro_m
     assert ler(c, c.reg, c.centro).json()["nome"] == NOME
 
 
-# ── 10. toda consulta a `abrigos` foi conferida ────────────────────────
+# ── 10. toda consulta a `abrigos` passa por uma vista ───────────────────
 MODULOS = Path(__file__).resolve().parent.parent
-CONSULTA_DIRETA = re.compile(r"""\b(DELETE\s+FROM|FROM|JOIN|INTO|UPDATE)[\s"']+(?:\w+\.)?abrigos\b""", re.IGNORECASE)
-# (módulo, tipo) -> (quantas vezes, por que é seguro para o centro). A semente (semear_teste.py) fica de fora. Uma
-# consulta direta a mais, em qualquer módulo, falha o teste: quem a escreve decide, e registra aqui, se o centro entra.
+TABELA = r"""[\s"'`]+(?:\w+\.)?abrigos\b"""
+ESCRITA = re.compile(r"\b(INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)" + TABELA,
+                     re.IGNORECASE)
+# FROM e JOIN, e a lista com vírgula (`FROM pedidos p, abrigos a`); o subselect também cai aqui, é outro FROM
+LEITURA = re.compile(r"\b(?:FROM|JOIN)" + TABELA + r"|\bFROM\s+(?:\w+(?:\s+(?:AS\s+)?\w+)?\s*,\s*)+abrigos\b",
+                     re.IGNORECASE)
+# a única leitura direta que existe: a definição das duas vistas, no esquema do db.py
+VISTAS_DO_ESQUEMA = re.compile(r"CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+vista_(?:abrigos|lugares)\s+AS\b.*?;",
+                               re.IGNORECASE | re.DOTALL)
+# (módulo, tipo) -> (quantas vezes, por que é seguro para o centro). Só escrita: vista não grava. Uma escrita a mais, em
+# qualquer módulo (a semente incluída), falha o teste: quem a escreve decide, e registra aqui, se o centro entra.
 DIRETAS = {
-    ("abrigos.py", "FROM"): (2, "ABRIGOS (sem os centros, o padrão) e LUGARES (com eles): o filtro único"),
     ("abrigos.py", "INTO"): (1, "criar_abrigo: a linha é do gestor, nunca marcada em `centros`"),
     ("abrigos.py", "UPDATE"): (2, "editar_abrigo e dev_verificar: só chegam à linha por abrigo_do_gestor, que recusa o centro"),
-    ("aprovacoes.py", "JOIN"): (1, "só abrigo sensível, e o centro nunca é sensível"),
     ("centros.py", "INTO"): (1, "criar_centro: a linha de `abrigos` e a marca em `centros`, na mesma transação"),
     ("centros.py", "UPDATE"): (1, "editar_centro: depois de centro_de, que só deixa passar centro"),
     ("cobertura.py", "UPDATE"): (1, "verificar: a linha vem de abrigo_do_regional, que recusa o centro com 404"),
+    ("semear_teste.py", "INTO"): (1, "cria os abrigos de teste, que nunca são centro; o centro nasce em centros.criar"),
+    ("semear_teste.py", "DELETE FROM"): (1, "recria os abrigos de teste: apaga os de `gestor` e `gestor2` e os centros do `regional`"),
 }
-NOMES_QUE_INCLUEM_CENTROS = {"LUGARES", "SQL_LUGAR", "SQL_LUGARES", "SQL_CENTROS", "SQL_CENTRO_INATIVO", "lugares_visiveis",
-                             "lugar_do_regional"}
-# Módulo -> por que lê os lugares (abrigos e centros). Escolher LUGARES em vez de ABRIGOS é o que deixa o centro entrar.
+# Funções de cobertura.py que devolvem lugares (abrigos e centros); as constantes de consulta que
+# trazem os centros saem de abrigos.py, ver `nomes_com_centros`.
+FUNCOES_COM_CENTROS = {"lugares_visiveis", "lugar_do_regional"}
+# Módulo -> por que lê os lugares (abrigos e centros). Escolher `vista_lugares` em vez de `vista_abrigos` é o que deixa
+# o centro entrar.
 LEEM_LUGARES = {
-    "abrigos.py": "define LUGARES e as consultas prontas a partir dele",
+    "abrigos.py": "define as consultas prontas sobre `vista_lugares`",
     "centros.py": "o centro é o objeto do módulo: lista, lê e confere o centro",
     "cobertura.py": "visão do Regional: abrigos de um lado, centros do outro",
+    "db.py": "define as duas vistas no esquema",
     "pedidos.py": "nome do destino e da origem do pedido: o centro entra como lugar",
+    "semear_teste.py": "apaga também os centros do `regional` e o que depende deles: precisa ver abrigos e centros",
 }
 
 
-def consultas_diretas_a_abrigos() -> dict[tuple[str, str], int]:
-    """Cada uso literal da tabela (FROM, JOIN, INTO, UPDATE, DELETE FROM) nas strings de cada módulo, fora a semente."""
+def textos(fonte: str) -> list[str]:
+    """Os textos literais de um módulo (as partes fixas de f-string também)."""
+    return [no.value for no in ast.walk(ast.parse(fonte)) if isinstance(no, ast.Constant) and isinstance(no.value, str)]
+
+
+def leituras_de_abrigos(fonte: str, esquema: bool = False) -> int:
+    """Quantas vezes o módulo lê a tabela `abrigos` direto. Com `esquema`, as duas vistas do db.py ficam de fora."""
+    total = 0
+    for texto in textos(fonte):
+        if esquema:
+            texto = VISTAS_DO_ESQUEMA.sub(" ", texto)
+        total += len(LEITURA.findall(ESCRITA.sub(" ", texto)))  # sem a escrita, `DELETE FROM abrigos` não é leitura
+    return total
+
+
+def escritas_em_abrigos(fonte: str) -> Counter:
+    """Cada escrita na tabela `abrigos` do módulo, por tipo: INTO, UPDATE ou DELETE FROM."""
     usos = Counter()
-    for p in MODULOS.glob("*.py"):
-        if p.name == "semear_teste.py":
-            continue
-        for no in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
-            if isinstance(no, ast.Constant) and isinstance(no.value, str):
-                usos.update((p.name, " ".join(m.group(1).upper().split())) for m in CONSULTA_DIRETA.finditer(no.value))
-    return dict(usos)
+    for texto in textos(fonte):
+        for m in ESCRITA.finditer(texto):
+            inicio = m.group(1).split()[0].upper()
+            usos["INTO" if inicio in ("INSERT", "REPLACE") else "UPDATE" if inicio == "UPDATE" else "DELETE FROM"] += 1
+    return usos
+
+
+def nomes_com_centros(fonte: str) -> set[str]:
+    """As constantes do topo do módulo cujo valor nomeia `vista_lugares`, direto ou por outra constante assim."""
+    valores = {}
+    for no in ast.parse(fonte).body:
+        if isinstance(no, ast.Assign) and all(isinstance(a, ast.Name) for a in no.targets):
+            valores.update({a.id: no.value for a in no.targets})
+        elif isinstance(no, ast.AnnAssign) and isinstance(no.target, ast.Name) and no.value is not None:
+            valores[no.target.id] = no.value
+    nomes: set[str] = set()
+    while True:
+        novos = {n for n, v in valores.items() if n not in nomes and any(
+            isinstance(x, ast.Constant) and isinstance(x.value, str) and "vista_lugares" in x.value
+            or isinstance(x, ast.Name) and x.id in nomes for x in ast.walk(v))}
+        if not novos:
+            return nomes
+        nomes |= novos
+
+
+def usa_lugares(fonte: str, nomes: set[str]) -> bool:
+    """Um texto do módulo nomeia `vista_lugares`, ou o módulo usa um dos `nomes` que trazem os centros."""
+    if any("vista_lugares" in t for t in textos(fonte)):
+        return True
+    return any(isinstance(no, ast.Name) and no.id in nomes
+               or isinstance(no, ast.Attribute) and no.attr in nomes
+               or isinstance(no, ast.alias) and no.name in nomes
+               for no in ast.walk(ast.parse(fonte)))
+
+
+def fontes_dos_modulos() -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(MODULOS.glob("*.py"))}
+
+
+def leituras_diretas_por_modulo() -> dict[str, int]:
+    achadas = {nome: leituras_de_abrigos(fonte, esquema=nome == "db.py") for nome, fonte in fontes_dos_modulos().items()}
+    return {nome: quantas for nome, quantas in achadas.items() if quantas}
+
+
+def escritas_por_modulo() -> dict[tuple[str, str], int]:
+    return {(nome, tipo): quantas for nome, fonte in fontes_dos_modulos().items()
+            for tipo, quantas in escritas_em_abrigos(fonte).items()}
+
+
+def nomes_que_incluem_centros(fontes: dict[str, str]) -> set[str]:
+    return nomes_com_centros(fontes["abrigos.py"]) | FUNCOES_COM_CENTROS
 
 
 def modulos_que_usam_lugares() -> set[str]:
-    def usa(no) -> bool:
-        return (isinstance(no, ast.Name) and no.id in NOMES_QUE_INCLUEM_CENTROS
-                or isinstance(no, ast.Attribute) and no.attr in NOMES_QUE_INCLUEM_CENTROS
-                or isinstance(no, ast.alias) and no.name in NOMES_QUE_INCLUEM_CENTROS)
-    return {p.name for p in MODULOS.glob("*.py") if any(usa(n) for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))))}
+    fontes = fontes_dos_modulos()
+    nomes = nomes_que_incluem_centros(fontes)
+    return {nome for nome, fonte in fontes.items() if usa_lugares(fonte, nomes)}
 
 
-def test_as_consultas_diretas_a_tabela_abrigos_sao_exatamente_as_conferidas():
-    assert consultas_diretas_a_abrigos() == {chave: quantas for chave, (quantas, _) in DIRETAS.items()}
+def test_nenhum_modulo_le_a_tabela_abrigos_direto_so_as_vistas():
+    assert leituras_diretas_por_modulo() == {}
+
+
+def test_as_escritas_na_tabela_abrigos_sao_exatamente_as_conferidas():
+    assert escritas_por_modulo() == {chave: quantas for chave, (quantas, _) in DIRETAS.items()}
 
 
 def test_so_os_modulos_conferidos_leem_os_lugares_com_os_centros():
     assert sorted(modulos_que_usam_lugares()) == sorted(LEEM_LUGARES)
+
+
+def test_as_consultas_de_abrigos_py_que_trazem_os_centros_sao_achadas_pelo_valor():
+    assert nomes_com_centros(fontes_dos_modulos()["abrigos.py"]) != set()
+
+
+# o próprio guarda, com módulos de mentira: a leitura direta reprova e a leitura pela vista passa
+@pytest.mark.parametrize("fonte", [
+    pytest.param('SQL = "SELECT * FROM abrigos WHERE id=?"', id="from"),
+    pytest.param('SQL = "SELECT 1 FROM pedidos p JOIN abrigos a ON a.id = p.abrigo_id"', id="join"),
+    pytest.param('SQL = "SELECT 1 FROM pedidos WHERE abrigo_id IN (SELECT id FROM abrigos WHERE uf=?)"', id="subselect"),
+    pytest.param('SQL = "SELECT 1 FROM pedidos p, abrigos a WHERE a.id = p.abrigo_id"', id="virgula_depois"),
+    pytest.param('SQL = "SELECT 1 FROM abrigos a, pedidos p WHERE a.id = p.abrigo_id"', id="virgula_antes"),
+    pytest.param('SQL = "UPDATE abrigos SET nome=(SELECT nome FROM abrigos WHERE id=1) WHERE id=2"', id="dentro_de_escrita"),
+    pytest.param('SQL = f"SELECT * FROM main.abrigos WHERE gestor_id={gestor}"', id="f_string_com_esquema"),
+])
+def test_o_guarda_reprova_a_leitura_direta_da_tabela(fonte):
+    assert leituras_de_abrigos(fonte) == 1
+
+
+@pytest.mark.parametrize("fonte", [
+    pytest.param('SQL = "SELECT * FROM vista_abrigos WHERE id=?"', id="vista_abrigos"),
+    pytest.param('SQL = "SELECT * FROM vista_lugares l JOIN centros c ON c.abrigo_id = l.id"', id="vista_lugares"),
+    pytest.param('SQL = "SELECT 1 FROM pedidos p, vista_abrigos a WHERE a.id = p.abrigo_id"', id="vista_em_lista"),
+    pytest.param('SQL = "INSERT INTO abrigos (nome) VALUES (?)"', id="insert"),
+    pytest.param('SQL = "UPDATE abrigos SET nome=? WHERE id=?"', id="update"),
+    pytest.param('SQL = "DELETE FROM abrigos WHERE id=?"', id="delete"),
+])
+def test_o_guarda_aceita_a_leitura_pela_vista_e_nao_confunde_escrita_com_leitura(fonte):
+    assert leituras_de_abrigos(fonte) == 0
+
+
+def test_o_guarda_conta_cada_escrita_na_tabela_por_tipo():
+    fonte = ('A = "INSERT INTO abrigos (nome) VALUES (?)"\nB = "UPDATE abrigos SET nome=?"\n'
+             'C = "DELETE FROM abrigos WHERE id=?"\nD = "SELECT * FROM vista_abrigos"')
+    assert escritas_em_abrigos(fonte) == {"INTO": 1, "UPDATE": 1, "DELETE FROM": 1}
+
+
+def test_o_guarda_so_perdoa_a_leitura_direta_dentro_das_duas_vistas_do_esquema():
+    esquema = ('ESQUEMA = """CREATE VIEW IF NOT EXISTS vista_abrigos AS SELECT * FROM abrigos WHERE id NOT IN '
+               '(SELECT abrigo_id FROM centros);\n'
+               'CREATE VIEW IF NOT EXISTS vista_lugares AS SELECT l.id FROM abrigos l LEFT JOIN centros c ON c.abrigo_id = l.id;\n'
+               'CREATE VIEW IF NOT EXISTS vista_outra AS SELECT * FROM abrigos;"""')
+    assert leituras_de_abrigos(esquema, esquema=True) == 1  # só a vista que não é uma das duas
+    assert leituras_de_abrigos(esquema) == 3  # fora do db.py, nenhuma é perdoada
+
+
+@pytest.mark.parametrize("fonte", [
+    pytest.param('SQL = "SELECT * FROM vista_lugares WHERE id=?"', id="texto_com_a_vista"),
+    pytest.param('SQL_X = "SELECT 1"\nusa = SQL_LUGARES', id="nome_de_constante"),
+    pytest.param('from .abrigos import lugares_visiveis', id="importa_funcao"),
+    pytest.param('x = abrigos.lugar_do_regional(conn, 1)', id="atributo_de_funcao"),
+])
+def test_o_guarda_acha_o_modulo_que_traz_os_centros(fonte):
+    assert usa_lugares(fonte, {"SQL_LUGARES", "lugares_visiveis", "lugar_do_regional"}) is True
+
+
+def test_o_guarda_nao_acha_o_modulo_que_so_le_abrigos():
+    fonte = 'from .abrigos import SQL_ABRIGO\nSQL = "SELECT * FROM vista_abrigos WHERE id=?"'
+    assert usa_lugares(fonte, {"SQL_LUGARES", "lugares_visiveis", "lugar_do_regional"}) is False
+
+
+def test_o_guarda_deriva_as_constantes_com_centros_do_valor_e_segue_quem_usa_outra_constante():
+    fonte = ('LUGARES = "SELECT * FROM vista_lugares"\nCENTROS = f"{LUGARES} WHERE centro"\n'
+             'ABRIGOS = "SELECT * FROM vista_abrigos"\nSOZINHA: str = "SELECT * FROM vista_lugares WHERE id=?"\n')
+    assert nomes_com_centros(fonte) == {"LUGARES", "CENTROS", "SOZINHA"}
 
 
 # ── 11. capacidade, tipo e pessoas de centro nunca saem ─────────────────
@@ -1094,3 +1235,114 @@ def test_abrigo_inativo_continua_pedindo_e_desativar_nao_fecha_o_pedido_aberto(c
     assert fila(c, c.gb, c.b, "agua") == [("aberto", 300)]
     marcar(c, c.gb, c.b, "colchoes", "precisa", 20)
     assert fila(c, c.gb, c.b, "colchoes") == [("aberto", 20)]
+
+
+# ── 14. as vistas `vista_abrigos` e `vista_lugares` ─────────────────────
+# Direto no banco, por db.conectar: a API não mostra a vista, só o que as consultas tiram dela.
+VISTAS = {"vista_abrigos", "vista_lugares"}
+
+
+@pytest.fixture
+def banco(ambiente):
+    return carregar()
+
+
+def consultar_banco(cfg, sql, *params) -> list[tuple]:
+    conn = db.conectar(cfg)
+    try:
+        return [tuple(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+def colunas_de(cfg, nome) -> list[str]:
+    return [r[1] for r in consultar_banco(cfg, f"PRAGMA table_info({nome})")]
+
+
+def gravar_um_abrigo_e_um_centro(cfg) -> tuple[int, int]:
+    """Um abrigo (80 vagas, temporário) e um centro (999 vagas, permanente), os dois com sensivel=1 na tabela."""
+    conn = db.conectar(cfg)
+    try:
+        gestor = conn.execute("INSERT INTO users (email, password_hash, role, name) "
+                              "VALUES ('gestor@br.org','h','gestor_abrigo','G')").lastrowid
+        sql = ("INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo, sensivel) "
+               "VALUES (?,?,-30.03,-51.22,4314902,'RS',?,?,1)")
+        abrigo = conn.execute(sql, (gestor, "Abrigo Fictício", 80, "temporario")).lastrowid
+        centro = conn.execute(sql, (gestor, "Centro Fictício", 999, "permanente")).lastrowid
+        conn.execute("INSERT INTO centros (abrigo_id) VALUES (?)", (centro,))
+        conn.commit()
+        return abrigo, centro
+    finally:
+        conn.close()
+
+
+def vistas_do_arquivo(cfg) -> set[str]:
+    conn = sqlite3.connect(cfg.db_path)  # sem db.conectar: abrir por ele já cria as vistas
+    try:
+        return {nome for (nome,) in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")}
+    finally:
+        conn.close()
+
+
+def test_vista_abrigos_devolve_o_abrigo_e_nunca_o_centro(banco):
+    abrigo, _ = gravar_um_abrigo_e_um_centro(banco)
+    assert consultar_banco(banco, "SELECT id FROM vista_abrigos") == [(abrigo,)]
+
+
+def test_vista_abrigos_tem_todas_as_colunas_da_tabela(banco):
+    assert set(colunas_de(banco, "abrigos")) - set(colunas_de(banco, "vista_abrigos")) == set()
+
+
+def test_vista_lugares_devolve_o_abrigo_e_o_centro_marcado(banco):
+    abrigo, centro = gravar_um_abrigo_e_um_centro(banco)
+    assert consultar_banco(banco, "SELECT id, centro FROM vista_lugares ORDER BY id") == [(abrigo, 0), (centro, 1)]
+
+
+def test_vista_lugares_tira_capacidade_e_tipo_e_zera_sensivel_do_centro_mesmo_com_sensivel_na_tabela(banco):
+    _, centro = gravar_um_abrigo_e_um_centro(banco)
+    assert consultar_banco(banco, "SELECT sensivel FROM abrigos WHERE id=?", centro) == [(1,)]
+    assert consultar_banco(banco, "SELECT capacidade, tipo, sensivel FROM vista_lugares WHERE id=?", centro) == [(None, None, 0)]
+
+
+def test_vista_lugares_mantem_capacidade_tipo_e_sensivel_do_abrigo(banco):
+    abrigo, _ = gravar_um_abrigo_e_um_centro(banco)
+    assert consultar_banco(banco, "SELECT capacidade, tipo, sensivel FROM vista_lugares WHERE id=?", abrigo) == [
+        (80, "temporario", 1)]
+
+
+@pytest.fixture
+def banco_de_antes(banco):
+    """Um brasil.db como era antes das vistas: as tabelas, um abrigo e um centro, e nenhuma vista."""
+    abrigo, centro = gravar_um_abrigo_e_um_centro(banco)
+    conn = sqlite3.connect(banco.db_path)
+    conn.execute("DROP VIEW IF EXISTS vista_lugares")
+    conn.execute("DROP VIEW IF EXISTS vista_abrigos")
+    conn.commit()
+    conn.close()
+    assert vistas_do_arquivo(banco) == set()
+    db._prontos.clear()  # a API que sobe de novo abre o arquivo como quem nunca o abriu
+    return banco, abrigo, centro
+
+
+def linhas_do_arquivo(cfg) -> list[list[tuple]]:
+    """As linhas das tabelas, lidas sem db.conectar (que criaria as vistas)."""
+    conn = sqlite3.connect(cfg.db_path)
+    try:
+        return [conn.execute(sql).fetchall() for sql in ("SELECT * FROM users ORDER BY 1", "SELECT * FROM abrigos ORDER BY 1",
+                                                         "SELECT * FROM centros ORDER BY 1")]
+    finally:
+        conn.close()
+
+
+def test_banco_de_antes_ganha_as_duas_vistas_ao_abrir_com_o_abrigo_e_o_centro_nos_lugares(banco_de_antes):
+    cfg, abrigo, centro = banco_de_antes
+    assert consultar_banco(cfg, "SELECT id FROM vista_abrigos") == [(abrigo,)]
+    assert consultar_banco(cfg, "SELECT id, centro FROM vista_lugares ORDER BY id") == [(abrigo, 0), (centro, 1)]
+
+
+def test_banco_de_antes_nao_perde_nenhuma_linha_ao_ganhar_as_vistas(banco_de_antes):
+    cfg, _, _ = banco_de_antes
+    antes = linhas_do_arquivo(cfg)
+    consultar_banco(cfg, "SELECT 1")  # abrir pelo db.conectar é o que cria as vistas
+    assert linhas_do_arquivo(cfg) == antes
+    assert vistas_do_arquivo(cfg) == VISTAS

@@ -6,9 +6,8 @@ abrigo de outro gestor responde 404 (não revela que existe). A verificação de
 
 `abrigo_do_gestor` é reusado pelos módulos de abrigados e estoque.
 
-Um centro de distribuição é uma linha de `abrigos` marcada em `centros` (ADR 0013), e o filtro mora aqui: os outros
-módulos leem de ABRIGOS (sem os centros, o padrão) ou de LUGARES (com eles), não da tabela. As exceções são a semente de
-teste e aprovacoes.py, que este módulo importa e que só lê abrigo sensível.
+Um centro de distribuição é uma linha de `abrigos` marcada em `centros` (ADR 0013). O filtro mora no esquema (db.py): toda
+leitura passa por `vista_abrigos` (sem os centros, o padrão) ou por `vista_lugares` (com eles); só se grava na tabela.
 """
 import math
 from datetime import datetime, timezone
@@ -28,31 +27,20 @@ KM_MAPA = 10  # o mapa da tela do abrigo mostra as crises a até ~10 km dele, pa
 KM_MALHA = 40  # e o fundo (municípios e UFs) até ~40 km, para cobrir a tela no zoom inicial
 CAMPOS_CRISE_MAPA = ("id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao")
 
-ABRIGOS = "(SELECT * FROM abrigos WHERE id NOT IN (SELECT abrigo_id FROM centros))"
-# abrigos e centros, com a coluna `centro`; o centro sai sem capacidade nem tipo, para nunca entrar numa soma, e nunca
-# é sensível
-LUGARES = (
-    "(SELECT l.id, l.gestor_id, l.nome, l.endereco, l.lat, l.lon, l.municipio_ibge, l.uf, l.ativo, l.verificado, "
-    "l.verificado_em, l.criado_em, c.abrigo_id IS NOT NULL AS centro, "
-    "CASE WHEN c.abrigo_id IS NULL THEN l.capacidade END AS capacidade, "
-    "CASE WHEN c.abrigo_id IS NULL THEN l.tipo END AS tipo, "
-    "CASE WHEN c.abrigo_id IS NULL THEN l.sensivel ELSE 0 END AS sensivel "
-    "FROM abrigos l LEFT JOIN centros c ON c.abrigo_id = l.id)"
-)
 SQL_ABRIGO = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
-    f"verificado, verificado_em, criado_em FROM {ABRIGOS} WHERE id=?"
+    "verificado, verificado_em, criado_em FROM vista_abrigos WHERE id=?"
 )
 SQL_MEUS = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
-    f"verificado, verificado_em, criado_em FROM {ABRIGOS} WHERE gestor_id=? ORDER BY id"
+    "verificado, verificado_em, criado_em FROM vista_abrigos WHERE gestor_id=? ORDER BY id"
 )
-SQL_LUGAR = f"SELECT * FROM {LUGARES} WHERE id=?"
-SQL_LUGARES = f"SELECT * FROM {LUGARES} ORDER BY nome, id"
-SQL_CENTROS = f"SELECT * FROM {LUGARES} WHERE centro ORDER BY nome, id"
-SQL_CENTRO_INATIVO = f"SELECT 1 FROM {LUGARES} WHERE id=? AND centro AND NOT ativo"
-SQL_SENSIVEIS = f"SELECT id, nome, municipio_ibge, uf, ativo FROM {ABRIGOS} WHERE sensivel = 1"
-SQL_MUNICIPIO_SENSIVEL = f"SELECT municipio_ibge FROM {ABRIGOS} WHERE id=? AND sensivel=1"
+SQL_LUGAR = "SELECT * FROM vista_lugares WHERE id=?"
+SQL_LUGARES = "SELECT * FROM vista_lugares ORDER BY nome, id"
+SQL_CENTROS = "SELECT * FROM vista_lugares WHERE centro ORDER BY nome, id"
+SQL_CENTRO_INATIVO = "SELECT 1 FROM vista_lugares WHERE id=? AND centro AND NOT ativo"
+SQL_SENSIVEIS = "SELECT id, nome, municipio_ibge, uf, ativo FROM vista_abrigos WHERE sensivel = 1"
+SQL_MUNICIPIO_SENSIVEL = "SELECT municipio_ibge FROM vista_abrigos WHERE id=? AND sensivel=1"
 
 
 class DadosAbrigo(BaseModel):

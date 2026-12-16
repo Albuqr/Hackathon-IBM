@@ -156,11 +156,24 @@ CREATE TABLE IF NOT EXISTS abrigos (
     criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
     origem TEXT DEFAULT 'brasil'
 );
--- centro de distribuição (ADR 0013): a linha de `abrigos` que é um centro; quem lê `abrigos` passa por abrigos.py
+-- centro de distribuição (ADR 0013): a linha de `abrigos` que é um centro
 CREATE TABLE IF NOT EXISTS centros (
     abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
     origem TEXT DEFAULT 'brasil'
 );
+-- toda leitura de `abrigos` passa por uma destas vistas (ADR 0013). IF NOT EXISTS não atualiza a vista de um banco que já
+-- a tem: mudar uma delas pede DROP VIEW antes do CREATE, com autorização
+-- só os abrigos, o padrão
+CREATE VIEW IF NOT EXISTS vista_abrigos AS
+SELECT * FROM abrigos WHERE id NOT IN (SELECT abrigo_id FROM centros);
+-- abrigos e centros; o centro sai sem capacidade nem tipo, para nunca entrar numa soma, e nunca é sensível
+CREATE VIEW IF NOT EXISTS vista_lugares AS
+SELECT l.id, l.gestor_id, l.nome, l.endereco, l.lat, l.lon, l.municipio_ibge, l.uf, l.ativo, l.verificado,
+    l.verificado_em, l.criado_em, c.abrigo_id IS NOT NULL AS centro,
+    CASE WHEN c.abrigo_id IS NULL THEN l.capacidade END AS capacidade,
+    CASE WHEN c.abrigo_id IS NULL THEN l.tipo END AS tipo,
+    CASE WHEN c.abrigo_id IS NULL THEN l.sensivel ELSE 0 END AS sensivel
+FROM abrigos l LEFT JOIN centros c ON c.abrigo_id = l.id;
 CREATE TABLE IF NOT EXISTS abrigo_crises (
     abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
     crisis_id TEXT NOT NULL,
