@@ -10,6 +10,8 @@ from middleware.brasil import db
 from middleware.brasil.config import carregar
 from middleware.brasil.merge_brasil import _preparar_crisis, unir
 
+from .test_indices import NOMES
+
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
@@ -332,6 +334,19 @@ def test_banco_unido_ganha_as_vistas_quando_a_api_o_abre_e_o_centro_so_aparece_e
         unido.close()
     assert [tuple(r) for r in abrigos] == [("Abrigo Fictício",)]
     assert [tuple(r) for r in lugares] == [("Abrigo Fictício", 0, 80, 0), ("Centro Fictício Norte", 1, None, 0)]
+
+
+def test_banco_unido_ganha_os_indices_quando_a_api_o_abre(bancos):
+    """ADR 0016: o merge só copia tabelas; os `CREATE INDEX IF NOT EXISTS` rodam quando db.conectar abre o banco unido."""
+    crisis, brasil = bancos
+    unir(crisis, brasil)
+    db._prontos.clear()
+    unido = db.conectar(replace(carregar(), db_path=crisis))
+    try:
+        existentes = {r[0] for r in unido.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    finally:
+        unido.close()
+    assert set(NOMES) <= existentes
 
 
 def test_ident_valida_e_coloca_aspas():

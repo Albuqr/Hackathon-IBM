@@ -5,9 +5,6 @@ Achados adiados desta branch.
 **Relatórios e totais da Área sem capacidade nem pessoas de centro**
 Capacidade e pessoas de centro nunca entram em soma nenhuma (ADR 0013). A `regional-relatorios` mostra o centro sem essas duas colunas e fora do total, e os totais da Área (fatia 3) somam só abrigos. A lista de "não verificados" da Área e o mapa público também precisam deixar os centros de fora. Usar as funções com "abrigo" no nome, em `middleware/brasil/abrigos.py`, que já os excluem.
 
-**Índice para o que saiu**
-`GET /brasil/abrigos/{id}/saidas` procura em `pedidos` por `fonte_abrigo_id`, sem índice. Medir e propor na `indices-db`.
-
 **Gravar vários itens numa transação só**
 `pedidos.gravar` (`middleware/brasil/pedidos.py`) abre a própria transação, então duas gravações seguidas não cabem numa só. O "pedir para todos os abrigos" da `ong-abrigos` precisa gravar tudo ou nada: separar a gravação da abertura da transação, lá.
 
