@@ -92,9 +92,8 @@ const DOADOR = "doador";
 // do doador, o nome. Escolher um abrigo limita a quantidade à sobra dele (Q17). "Mandar" pede um segundo toque, como
 // o Escalar (a sobra da origem cai na hora e ainda não há como cancelar), com o envio inteiro escrito; vai o que a
 // caixa mostrou. Os erros (422 e outros) aparecem na caixa; o 409 (o pedido mudou em outra tela) vai para
-// mudou(erro). fechar() devolve o foco a quem abriu; enviado(pedido) é chamado depois que a API aceitou; abrir a
-// confirmação chama limparMudou.
-function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou, limparMudou }) {
+// mudou(erro). fechar() devolve o foco a quem abriu; enviado(pedido) é chamado depois que a API aceitou.
+function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou }) {
   const origens = origensPossiveis(p, abrigos);
   const origem = el("select", {}, [...origens.map((o) => el("option", { value: String(o.id),
     texto: `${o.nome} (sobram ${comUnidade(o.sobra, p.unidade)})` })), el("option", { value: DOADOR, texto: "Doador ou órgão" })]);
@@ -104,17 +103,12 @@ function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou, limparMudou })
   const dica = el("p", { class: "dica", id: `mandar-dica-${p.id}` });
   const escolhida = () => origens.find((o) => String(o.id) === origem.value);
   const limite = () => escolhida()?.limite ?? p.quantidade;
-  const pode = () => {
-    const q = Number(qtd.value);
-    return qtd.value.trim() !== "" && q > 0 && q <= limite() && (Boolean(escolhida()) || nome.value.trim() !== "");
-  };
   // Com a confirmação aberta, os campos e o "Cancelar" do formulário ficam travados: vai o que a caixa mostra.
   const cancelar = el("button", { type: "button", class: "botao botao-neutro", texto: "Cancelar", onclick: fechar });
   const travar = (sim) => { for (const c of [origem, qtd, nome]) c.disabled = sim; cancelar.hidden = sim; };
   let envio = null;
   const { botao: mandar, caixa: confirmacao } = comConfirmacao({ rotulo: "Mandar", tipo: "submit",
     aoAbrir: () => {
-      limparMudou();
       const o = escolhida(), doador = nome.value.trim();
       envio = { quantidade: Number(qtd.value), origemNome: o ? o.nome : doador,
         fonte: o ? { tipo: "abrigo", abrigo_id: o.id } : { tipo: DOADOR, nome: doador } };
@@ -150,9 +144,9 @@ function formMandar(p, { abrigos, rotulo, fechar, enviado, mudou, limparMudou })
     else { entrada.removeAttribute("aria-invalid"); entrada.removeAttribute("aria-describedby"); }
   };
   const revalidar = () => {
-    mandar.disabled = !pode();
     const falta = faltaParaMandar({ quantidade: qtd.value, limite: limite(), unidade: p.unidade, doador: !escolhida(),
       nome: nome.value });
+    mandar.disabled = Boolean(falta);
     const mostrar = falta && mexeu[falta.campo] ? falta : null;
     dica.textContent = mostrar?.texto ?? dicaOrigem;
     marcarEntrada(qtd, mostrar?.campo === "quantidade");
@@ -197,7 +191,7 @@ function linhaPedido(p, { abrigos, depois, mudou, limparMudou }) {
   const fechar = () => { aberto?.remove(); aberto = null; acoes.hidden = false; abrirMandar.focus(); };
   abrirMandar.addEventListener("click", () => {
     const { form, primeiro } = formMandar(p, { abrigos, rotulo: paraMandar, fechar,
-      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro), limparMudou });
+      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro) });
     limparMudou();
     aberto = form; acoes.hidden = true; li.append(form); primeiro.focus();
   });
