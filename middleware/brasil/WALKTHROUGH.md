@@ -159,8 +159,9 @@ Para explicar do começo ao fim o que entrou para o Gestor Regional. Decisões t
 [ADR 0010](../../docs/adr/0010-gestor-regional-pendente-e-quem-confirma.md) (cadastro pendente e quem confirma),
 [ADR 0011](../../docs/adr/0011-cobertura-do-regional-e-regional-mais-proximo.md) (cobertura, mais próximo, abrigo
 sensível só com aprovação),
-[ADR 0012](../../docs/adr/0012-pedidos-do-regional-e-estoque-que-se-move.md) (pedidos e estoque que se move).
-Ainda fora: centros de distribuição (próxima branch), a tela da Área (fatia 3), cancelar um envio (issue #22).
+[ADR 0012](../../docs/adr/0012-pedidos-do-regional-e-estoque-que-se-move.md) (pedidos e estoque que se move),
+[ADR 0013](../../docs/adr/0013-centros-de-distribuicao-como-linha-de-abrigos.md) (centros de distribuição).
+Ainda fora: a tela da Área (fatia 3) e cancelar um envio (issue #22).
 
 ## O que foi construído
 - Papel `gestor_regional`: cadastro aberto em `/brasil/cadastro/regional`, a conta espera como pendente até o admin
@@ -172,15 +173,27 @@ Ainda fora: centros de distribuição (próxima branch), a tela da Área (fatia 
 - Painel: mapa e lista com pessoas x vagas, o que falta, o que sobra e "Não verificado". Só contagens, nunca nomes.
 - Pedidos: marcar Urgente ou Precisa com quantidade é o pedido. O Regional manda (de outro abrigo ou de um doador),
   pode mandar menos ou escalar para a Área. O abrigo de destino confirma a chegada. O estoque muda sozinho.
+- Centro de distribuição: estoque sem pessoas. Quem gere é o Regional que o vê e o admin. O centro criado por um
+  Regional já nasce assumido por ele. Ele é origem no "Mandar". O que chega nele vira Sobrando, depois de cobrir o que
+  falta. Quem gere uma origem, abrigo ou centro, vê "O que saiu". Inativo, ele não manda e não pede. Para mudá-lo de
+  município, o Regional precisa cobrir o novo e, se outro também vê o centro, assumi-lo antes.
 
 ## Rodar local
 Os mesmos comandos da fatia 1 (seção "Rodar local" acima). A semente também cria:
 
 | Perfil (botão em `/brasil/entrar`) | O que tem |
 |---|---|
-| Regional | confirmado; cobre Porto Alegre e Canoas; vê os 4 abrigos de teste, a Casa de Acolhimento (sensível) por aprovação e a Escola de Eldorado do Sul como "mais próximo" |
-| Regional 2 | confirmado; cobre Canoas e Esteio; vê só o Ginásio Municipal (dividido com Regional) |
+| Regional | confirmado; cobre Porto Alegre e Canoas; vê os 4 abrigos de teste, a Casa de Acolhimento (sensível) por aprovação, a Escola de Eldorado do Sul como "mais próximo" e o centro de teste |
+| Regional 2 | confirmado; cobre Canoas e Esteio; vê só o Ginásio Municipal (dividido com Regional); não vê o centro |
 | Regional pendente | pendente; não cobre nada |
+
+Centro da semente: "Centro de Distribuição de Teste", em Canoas, criado por Regional e já assumido por ele.
+
+| Item | Estoque do centro |
+|---|---|
+| Água | Sobrando 800 |
+| Roupas | Sobrando 50 (eram 60; 10 estão a caminho da Casa de Acolhimento) |
+| Cesta básica | Precisa 40 (abre um pedido do centro) |
 
 Pedidos da semente, um em cada estado:
 
@@ -188,15 +201,17 @@ Pedidos da semente, um em cada estado:
 |---|---|
 | Ginásio da Escola Estadual Fictícia | Água: 200 litros a caminho (Doador Fictício) e 300 abertos; Equipe de saúde: 2 abertos; Cesta básica: fechado |
 | Ginásio Municipal de Teste | Cobertores: 50 escalados; Ambulância: 1 aberto |
-| Casa de Acolhimento de Teste | Roupas: 30 abertas |
+| Casa de Acolhimento de Teste | Roupas: 20 abertas e 10 a caminho, do centro |
 | Escola Fictícia de Eldorado do Sul | Colchões: 10 recebidos (da sobra da Escola) e 5 abertos |
+| Centro de Distribuição de Teste | Cesta básica: 40 abertos |
 
 ## Roteiro na tela
 1. Entre como "Regional pendente". A tela mostra só "Cadastro em análise."
 2. Entre como "Admin". Em `/brasil/admin`, na etapa "Confirmar Regionais", confirme o Regional pendente.
 3. Volte como "Regional pendente". Em "Escolher municípios", inclua dois municípios e salve.
 4. Entre como "Regional". O painel mostra os 4 abrigos, com pessoas x vagas, Falta, Sobra e "Não verificado".
-   O Ginásio Municipal diz "Dividido, ninguém assumiu"; Eldorado diz "Mais próximo · … km de …".
+   O Ginásio Municipal diz "Dividido, ninguém assumiu"; Eldorado diz "Mais próximo · … km de …". O centro aparece à
+   parte, em "Centros de distribuição (1)".
 5. No Ginásio Municipal, toque em "Assumir este abrigo". Entre como "Regional 2": o abrigo sumiu do painel dele.
 6. Como "Regional", toque em "Verificar" na Escola e confirme. Entre como "Gestor de Abrigo" e busque um nome em
    Pessoas: a busca agora vale para os outros abrigos.
@@ -210,6 +225,31 @@ Pedidos da semente, um em cada estado:
     "SAMU Fictício", deixe 1, toque em "Mandar" e depois em "Confirmar envio". Nenhum estoque muda. Como "Gestor de
     Abrigo 2", toque em "Chegou": a Ambulância sai da lista.
 11. Como "Regional", na Equipe de saúde da Escola, toque em "Escalar" e confirme. O selo vira "Escalado para a Área".
+12. Como "Regional", em "Centros de distribuição (1)", toque em "Abrir estoque" no Centro de Distribuição de Teste.
+    Aparecem Água Sobrando 800, Roupas Sobrando 50 e Cesta básica Precisa 40. Em "O que saiu" está a Roupas
+    (10), sem dizer para onde: o destino é sempre "Outro abrigo da região".
+13. Volte pelo link "‹ Minha região". Em "Pedidos", na Casa de Acolhimento, Roupas (20 abertas), toque em "Mandar".
+    Escolha "Centro: Centro de Distribuição de Teste", troque a quantidade para 5, toque em "Mandar" e
+    depois em "Confirmar envio". Cinco ficam "A caminho" e 15 continuam abertas. Abra o estoque do centro: Roupas Sobrando 45.
+14. Ainda em "Pedidos", no centro, Cesta básica (40 abertos), toque em "Mandar", escolha "Doador ou órgão", digite
+    "Doação Fictícia", deixe 40, toque em "Mandar" e depois em "Confirmar envio". Abra o estoque do centro, e em "A
+    caminho" toque em "Chegou". A Cesta básica passa a OK e o pedido fecha.
+15. Entre como "Gestor de Abrigo" e abra o estoque da Escola. Em "O que saiu" está o envio de Colchões para
+    Eldorado, sem o nome do abrigo de destino.
+16. Como "Regional", em "Centros de distribuição", toque em "Novo centro". Escreva o nome, toque em "Continuar", digite
+    latitude -29.92 e longitude -51.17 (Canoas), confirme o local, toque em "Continuar" na Situação e em "Criar centro".
+    O painel volta com "Centro criado. Só você e o admin o veem."
+17. Repita o passo 16 com latitude -30.08 e longitude -51.38 (Eldorado do Sul, que o Regional não cobre). Em "Criar
+    centro" aparece "O centro precisa ficar num município que você cobre", com o que fazer, e nenhum centro novo é criado.
+18. Entre como "Admin". Em `/brasil/admin`, abra "Centros de distribuição" e toque em "Novo centro". Crie um em Canoas
+    (latitude -29.93, longitude -51.18). A tela volta com "Centro criado." e o centro aparece na lista, com
+    "Abrir estoque" e "Editar".
+19. Entre como "Regional". O centro do admin está no painel com "Dividido, ninguém assumiu". Toque em "Assumir este
+    centro". Aparece "Centro assumido. Os outros Regionais não o veem mais." Entre como "Regional 2": o centro não está mais no painel.
+    Se o Regional tentar mudar o centro para Porto Alegre antes de assumir, a tela pede para assumir primeiro.
+20. Como "Regional", no Centro de Distribuição de Teste, toque em "Editar", abra "Situação", desligue "Ativo" e salve. O
+    centro fica "Inativo", some de "De onde vem" e o pedido aberto dele fecha. Ligue de novo: o que ainda falta volta a
+    ser pedido.
 
 ## Telas
 ### `/brasil/regional` (`regional`; `static/regional.js`, `static/pedidos.js`)
@@ -246,6 +286,24 @@ Pedidos da semente, um em cada estado:
 O gestor vê a fonte só em texto: "Doador: …" ou "Outro abrigo da região", nunca o nome do abrigo de origem.
 Se a chegada deixa o item Urgente ou Precisa sem quantidade, a tela abre o item com "Chegaram … Ainda precisa?".
 
+### Centros de distribuição: o que entrou (ADR 0013)
+| POLITICA | API | Tabelas |
+|---|---|---|
+| servidor (o painel traz `centros`) | `GET /brasil/regional/painel` | lê `centros` junto com `abrigos` |
+| `centros` (só admin) | `GET /brasil/centros` | lê `centros`, `abrigos` |
+| `municipio_centro` | `GET /brasil/centros/municipio` | nenhuma (malha IBGE) |
+| `criar_centro` | `POST /brasil/centros` | escreve `abrigos` e `centros` na mesma transação; Regional nasce dono em `abrigo_regional` |
+| `editar_centro` | `PUT /brasil/centros/{centro_id}` | escreve `abrigos`; ao mudar de município, `abrigo_regional`; ao ativar ou desativar, `pedidos` |
+| `assumir_abrigo` (vale para centro) | `POST /brasil/regional/abrigos/{id}/assumir` | escreve `abrigo_regional` |
+| servidor (a página embute `saidas`) | `GET /brasil/abrigos/{id}/saidas` | lê `pedidos` |
+| `estoque_abrigo`, `atualizar_estoque`, `remover_estoque`, `pedido_receber` | as mesmas rotas, agora também para Regional e admin, só em centro (id de abrigo: 404) | as do estoque |
+| `sugerir_itens`, `grupos_itens`, `criar_item` | a lista de itens, uma só para todos, agora também para Regional e admin | `itens` |
+| `pedido_enviar` com `{"tipo": "centro", "centro_id"}` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_itens` do centro |
+
+Páginas (Regional confirmado e admin; Regional pendente volta para `/brasil/regional`; outros perfis, 403):
+`/brasil/centros/novo`, `/brasil/centros/<id>/editar`, `/brasil/centros/<id>/estoque`. O estoque do centro usa a mesma tela do
+abrigo. `verificar_abrigo` num centro dá 404. Pessoas, busca e abrigos de proteção nunca incluem centro.
+
 ## "Pronto quando" x testes
 | # | Critério | Testes |
 |---|---|---|
@@ -258,6 +316,26 @@ Se a chegada deixa o item Urgente ou Precisa sem quantidade, a tela abre o item 
 | 7 | Escalar fica registrado | `test_pedidos.py::test_escalar_grava_quem_e_quando_sem_mostrar_ao_gestor_e_escalar_de_novo_409` |
 | 8 | Fora da cobertura = 404; nenhum nome de abrigado ao Regional | `test_cobertura.py::test_abrigo_fora_da_cobertura_responde_404_igual_ao_inexistente`, `::test_nenhuma_resposta_ao_regional_tem_nome_de_abrigado`; `test_pedidos.py::test_regional_fora_da_visao_recebe_404_igual_ao_de_pedido_inexistente`, `::test_nenhuma_resposta_de_pedidos_ao_regional_tem_nome_de_abrigado` |
 | 9 | Nada secreto no navegador cobre as telas novas | `frontend/brasil/tests/test_nada_secreto_no_navegador.py::test_a_varredura_viu_o_painel_e_os_municipios_do_regional_confirmado`, `::test_a_varredura_viu_os_pedidos_nas_duas_telas` |
+
+Centros de distribuição (testes em `tests/test_centros.py`, salvo onde indicado):
+| # | Critério | Testes |
+|---|---|---|
+| 10 | Regional cria em município que cobre; admin em qualquer um | `test_regional_cria_centro_no_municipio_que_cobre_e_le_com_os_campos_combinados`, `::test_admin_cria_centro_em_qualquer_municipio_e_o_ve_sem_visao` |
+| 11 | Fora da cobertura = 422 e nada gravado; ponto fora do Brasil = 422 | `::test_regional_nao_cria_centro_em_municipio_que_nao_cobre_422_e_nada_e_gravado`, `::test_centro_com_ponto_fora_do_brasil_422`, `::test_se_a_linha_do_centro_falha_nao_sobra_linha_de_abrigo` |
+| 12 | Editar nome, endereço, ponto e ativo | `::test_editar_centro_troca_nome_endereco_ponto_e_ativo`, `::test_editar_sem_mudar_de_municipio_nao_exige_cobertura` |
+| 13 | Nasce assumido pelo Regional que criou; o do admin segue a regra normal | `::test_centro_criado_por_regional_nasce_assumido_e_o_outro_do_municipio_dividido_nao_o_ve`, `::test_centro_do_admin_segue_a_regra_normal_e_o_regional_pode_assumir`, `::test_se_quem_criou_deixa_de_cobrir_o_centro_volta_a_quem_cobre` |
+| 14 | Painel traz os centros à parte; verificar centro = 404 | `::test_painel_do_regional_traz_centros_separados_dos_abrigos_com_a_lista_fechada`, `::test_verificar_centro_404_e_nada_e_registrado` |
+| 15 | Estoque, pedidos e recebimento do centro para Regional e admin; o resto 404 ou 403 | `::test_regional_e_admin_usam_o_estoque_os_pedidos_e_o_recebimento_do_centro`, `::test_estoque_pedidos_recebimento_e_saidas_so_para_quem_gere_o_lugar`, `::test_so_regional_confirmado_e_admin_usam_as_rotas_de_centro` |
+| 16 | Mandar a partir do centro desconta da sobra; sem sobra = 409 | `::test_envio_do_pedido_inteiro_a_partir_do_centro_desconta_da_sobra`, `::test_envio_parcial_a_partir_do_centro_da_um_a_caminho_de_200_deixa_100_aberto_e_o_centro_com_300`, `::test_centro_sem_sobra_suficiente_409_e_nada_muda`, `::test_destino_e_regional_veem_o_envio_do_centro_como_centro_de_distribuicao_com_o_nome` |
+| 17 | O que chega no centro vira Sobrando; no abrigo, a regra de sempre | `::test_o_que_chega_no_centro_segue_a_regra_do_centro`, `::test_o_que_chega_num_abrigo_segue_a_regra_de_sempre` |
+| 18 | O centro também pede | `::test_centro_que_marca_urgente_ou_precisa_com_quantidade_abre_pedido_que_o_regional_ve_e_atende` |
+| 19 | "O que saiu" sem nome de destino, as 50 mais recentes | `::test_saidas_traz_so_a_caminho_e_recebido_com_campos_fechados_e_destino_generico`, `::test_saidas_traz_as_50_mais_recentes_primeiro`, `::test_saidas_de_envio_a_destino_sensivel_mostra_so_outro_abrigo_da_regiao` |
+| 20 | Centro nunca vira abrigo (pessoas, busca, proteção, verificação), nunca sensível, sem capacidade nem pessoas | `::test_toda_rota_get_e_post_da_api_esta_classificada_quanto_a_centros`, `::test_centro_nunca_aparece_em_pessoas_busca_abrigos_de_protecao_nem_verificacao`, `::test_sensivel_capacidade_e_tipo_no_corpo_nao_tem_efeito_e_o_centro_nunca_e_sensivel`, `::test_nenhuma_resposta_sobre_o_centro_traz_capacidade_tipo_ou_pessoas` |
+| 21 | Telas: política, páginas e estoque do centro | `frontend/brasil/tests/test_frontend.py::test_politica_dos_centros_e_do_recebimento_para_regional_e_admin`, `::test_paginas_do_centro_abrem_para_regional_confirmado_e_admin`, `::test_estoque_do_centro_traz_embutidos_o_estoque_os_a_caminho_e_as_saidas`; `test_regional.py::test_paginas_do_centro_do_regional_pendente_voltam_ao_status_sem_chamar_mais_nada`; `pedidos.test.mjs` (origem de centro, "texto da saída") |
+| 22 | Nada secreto no navegador cobre as telas novas | `frontend/brasil/tests/test_nada_secreto_no_navegador.py::test_a_varredura_viu_as_tres_paginas_do_centro_e_as_saidas`, `::test_a_varredura_viu_as_saidas_no_estoque_do_gestor_do_abrigo` |
+| 23 | Merge e semente | `test_merge.py::test_centros_entram_no_merge_com_id_colidindo_e_o_pedido_que_sai_do_centro_aponta_para_o_id_novo`; `test_semente.py::test_semente_traz_o_centro_de_canoas_criado_e_assumido_pelo_regional`, `::test_semente_deixa_o_estoque_do_centro_com_agua_roupas_e_cesta_basica`, `::test_semente_tem_envio_a_caminho_de_10_roupas_do_centro_para_a_casa_de_acolhimento`, `::test_semente_repetida_nao_duplica_o_centro_nem_o_que_sai_dele` |
+| 24 | Mudar o município: só para um que o Regional cobre, e assumindo antes se outro também vê; fica com quem mudou | `::test_regional_que_muda_o_centro_compartilhado_para_fora_da_sua_cobertura_422_nada_muda_e_nao_o_assume`, `::test_regional_nao_muda_o_municipio_do_centro_que_outro_regional_tambem_ve_sem_assumir_409_e_nada_muda`, `::test_regional_que_muda_o_municipio_leva_o_centro_mesmo_com_atribuicao_antiga_de_outro_regional_valida_no_destino` |
+| 25 | Centro inativo não manda e não abre pedido; os abertos fecham; o que está a caminho chega; abrigo não muda | `::test_centro_inativo_nao_manda_409_e_nem_o_estoque_nem_o_pedido_mudam`, `::test_desativar_o_centro_fecha_os_pedidos_abertos_e_escalados_e_deixa_o_estoque_como_esta`, `::test_o_que_ja_estava_a_caminho_do_centro_inativo_chega_pela_regra_da_chegada_sem_abrir_pedido`, `::test_abrigo_inativo_continua_pedindo_e_desativar_nao_fecha_o_pedido_aberto` |
 
 Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
 `::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`
