@@ -104,13 +104,12 @@ def _transacao(conn):
 
 def _expirar(conn, agora_iso: str, ong_id: int | None = None, email: str | None = None) -> None:
     """Pendente vencido vira `expirado` na escrita que tocar nele (sem tarefa de fundo)."""
-    cond, args = "", []
-    if ong_id is not None:
-        cond, args = " AND ong_id=?", [ong_id]
+    # NULL no filtro = sem filtro; o e-mail, quando vem, manda (como antes)
     if email is not None:
-        cond, args = " AND email=?", [email]
-    conn.execute("UPDATE ong_convites SET estado='expirado', resolvido_em=? WHERE estado='pendente' AND expira_em<=?" + cond,
-                 [agora_iso, agora_iso, *args])
+        ong_id = None
+    conn.execute("UPDATE ong_convites SET estado='expirado', resolvido_em=? WHERE estado='pendente' AND expira_em<=? "
+                 "AND (? IS NULL OR ong_id=?) AND (? IS NULL OR email=?)",
+                 [agora_iso, agora_iso, ong_id, ong_id, email, email])
 
 
 def _email_da_conta(conn, uid: int) -> str:
