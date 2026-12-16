@@ -3,6 +3,7 @@
 // Cadastro leve para sinal fraco: sem mapa; o local vem do GPS do navegador ou de lat/lon digitados, e a API devolve o município.
 import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
+import { criarEtapaLocal, lugarTexto } from "./local.js";
 import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
 import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPonto } from "./camadas.js";
 
@@ -18,7 +19,6 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
         sensivel: editar.sensivel, crises: new Map(editar.crises.map((c) => [c.id, c])) }
     : { nome: "", tipo: "temporario", endereco: "", lat: null, lon: null, lugar: null, capacidade: 50, ativo: true,
         sensivel: false, crises: new Map() };
-  const lugarTexto = () => (A.lugar ? [A.lugar.municipio, A.lugar.uf].filter(Boolean).join(" · ") : "");
 
   // ---------- 1. nome e tipo ----------
   const etapaNome = {
@@ -39,55 +39,8 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
   };
 
   // ---------- 2. local ----------
-  const etapaLocal = {
-    nome: "Local", pergunta: "Onde fica?", ajuda: "Use a localização do celular estando no abrigo, ou digite latitude e longitude.",
-    resumo: () => [lugarTexto(), A.endereco].filter(Boolean).join(" · "),
-    corpo(c, ok) {
-      const b = continuar("Continuar", () => Boolean(A.lugar));
-      const endereco = el("input", { value: A.endereco, maxlength: "300", autocomplete: "street-address", placeholder: "ex.: Rua das Flores, 100, Centro",
-        oninput: (e) => { A.endereco = e.target.value; } });
-      const num = (v, rot) => el("input", { type: "number", step: "any", inputmode: "decimal", value: v == null ? "" : String(v), "aria-label": rot });
-      const lat = num(A.lat, "Latitude"), lon = num(A.lon, "Longitude");
-      const achado = el("p", { class: "municipio-achado", "aria-live": "polite" });
-      const gps = el("button", { type: "button", class: "botao botao-secundario", texto: "Usar minha localização" });
-      const mostrar = (texto, falta = false) => { achado.textContent = texto; achado.classList.toggle("falta", falta); };
-      if (A.lugar) mostrar(`Município: ${lugarTexto()}`);
-      else mostrar("Informe o local para ver o município.", true);
-      let t, pedido = 0;
-      async function conferir() {
-        const la = Number(lat.value), lo = Number(lon.value);
-        A.lugar = null; b.disabled = true;
-        if (lat.value === "" || lon.value === "" || !Number.isFinite(la) || !Number.isFinite(lo)) { mostrar("Informe latitude e longitude.", true); return; }
-        A.lat = la; A.lon = lo;
-        const meu = ++pedido;
-        mostrar("Procurando o município…", true);
-        const r = await acao("municipio_abrigo", { q: { lat: la, lon: lo } });
-        if (meu !== pedido) return;
-        if (!r.ok) { mostrar(r.erro, true); return; }
-        A.lugar = r.dados;
-        mostrar(`Município: ${lugarTexto()}`);
-        b.disabled = false;
-      }
-      const depois = () => { clearTimeout(t); t = setTimeout(conferir, 400); };
-      lat.addEventListener("input", depois); lon.addEventListener("input", depois);
-      gps.addEventListener("click", () => {
-        if (!navigator.geolocation) { mostrar("Este navegador não informa a localização. Digite latitude e longitude.", true); return; }
-        gps.disabled = true; gps.textContent = "Localizando…";
-        navigator.geolocation.getCurrentPosition((p) => {
-          gps.disabled = false; gps.textContent = "Usar minha localização";
-          lat.value = p.coords.latitude.toFixed(5); lon.value = p.coords.longitude.toFixed(5);
-          conferir();
-        }, () => {
-          gps.disabled = false; gps.textContent = "Usar minha localização";
-          mostrar("Não foi possível pegar a localização. Permita o acesso ou digite latitude e longitude.", true);
-        }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
-      });
-      c.append(el("label", { class: "rotulo" }, ["Endereço", endereco]), linhaAcoes(gps),
-        el("div", { class: "linha" }, [el("label", { class: "rotulo" }, ["Latitude", lat]), el("label", { class: "rotulo" }, ["Longitude", lon])]),
-        achado, linhaAcoes(b));
-      b.addEventListener("click", () => { A.endereco = A.endereco.trim(); ok(); });
-    },
-  };
+  const etapaLocal = criarEtapaLocal(A, { acaoMunicipio: "municipio_abrigo",
+    ajuda: "Use a localização do celular estando no abrigo, ou digite latitude e longitude." });
 
   // ---------- 3. capacidade ----------
   const etapaCapacidade = {
@@ -155,7 +108,7 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
     resumo: () => "",
     corpo(c) {
       const dl = el("dl", { class: "revisao" });
-      for (const [k, v] of [["Abrigo", `${A.nome} · ${TIPO[A.tipo]}`], ["Local", [lugarTexto(), A.endereco].filter(Boolean).join(" · ")],
+      for (const [k, v] of [["Abrigo", `${A.nome} · ${TIPO[A.tipo]}`], ["Local", [lugarTexto(A), A.endereco].filter(Boolean).join(" · ")],
         ["Capacidade", plural(A.capacidade, "pessoa", "pessoas")], ["Situação", etapaSituacao.resumo()],
         ["Crises", A.crises.size ? [...A.crises.values()].map((x) => x.title).join(", ") : "Nenhuma"]]) dl.append(el("dt", { texto: k }), el("dd", { texto: v }));
       const rotuloBotao = editar ? "Salvar alterações" : "Criar abrigo";
