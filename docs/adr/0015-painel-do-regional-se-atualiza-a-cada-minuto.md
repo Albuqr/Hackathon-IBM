@@ -14,9 +14,9 @@ O cliente pediu o painel "em tempo real": o servidor avisa a tela quando algo mu
 ## Decision
 - A hora de recarregar mora em `frontend/brasil/static/atualizacao.js`, sem DOM nem timer, e é testada com um relógio falso. A tela (`regional.js`) diz se está visível ou ocupada e faz a recarga pelas ações `pedidos_regional` e `painel_regional`.
 - **Quando:** a cada 60 s com a aba visível; ao voltar para a aba, na hora, se já passou o minuto; e no botão "Atualizar".
-- **Quando não:** com um formulário ou uma confirmação aberta. Uma resposta que chega depois de a pessoa abrir um formulário ou fazer uma ação é descartada, porque apagaria o que ela digitou ou mostraria dado velho.
+- **Quando não:** com um formulário ou uma confirmação aberta, nem pelo botão, que pede para terminar ou cancelar antes. Uma resposta que chega depois de a pessoa abrir um formulário ou fazer uma ação é descartada, porque apagaria o que ela digitou ou mostraria dado velho.
 - **Sem novidade, nada é redesenhado.** Com novidade, o cartão à vista fica na mesma altura e o foco volta ao mesmo botão. Quem continua fica no lugar; abrigo ou centro novo entra no fim da lista.
-- **Falhou:** os dados ficam na tela, e o texto diz há quanto tempo são e que não deu para atualizar. Com 401 ou 403, para e pede para entrar de novo.
+- **Falhou:** os dados ficam na tela, e o texto diz há quanto tempo são e que não deu para atualizar, numa linha que acompanha a rolagem. Com 401 ou 403, para e pede para entrar de novo.
 - O texto dos minutos não é anunciado pelo leitor de tela; a falha é.
 
 ## Consequences

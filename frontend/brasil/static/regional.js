@@ -388,20 +388,24 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
   acao("pedidos_regional").then(mostrarPedidos);
   if (atualizacao) atualizarSozinho();
 
-  // A cada minuto com a aba visível, e no botão "Atualizar". Sem novidade, nada é redesenhado. Se a pessoa abriu um
-  // formulário ou fez uma ação enquanto a resposta vinha, a resposta é descartada; no botão, só a ação a descarta.
+  // A cada minuto com a aba visível, e no botão "Atualizar". Sem novidade, nada é redesenhado. Com um formulário aberto
+  // nada recarrega, para não apagar o que a pessoa digitou (o botão diz isso); aberto enquanto a resposta vinha, ou com
+  // uma ação feita nesse meio-tempo, a resposta é descartada.
   function atualizarSozinho() {
-    const { texto, aviso, botao, entrar } = atualizacao;
+    const { linha, texto, aviso, botao, entrar } = atualizacao;
+    let pediu = false;  // a última recarga foi pelo botão: só nela o leitor de tela ouve que deu certo
     const coluna = raiz.closest(".regional-coluna");
     const ocupado = () => Boolean(coluna.querySelector("form, .regional-confirmar:not([hidden]), .pedido-mudou:focus"));
     let visto = "";
     const atualizador = criarAtualizador({ ocupado, visivel: () => document.visibilityState === "visible", agora: () => Date.now(),
       recarregar: async (pedida) => {
+        pediu = pedida;
+        if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); pediu = false; return "adiado"; }
         const antes = versao;
         const [rp, rpa] = await buscar();
         if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
         if (!rp.ok || !rpa.ok) return "falhou";
-        if (versao !== antes || (!pedida && ocupado())) return "adiado";
+        if (versao !== antes || ocupado()) { pediu = false; return "adiado"; }
         const chegou = JSON.stringify([versao, rp.dados, rpa.dados]);
         if (chegou !== visto) semPular(() => { mostrarPainel(rpa.dados); mostrarPedidos(rp); });
         visto = chegou;
@@ -411,12 +415,16 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     function pintar() {
       const e = atualizador.estado();
       texto.textContent = e.texto;
-      const anuncio = e.parado || e.falhou ? e.texto.replace(/^Atualizado[^.]*\. /, "") : "";
+      const anuncio = e.parado || e.falhou ? e.texto.replace(/^Atualizado[^.]*\. /, "")
+        : pediu && !e.carregando ? "Painel atualizado" : "";
       if (aviso.textContent !== anuncio) aviso.textContent = anuncio;
-      botao.hidden = e.parado;
+      botao.textContent = pediu && e.carregando ? "Atualizando…" : "Atualizar";
+      linha.classList.toggle("presa", e.parado || e.falhou);
       entrar.hidden = !e.parado;
+      if (e.parado && document.activeElement === botao) entrar.focus();
+      botao.hidden = e.parado;
     }
-    botao.addEventListener("click", atualizador.jaAgora);
+    botao.addEventListener("click", () => { pediu = true; atualizador.jaAgora(); });
     document.addEventListener("visibilitychange", () => { atualizador.voltou(); pintar(); });
     setInterval(() => { atualizador.passou(); pintar(); }, 5000);
   }

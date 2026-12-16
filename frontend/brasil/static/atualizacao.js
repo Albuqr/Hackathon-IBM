@@ -2,8 +2,8 @@
 // visível ou ocupada, dá o relógio e faz a recarga; aqui só se decide a hora.
 
 const MINUTO = 60_000;
-const NAO_DEU = "Não deu para atualizar";
-const SESSAO = "Sua sessão terminou. É preciso entrar de novo.";
+const NAO_DEU = "Não deu para atualizar; tentamos de novo em 1 min";
+const PAROU = "O painel parou de atualizar. É preciso entrar de novo.";
 
 export function textoAtualizado(ms) {
   const min = Math.floor(ms / MINUTO);
@@ -16,7 +16,7 @@ export function textoAtualizado(ms) {
 // Devolve passou() (o relógio da tela andou), voltou() (a aba ficou visível), jaAgora() (o botão) e estado().
 export function criarAtualizador({ recarregar, ocupado, visivel, agora, mudou, intervalo = MINUTO }) {
   let tentativa = agora(), sucesso = tentativa, falhou = false, parado = false, carregando = false;
-  const estado = () => ({ texto: parado ? SESSAO : textoAtualizado(agora() - sucesso) + (falhou ? `. ${NAO_DEU}` : ""),
+  const estado = () => ({ texto: parado ? PAROU : textoAtualizado(agora() - sucesso) + (falhou ? `. ${NAO_DEU}` : ""),
     falhou, parado, carregando });
   const tentar = async (pedida) => {
     if (carregando || parado) return;

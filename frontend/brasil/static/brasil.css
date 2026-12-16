@@ -461,6 +461,8 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-cobre { color: var(--tinta-2); margin-bottom: 12px; overflow-wrap: anywhere; }
 .regional-atualizacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px; }
 .regional-atualizacao .botao { min-height: 44px; }
+/* sem atualizar, a linha acompanha a rolagem: quem está lendo embaixo precisa saber que os dados são de antes */
+.regional-atualizacao.presa { position: sticky; top: 0; z-index: 1000; padding: 8px 0; background: var(--papel); border-bottom: 1px solid var(--linha); }
 .regional-painel { display: grid; gap: 12px; }
 .regional-mapa { height: 260px; }
 .regional-lista { display: grid; gap: 12px; align-content: start; min-width: 0; }
