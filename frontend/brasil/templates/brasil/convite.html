@@ -1,0 +1,18 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Código de convite · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p style="margin-bottom:16px"><a class="voltar" href="{{ url_for('brasil.abrigo') }}">‹ Meus abrigos</a></p>
+  <div class="pagina-cabeca"><h1>Código de convite</h1><p>Uma ONG pode convidar você para gerir um abrigo dela, ou para trazer um abrigo seu para a ONG. Digite o código que ela entregou.</p></div>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  <section class="secao" id="convite" aria-labelledby="t-codigo"><h2 id="t-codigo">Tenho um código</h2></section>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarConvite } from "{{ url_for('brasil.static', filename='convite.js') }}";
+iniciarConvite(document.getElementById("convite"), { msg: document.getElementById("msg"), painel: "{{ url_for('brasil.abrigo') }}" });
+</script>
+{% endblock %}

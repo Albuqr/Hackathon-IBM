@@ -39,8 +39,11 @@
         {% elif br_role == 'org' %}
           <a href="{{ url_for('brasil.ong') }}" {{ 'aria-current=page' if atual in ('brasil.ong', 'brasil.ong_campanha') }}>Painel</a>
           <a href="{{ url_for('brasil.ong_nova') }}" {{ 'aria-current=page' if atual == 'brasil.ong_nova' }}>Nova campanha</a>
+          <a href="{{ url_for('brasil.ong_abrigos') }}" {{ 'aria-current=page' if atual in ('brasil.ong_abrigos', 'brasil.ong_abrigo_novo') }}>Abrigos</a>
+          <a href="{{ url_for('brasil.ong_pedido') }}" {{ 'aria-current=page' if atual == 'brasil.ong_pedido' }}>Pedir para todos</a>
         {% elif br_role == 'gestor_abrigo' %}
           <a href="{{ url_for('brasil.abrigo') }}" {{ 'aria-current=page' if atual and atual.startswith('brasil.abrigo') }}>Meu abrigo</a>
+          <a href="{{ url_for('brasil.convite') }}" {{ 'aria-current=page' if atual == 'brasil.convite' }}>Tenho um código de convite</a>
         {% elif br_role == 'gestor_regional' %}
           <a href="{{ url_for('brasil.regional') }}" {{ 'aria-current=page' if atual == 'brasil.regional' }}>Minha região</a>
         {% elif br_role == 'admin' %}

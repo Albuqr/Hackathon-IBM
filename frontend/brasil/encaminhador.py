@@ -107,6 +107,23 @@ POLITICA: dict[str, Regra] = {
     "aprovar_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar", QUEM_CONFIRMA_REGIONAL),
     "revogar_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/revogar", QUEM_CONFIRMA_REGIONAL),
     "conferir_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/conferir", QUEM_CONFIRMA_REGIONAL),
+    # a ONG e os abrigos dela (ADR 0018): a ONG é o papel `org`; a API confere o escopo e responde 404 fora dele
+    "ong_abrigos": Regra("GET", "/ong/abrigos", ("org",)),
+    "ong_municipio": Regra("GET", "/ong/abrigos/municipio", ("org",)),
+    "ong_criar_abrigo": Regra("POST", "/ong/abrigos", ("org",)),
+    "ong_convidar": Regra("POST", "/ong/convites", ("org",), 60),
+    "ong_convites": Regra("GET", "/ong/convites", ("org",)),
+    "ong_cancelar_convite": Regra("POST", "/ong/convites/{convite_id}/cancelar", ("org",)),
+    "ong_remover_gestor": Regra("POST", "/ong/abrigos/{abrigo_id}/gestor/remover", ("org",)),
+    "ong_itens": Regra("GET", "/ong/itens", ("org",)),
+    "ong_pedir": Regra("POST", "/ong/pedidos", ("org",), 60),
+    "ong_pedidos": Regra("GET", "/ong/pedidos", ("org",)),
+    # o gestor de abrigo e o convite da ONG (ADR 0018); o código vai no corpo, nunca no caminho
+    "convite_consultar": Regra("POST", "/convites-gestao/consultar", ("gestor_abrigo",)),
+    "convite_aceitar": Regra("POST", "/convites-gestao/aceitar", ("gestor_abrigo",)),
+    "convite_recusar": Regra("POST", "/convites-gestao/recusar", ("gestor_abrigo",)),
+    "gestor_sair": Regra("POST", "/abrigos/{abrigo_id}/gestor/sair", ("gestor_abrigo",)),
+    "gestor_sair_ong": Regra("POST", "/abrigos/{abrigo_id}/ong/sair", ("gestor_abrigo",)),
 }
 
 _PARAM = re.compile(r"\{(\w+)\}")

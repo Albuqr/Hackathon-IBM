@@ -436,6 +436,32 @@ def centro_estoque(cid):
     return _pagina_do_estoque(_centro(cid), centro=True)
 
 
+# ── a ONG e seus abrigos (ADR 0018): as telas buscam os dados pelo encaminhador ──
+@bp.route("/ong/abrigos")
+@exige_login("org")
+def ong_abrigos():
+    return render_template("brasil/ong_abrigos.html")
+
+
+@bp.route("/ong/abrigos/novo")
+@exige_login("org")
+def ong_abrigo_novo():
+    return render_template("brasil/ong_abrigo_novo.html")
+
+
+@bp.route("/ong/pedido")
+@exige_login("org")
+def ong_pedido():
+    return render_template("brasil/ong_pedido.html")
+
+
+@bp.route("/convite")
+@exige_login("gestor_abrigo")
+def convite():
+    """O gestor de abrigo usa o código de convite de uma ONG."""
+    return render_template("brasil/convite.html")
+
+
 @bp.route("/admin")
 @exige_login("admin")
 def admin():

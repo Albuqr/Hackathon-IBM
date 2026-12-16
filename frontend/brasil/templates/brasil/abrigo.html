@@ -6,6 +6,9 @@
 <div class="rolagem"><div class="pagina">
   {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
   {% if request.args.get('criado') %}<p class="aviso ok" role="status">Abrigo criado. Ele já funciona e aparece como não verificado.</p>{% endif %}
+  {% if request.args.get('convite') == 'aceito' %}<p class="aviso ok" role="status">Convite aceito. Você é o gestor deste abrigo.</p>{% endif %}
+  {% if request.args.get('saiu') %}<p class="aviso ok" role="status">Você saiu da gestão do abrigo.</p>{% endif %}
+  {% if request.args.get('saiuong') %}<p class="aviso ok" role="status">O abrigo saiu da ONG. Você continua como gestor.</p>{% endif %}
   {% if request.args.get('salvo') %}<p class="aviso ok" role="status">Alterações salvas.</p>{% endif %}
   <p class="aviso" id="msg" role="alert" hidden></p>
   {% if criar %}
@@ -61,6 +64,11 @@
         <a class="botao botao-primario" href="{{ url_for('brasil.abrigo') }}/{{ a.id }}/estoque">Estoque</a>
       </div>
       <p><a class="texto-link pequeno" href="{{ url_for('brasil.abrigo_editar', aid=a.id) }}">Editar</a></p>
+      {% if a.ong %}
+      <div class="abrigo-ong" id="ong-gestor" data-abrigo="{{ a.id }}" data-ong="{{ a.ong.nome }}" data-relacao="{{ a.ong.relacao }}" data-presentes="{{ a.presentes or 0 }}">
+        <p class="item-meta">Abrigo da ONG {{ a.ong.nome }}</p>
+      </div>
+      {% endif %}
       {% if dev_login %}
       <div class="abrigo-teste">
         <span class="dica">Só para teste</span>
@@ -84,5 +92,11 @@ const msg = document.getElementById("msg");
 const raiz = document.getElementById("etapas");
 if (raiz) iniciarCadastro(raiz, { msg, editar: JSON.parse(document.getElementById("br-abrigo").textContent), painel: "{{ url_for('brasil.abrigo') }}" });
 else iniciarPainel({ msg, mapa: document.getElementById("mapa-abrigo") });
+const ong = document.getElementById("ong-gestor");
+if (ong) {
+  const { iniciarGestaoNaOng } = await import("{{ url_for('brasil.static', filename='ong.js') }}");
+  iniciarGestaoNaOng(ong, { msg, abrigoId: Number(ong.dataset.abrigo), ong: { nome: ong.dataset.ong }, relacao: ong.dataset.relacao,
+    presentes: Number(ong.dataset.presentes), painel: "{{ url_for('brasil.abrigo') }}" });
+}
 </script>
 {% endblock %}

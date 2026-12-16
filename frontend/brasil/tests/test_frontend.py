@@ -870,3 +870,94 @@ def test_o_link_de_volta_do_estoque_leva_cada_perfil_para_a_sua_tela(front, loga
     api_do_abrigo_4(api, (200, SAIDAS))
     html = cli.get(url).get_data(as_text=True)
     assert re.search(VOLTAR, html).groups() == (destino, texto)
+
+
+# ── a ONG e seus abrigos (ADR 0018) ──────────────────────────────────
+ACOES_DA_ONG = {
+    "ong_abrigos": ("GET", "/ong/abrigos"), "ong_municipio": ("GET", "/ong/abrigos/municipio"),
+    "ong_criar_abrigo": ("POST", "/ong/abrigos"), "ong_convidar": ("POST", "/ong/convites"),
+    "ong_convites": ("GET", "/ong/convites"), "ong_cancelar_convite": ("POST", "/ong/convites/{convite_id}/cancelar"),
+    "ong_remover_gestor": ("POST", "/ong/abrigos/{abrigo_id}/gestor/remover"), "ong_itens": ("GET", "/ong/itens"),
+    "ong_pedir": ("POST", "/ong/pedidos"), "ong_pedidos": ("GET", "/ong/pedidos"),
+}
+ACOES_DO_GESTOR_DA_ONG = {
+    "convite_consultar": ("POST", "/convites-gestao/consultar"), "convite_aceitar": ("POST", "/convites-gestao/aceitar"),
+    "convite_recusar": ("POST", "/convites-gestao/recusar"), "gestor_sair": ("POST", "/abrigos/{abrigo_id}/gestor/sair"),
+    "gestor_sair_ong": ("POST", "/abrigos/{abrigo_id}/ong/sair"),
+}
+
+
+def test_politica_da_ong_so_para_org_e_a_do_gestor_so_para_gestor_de_abrigo():
+    from brasil.encaminhador import POLITICA
+    for nome, (metodo, caminho) in ACOES_DA_ONG.items():
+        assert (POLITICA[nome].metodo, POLITICA[nome].caminho, POLITICA[nome].papeis) == (metodo, caminho, ("org",)), nome
+    for nome, (metodo, caminho) in ACOES_DO_GESTOR_DA_ONG.items():
+        assert (POLITICA[nome].metodo, POLITICA[nome].caminho, POLITICA[nome].papeis) == (metodo, caminho, ("gestor_abrigo",)), nome
+
+
+@pytest.mark.parametrize("papel", ("volunteer", "admin", "gestor_regional", "gestor_abrigo"))
+def test_acoes_da_ong_dao_403_a_quem_nao_e_ong_sem_chamar_a_api(front, logar, papel):
+    cli, api = front
+    logar(cli, papel)
+    for nome in ACOES_DA_ONG:
+        assert cli.post(f"/brasil/acao/{nome}", json={"p": {"convite_id": 1, "abrigo_id": 1}}).status_code == 403, nome
+    assert api.chamadas == []
+
+
+@pytest.mark.parametrize("papel", ("volunteer", "org", "admin", "gestor_regional"))
+def test_acoes_do_gestor_da_ong_dao_403_a_quem_nao_e_gestor_de_abrigo_sem_chamar_a_api(front, logar, papel):
+    cli, api = front
+    logar(cli, papel)
+    for nome in ACOES_DO_GESTOR_DA_ONG:
+        assert cli.post(f"/brasil/acao/{nome}", json={"p": {"abrigo_id": 1}, "corpo": {"codigo": "X"}}).status_code == 403, nome
+    assert api.chamadas == []
+
+
+def test_sair_da_ong_chega_a_api_sem_corpo_e_o_codigo_vai_no_corpo(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("POST", "/abrigos/4/ong/sair")] = (200, {"ok": True})
+    api.respostas[("POST", "/convites-gestao/consultar")] = (200, {"tipo": "gestao", "ong": "ONG X", "abrigo": None, "expira_em": "x"})
+    assert cli.post("/brasil/acao/gestor_sair_ong", json={"p": {"abrigo_id": 4}}).status_code == 200
+    assert api.chamadas[-1] == ("POST", "/abrigos/4/ong/sair", 9, None, None)
+    cli.post("/brasil/acao/convite_consultar", json={"corpo": {"codigo": "7KQM-2WXP-4DNF"}})
+    assert api.chamadas[-1][1:4] == ("/convites-gestao/consultar", 9, {"codigo": "7KQM-2WXP-4DNF"})  # o código nunca vai na URL
+    assert "7KQM" not in api.chamadas[-1][1]
+
+
+PAGINAS_DA_ONG = (("org", "/brasil/ong/abrigos"), ("org", "/brasil/ong/abrigos/novo"), ("org", "/brasil/ong/pedido"),
+                  ("gestor_abrigo", "/brasil/convite"))
+
+
+@pytest.mark.parametrize("papel,url", PAGINAS_DA_ONG)
+def test_paginas_da_ong_e_do_convite_abrem_para_o_papel_certo(front, logar, papel, url):
+    cli, _ = front
+    assert cli.get(url).headers["Location"].endswith("/brasil/entrar")
+    logar(cli, papel)
+    r = cli.get(url)
+    assert r.status_code == 200 and "cliente.js" in r.get_data(as_text=True)
+    for outro in ("volunteer", "admin", "gestor_regional", "org" if papel != "org" else "gestor_abrigo"):
+        logar(cli, outro)
+        assert cli.get(url).status_code == 403, (outro, url)
+
+
+def test_menu_da_ong_tem_abrigos_e_o_do_gestor_tem_o_codigo_de_convite(front, logar):
+    cli, api = front
+    logar(cli, "org")
+    html = cli.get("/brasil/ong/abrigos").get_data(as_text=True)
+    assert 'href="/brasil/ong/abrigos"' in html and 'href="/brasil/ong/pedido"' in html
+    api.respostas[("GET", "/abrigos")] = (200, [])
+    logar(cli, "gestor_abrigo")
+    assert 'href="/brasil/convite"' in cli.get("/brasil/abrigo").get_data(as_text=True)
+
+
+def test_abrigo_da_ong_mostra_sair_da_gestao_e_so_o_trazido_mostra_sair_da_ong(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    criado = {**ABRIGO, "presentes": 3, "ong": {"nome": "ONG Brasil Solidário", "relacao": "criado"}}
+    api.respostas[("GET", "/abrigos")] = (200, [criado])
+    html = cli.get("/brasil/abrigo").get_data(as_text=True)
+    assert "Abrigo da ONG ONG Brasil Solidário" in html and 'id="ong-gestor"' in html and 'data-relacao="criado"' in html
+    assert "Sair da ONG" not in html  # o botão vem do script, e só para o trazido: a tela leva o tipo no data-relacao
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    assert 'id="ong-gestor"' not in cli.get("/brasil/abrigo").get_data(as_text=True)
