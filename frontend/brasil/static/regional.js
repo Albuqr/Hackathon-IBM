@@ -233,6 +233,7 @@ function cancelarEnvio(p, { depois, mudou, limparMudou }) {
     nomes: { abrir: `Cancelar envio de ${doAbrigo}`, confirmar: `Confirmar cancelamento de ${doAbrigo}` } });
   caixa.querySelector(".acoes").before(el("label", { class: "rotulo" }, ["Motivo (fica no registro)", motivo]));
   botao.addEventListener("click", () => { limparMudou(); motivo.focus(); });
+  motivo.addEventListener("input", () => caixa.querySelector("[role=alert]")?.remove());
   return [el("div", { class: "acoes" }, [botao]), caixa];
 }
 

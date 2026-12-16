@@ -487,7 +487,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .marca-abrigo.nv { background: var(--cartao); border-color: var(--verde); border-style: dashed; }
 /* relatório: tabela no computador; no celular cada lugar vira um cartão, com o nome da coluna ao lado do valor */
 .relatorio-filtro { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.relatorio-filtro label { flex: 0 1 180px; }
 .relatorio-filtro input { min-height: 44px; }
+.relatorio-nota { margin-bottom: 12px; }
 .relatorio-filtro .botao { min-height: 44px; }
 .relatorio th[scope=row] { font-size: 15px; color: var(--tinta); white-space: normal; overflow-wrap: anywhere; }
 .relatorio th[scope=row] small { display: block; font-weight: 400; color: var(--tinta-2); }
@@ -582,6 +584,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 @media (max-width: 860px) {
   :root { --lateral: min(86vw, 320px); }
   .tabela.relatorio { min-width: 0; }
+  .relatorio-filtro label { flex: 1 1 130px; }
   .relatorio :is(thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .relatorio :is(tbody, tfoot, tr, th[scope=row]) { display: block; }
   .relatorio tr { padding: 14px 0; border-bottom: 1px solid var(--linha-suave); }

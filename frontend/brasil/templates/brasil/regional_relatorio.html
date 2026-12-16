@@ -1,6 +1,6 @@
 {% extends "brasil/base.html" %}
 {% set grupos = [("sustento", "Sustento"), ("profissionais", "Profissionais"), ("energia_mobilidade", "Energia e Mobilidade"), ("estrutura_ativos", "Estrutura e Ativos")] %}
-{% set pedidos = [("abertos", "Abertos"), ("a_caminho", "A caminho"), ("recebidos", "Recebidos no período")] %}
+{% set pedidos = [("abertos", "Pedidos abertos"), ("a_caminho", "Pedidos a caminho"), ("recebidos", "Pedidos recebidos")] %}
 {% macro numeros(x) %}
   {% if x.capacidade is none %}<td role="cell" class="vazio" data-coluna="Pessoas">—</td>{% else %}<td role="cell" data-coluna="Pessoas">{{ x.pessoas }} de {{ x.capacidade }}</td>{% endif %}
   {% for g, nome in grupos %}{% set n = x.grupos[g] %}
@@ -23,7 +23,7 @@
     {% if relatorio %}<a class="botao botao-primario" href="{{ url_for('brasil.regional_relatorio_csv', **periodo) }}">Baixar CSV</a>{% endif %}
   </form>
   {% if relatorio %}
-  <p class="dica">O período vale só para os pedidos recebidos. O resto é de agora.</p>
+  <p class="dica relatorio-nota">O período vale só para os pedidos recebidos; o resto é de agora. Urgente e Precisa contam itens, não quantidades.</p>
   {% if relatorio.lugares %}
   <div class="cartao tabela-caixa"><table class="tabela relatorio" role="table" aria-label="Relatório por abrigo e centro">
     <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Lugar</th><th role="columnheader" scope="col">Pessoas</th>
