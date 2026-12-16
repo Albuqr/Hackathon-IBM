@@ -9,7 +9,7 @@ NIVEL = {"Moderado": 3, "Alto": 4, "Muito Alto": 5}
 def tipo_do_evento(evento: str) -> str:
     e = evento.lower()
     if "hidrol" in e:
-        return "meteorological"
+        return "hydrological"
     if "geol" in e or "massa" in e:
         return "geological"
     return "meteorological"
