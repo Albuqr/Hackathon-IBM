@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from middleware.brasil import abrigados, abrigos, aprovacoes, db, pedidos
+from middleware.brasil import abrigados, abrigos, aprovacoes, db, pedidos, relatorios
 from middleware.brasil.config import carregar
 
 # (nome, tabela, colunas na ordem do índice)
@@ -24,10 +24,7 @@ INDICES = [
 ]
 NOMES = [p.values[0] for p in INDICES]
 
-# Consultas que não têm constante no módulo: o relatório de recebidos do período (ainda não existe nesta base) e a
-# leitura da severidade no início da campanha (assistentes.py, `situacao`).
-RECEBIDOS_DO_PERIODO = ("SELECT abrigo_id, COUNT(*) FROM pedidos WHERE estado='recebido' AND recebido_em >= ? "
-                        "AND recebido_em < ? GROUP BY abrigo_id")
+# A única consulta sem constante no módulo: a leitura da severidade no início da campanha (assistentes.py, `situacao`).
 SEVERIDADE_NO_INICIO = ("SELECT severity FROM classifications_log WHERE crisis_id=? AND classified_at <= ? "
                         "ORDER BY classified_at DESC LIMIT 1")
 
@@ -35,7 +32,7 @@ SEVERIDADE_NO_INICIO = ("SELECT severity FROM classifications_log WHERE crisis_i
 CONSULTAS = [
     pytest.param("pedidos_abrigo_item", pedidos.SQL_ABERTO, (1, 1), id="pedido-aberto-do-item"),
     pytest.param("pedidos_abrigo_item", pedidos.SQL_A_CAMINHO, (1, 1), id="soma-a-caminho-do-item"),
-    pytest.param("pedidos_estado_recebido", RECEBIDOS_DO_PERIODO, ("2026-12-09", "2026-12-16"), id="recebidos-do-periodo"),
+    pytest.param("pedidos_estado_recebido", relatorios.SQL_PEDIDOS, ("2026-12-09", "2026-12-16"), id="pedidos-do-relatorio"),
     pytest.param("pedidos_fonte", pedidos.SQL_SAIDAS, (1, pedidos.LIMITE_SAIDAS), id="o-que-saiu"),
     pytest.param("abrigo_aprovacoes_log_regional_abrigo", aprovacoes._SQL_ENDERECO_ALTERADO, (), id="endereco-alterado"),
     pytest.param("abrigos_gestor", abrigos.SQL_MEUS, (1,), id="abrigos-do-gestor"),

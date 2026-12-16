@@ -264,7 +264,8 @@ Pedidos da semente, um em cada estado:
     abrigos). Mude "De" e "Até" e toque em "Mostrar": só os pedidos recebidos mudam, o resto é de agora. Toque em
     "Baixar CSV": o arquivo `relatorio-regional-<de>-<ate>.csv` traz as mesmas linhas.
 23. Volte a "Minha região". Acima do mapa está "Atualizado agora", e o painel se recarrega a cada minuto com a aba
-    visível. Depois de alguns minutos o texto vira "Atualizado há 3 min". Toque em "Atualizar" para recarregar na hora.
+    visível. Deixe um "Mandar" aberto por três minutos, e o texto vira "Atualizado há 3 min".
+    Toque em "Atualizar" para recarregar na hora.
     Com um formulário ou uma confirmação aberta, nada recarrega, e "Atualizar" pede para terminar ou cancelar antes.
     Se a API sair do ar, os dados ficam na tela e o texto diz "Não deu para atualizar; tentamos de novo em 1 min".
     Se a sessão acabar, aparece "O painel parou de atualizar. É preciso entrar de novo."
@@ -282,7 +283,7 @@ Pedidos da semente, um em cada estado:
 | `pedidos_regional`, `painel_regional` | `GET /brasil/regional/pedidos`, `GET /brasil/regional/painel` (de novo depois de mandar ou escalar, para a sobra ficar certa) | lê `pedidos` e as do painel |
 | `pedido_enviar` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_itens` da origem |
 | `pedido_escalar` | `POST /brasil/regional/pedidos/{id}/escalar` | escreve `pedidos` |
-| `pedido_cancelar` | `POST /brasil/regional/pedidos/{id}/cancelar` (corpo: `motivo`) | escreve `pedidos`, `pedido_cancelamentos`, `abrigo_itens` da origem e do destino |
+| `pedido_cancelar` | `POST /brasil/regional/pedidos/{id}/cancelar` (corpo: `motivo`) | escreve `pedidos`, `pedido_cancelamentos` e o `abrigo_itens` da origem |
 | servidor (página) | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_itens`, `pedidos`, contagem de `abrigados` |
 | servidor (arquivo) | `GET /brasil/regional/relatorio.csv?de=&ate=` | lê as mesmas |
 | `pedidos_regional`, `painel_regional` | as mesmas rotas, de minuto em minuto e no botão "Atualizar" (`static/atualizacao.js`) | as mesmas |

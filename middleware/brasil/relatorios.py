@@ -12,19 +12,18 @@ from datetime import date, datetime, time, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from . import db, malha
-from .abrigados import presentes_por_abrigo
+from .abrigados import BRASILIA, presentes_por_abrigo
 from .acesso import Acesso
 from .cobertura import lugares_visiveis
 from .config import Config
 from .estoque import GRUPOS
 
-BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
 DIAS_PADRAO, DIAS_NO_MAXIMO = 7, 366
 PRIORIDADES = ("urgente", "precisa")
 PEDIDOS = ("abertos", "a_caminho", "recebidos")
 FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n")  # começo que uma planilha leria como fórmula
 
-# o "+" tira o índice da chave do agrupamento: com ele o SQLite buscaria cada linha fora de ordem (48 → 23 ms, ADR 0016)
+# o "+" tira o índice da chave do agrupamento: com ele o SQLite buscaria cada linha fora de ordem (48 → 23 ms na base da ADR 0016)
 SQL_NECESSIDADES = (
     "SELECT ai.abrigo_id, i.grupo, ai.status, COUNT(*) FROM abrigo_itens ai JOIN itens i ON i.id = ai.item_id "
     "WHERE ai.status IN ('urgente','precisa') GROUP BY +ai.abrigo_id, i.grupo, ai.status"
