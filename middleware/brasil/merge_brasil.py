@@ -47,15 +47,22 @@ REFERENCIAS = {
     "pedidos": {"abrigo_id": "abrigos", "item_id": "itens", "fonte_abrigo_id": "abrigos", "enviado_por": "users",
                 "escalado_por": "users"},
     "pedido_cancelamentos": {"pedido_id": "pedidos", "cancelado_por": "users"},  # sem id próprio: a chave é remapeada (ADR 0014)
+    # abrigos que apareceram na busca do Regional (ADR 0017); sem id próprio: a chave (busca_id, abrigo_id) é remapeada
+    "buscas_abrigados_resultados": {"busca_id": "buscas_abrigados_log", "abrigo_id": "abrigos"},
+    # a ONG e os abrigos dela (ADR 0018)
+    "ong_abrigos": {"abrigo_id": "abrigos", "ong_id": "users"},  # sem id próprio: a chave abrigo_id é remapeada
+    "ong_convites": {"ong_id": "users", "abrigo_id": "abrigos", "gestor_id": "users"},
+    "ong_pedidos": {"ong_id": "users", "item_id": "itens"},
+    "ong_pedido_partes": {"ong_pedido_id": "ong_pedidos", "abrigo_id": "abrigos"},  # sem id próprio: chave composta remapeada
 }
 # tabela com id próprio e uma coluna UNIQUE: a linha que já existe no Crisis é reaproveitada (ADR 0007)
 CHAVE_NATURAL = {"itens": "nome_busca"}
 ORDEM = ["campaigns", "campaign_volunteers", "crisis_associations", "missions", "matches",
          "subscriptions", "classifications_log", "telegram_subscribers", "notificacoes_pendentes",
          "abrigos", "centros", "abrigo_crises", "itens", "abrigo_itens", "familias", "abrigados",
-         "buscas_abrigados_log", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes",
+         "buscas_abrigados_log", "buscas_abrigados_resultados", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes",
          "regional_municipios_log", "abrigo_aprovacoes", "abrigo_aprovacoes_log", "pedidos",
-         "pedido_cancelamentos"]
+         "pedido_cancelamentos", "ong_abrigos", "ong_convites", "ong_pedidos", "ong_pedido_partes"]
 
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
