@@ -14,7 +14,7 @@ import pytest
 from . import test_pedidos
 from .test_centros import admin, consultar, desativar_abrigo, fonte_de, mudar_ativo, novo_centro, origem, saidas
 from .test_pedidos import (CANOAS, DOADOR, POA, agua_sobrando_na_origem, agua_urgente_no_destino, cobrir, como,
-                           de_abrigo, enviar, escalar, estoque, fila, marcar, novo_abrigo, pedido, receber, tirar)
+                           de_abrigo, enviar, escalar, estoque, fila, historico, marcar, novo_abrigo, pedido, receber, tirar)
 
 cena = test_pedidos.cena  # a mesma cena dos pedidos
 
@@ -141,6 +141,17 @@ def test_cancelar_envio_de_pedido_escalado_com_outro_aberto_do_item_deixa_um_so_
     assert fila(c, c.gb, c.b, "agua") == [("a_caminho", 300), ("aberto", 200)]
     assert cancelar(c, c.reg, pid).status_code == 200
     assert fila(c, c.gb, c.b, "agua") == [("cancelado", 300), ("escalado", 500)]
+
+
+def test_cancelar_o_primeiro_envio_parcial_de_pedido_escalado_reabre_um_so_escalado(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    assert escalar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"]).status_code == 200
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "escalado")["id"], 100, DOADOR).status_code == 200
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "escalado")["id"], 200, DOADOR).status_code == 200  # o resto
+    primeiro = next(p["id"] for p in historico(c, c.gb, c.b, "agua") if p["quantidade"] == 100)
+    assert cancelar(c, c.reg, primeiro).status_code == 200
+    assert fila(c, c.gb, c.b, "agua") == [("a_caminho", 200), ("cancelado", 100), ("escalado", 100)]
 
 
 def test_cancelar_envio_do_doador_nao_mexe_em_estoque_nenhum(cena):
