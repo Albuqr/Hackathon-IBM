@@ -201,14 +201,14 @@ Pedidos da semente, um em cada estado:
 6. Como "Regional", toque em "Verificar" na Escola e confirme. Entre como "Gestor de Abrigo" e busque um nome em
    Pessoas: a busca agora vale para os outros abrigos.
 7. Como "Regional", na seção "Pedidos", em Eldorado, Colchões (5 abertos): toque em "Mandar", escolha
-   "Ginásio da Escola Estadual Fictícia (sobram 10 unidades)" e mande 5. O pedido fica "A caminho" e a sobra da Escola
-   cai para 5 no painel.
+   "Ginásio da Escola Estadual Fictícia (sobram 10 unidades)", deixe 5, toque em "Mandar" e depois em "Confirmar
+   envio". O pedido fica "A caminho" e a sobra da Escola cai para 5 no painel.
 8. Entre como "Gestor de Abrigo 2", abra o estoque de Eldorado. Em "A caminho", toque em "Chegou". Colchões vira OK.
 9. Como "Gestor de Abrigo", no estoque da Escola, toque em "Chegou" nos 200 litros de Água. A Água passa a "precisa
    de 300". Marque Água como OK: o resto do pedido fecha.
 10. Como "Regional", na Ambulância do Ginásio Municipal, toque em "Mandar", escolha "Doador ou órgão", digite
-    "SAMU Fictício" e mande 1. Nenhum estoque muda. Como "Gestor de Abrigo 2", toque em "Chegou": a Ambulância sai da
-    lista.
+    "SAMU Fictício", deixe 1, toque em "Mandar" e depois em "Confirmar envio". Nenhum estoque muda. Como "Gestor de
+    Abrigo 2", toque em "Chegou": a Ambulância sai da lista.
 11. Como "Regional", na Equipe de saúde da Escola, toque em "Escalar" e confirme. O selo vira "Escalado para a Área".
 
 ## Telas
