@@ -44,8 +44,11 @@ export function iniciarBusca({ form, campo, botao, resultado, msg }) {
     const texto = mensagemDe(r);
     if (!r.ok) avisar(msg, texto);  // erro: o aviso tem role="alert"
     else if (texto) resultado.append(titulo, el("p", { class: "dica", role: "status", texto }));
-    else resultado.append(titulo, el("ul", { class: "pessoas-achadas" }, r.dados.resultados.map(cartao)),
-      listaCheia(r.dados) && el("p", { class: "dica", texto: MSG.cheia }));
+    else {
+      // append escreve `false` como texto: o aviso de lista cheia só entra quando existe
+      resultado.append(titulo, el("ul", { class: "pessoas-achadas" }, r.dados.resultados.map(cartao)));
+      if (listaCheia(r.dados)) resultado.append(el("p", { class: "dica", texto: MSG.cheia }));
+    }
     (r.ok ? titulo : msg).focus();
   });
 }
