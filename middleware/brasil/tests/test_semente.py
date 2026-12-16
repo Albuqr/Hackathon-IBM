@@ -547,3 +547,24 @@ def test_semente_grande_e_deterministica(ambiente):
     conn = db.conectar(segunda.CFG)
     assert [r[0] for r in conn.execute("SELECT nome FROM abrigados ORDER BY id")] == nomes
     conn.close()
+
+
+def test_semente_repetida_depois_de_uma_busca_do_regional_nao_trava(ambiente):
+    """A busca guarda os abrigos achados (ADR 0017); a limpeza da semente tem de apagá-los antes dos abrigos."""
+    rotas = semear()
+    conn = db.conectar(rotas.CFG)
+    try:
+        regional = rotas.dev_usuario("regional")["id"]
+        abrigo = conn.execute("SELECT id FROM abrigos LIMIT 1").fetchone()[0]
+        busca = conn.execute("INSERT INTO buscas_abrigados_log (user_id, consulta, buscado_em, resultados) "
+                             "VALUES (?, 'reis joana', '2026-12-16', 1)", (regional,)).lastrowid
+        conn.execute("INSERT INTO buscas_abrigados_resultados (busca_id, abrigo_id) VALUES (?,?)", (busca, abrigo))
+        conn.commit()
+    finally:
+        conn.close()
+    semear()  # não pode falhar com FOREIGN KEY constraint failed
+    conn = db.conectar(rotas.CFG)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM buscas_abrigados_log").fetchone()[0] == 1  # o registro da busca fica
+    finally:
+        conn.close()
