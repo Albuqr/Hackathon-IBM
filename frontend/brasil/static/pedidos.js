@@ -43,6 +43,10 @@ export const avisoMudou = (p, erro) => [`${p.item_nome} de ${p.abrigo_nome}: o p
 // 409 no abrigo: outra tela já recebeu este pedido.
 export const avisoJaRecebido = (p) => `${p.item_nome}: esse pedido já foi recebido em outra tela.`;
 
+// Confirmação do "Mandar" (a sobra da origem cai na hora e ainda não há como cancelar): repete o envio inteiro.
+export const textoConfirmarEnvio = (p, quantidade, origemNome) =>
+  `Mandar ${quantoDe({ ...p, quantidade })} de ${origemNome} para ${p.abrigo_nome}?`;
+
 // Por que "Mandar" está desligado: falta a quantidade (vazia, zero ou negativa), ela passa do limite ou, do doador ou
 // órgão, falta o nome. campo diz qual entrada marcar como inválida; null quando nada falta.
 export function faltaParaMandar({ quantidade, limite, unidade, doador, nome }) {

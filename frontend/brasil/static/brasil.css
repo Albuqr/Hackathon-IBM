@@ -288,6 +288,7 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .botao:disabled { opacity: .5; }
 .texto-link { border: 0; background: none; color: var(--link); cursor: pointer; font-size: 17px; padding: 0; text-decoration: none; }
 .texto-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.texto-link:disabled { opacity: .5; cursor: not-allowed; text-decoration: none; }
 .texto-link.seta::after { content: " ›"; }
 .texto-link.perigo { color: var(--acento); }
 .texto-link.pequeno { font-size: 15px; }
@@ -492,6 +493,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .selo.pedido-escalado { background: var(--info-fundo); color: var(--info); }
 .regional-mandar { display: grid; gap: 12px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
 .regional-mandar select, .regional-mandar input { min-height: 44px; }
+.regional-mandar :is(select, input):disabled { background: var(--linha-suave); color: var(--tinta-2); cursor: not-allowed; }
 /* a caminho no estoque do abrigo: o erro do "Chegou" fica numa linha só dele */
 .lista > li.a-caminho { flex-wrap: wrap; }
 .a-caminho .erro-campo { flex: 1 1 100%; }

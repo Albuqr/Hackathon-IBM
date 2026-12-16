@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoChegada, avisoPedidosIndisponiveis, avisoMudou,
-  avisoJaRecebido, faltaParaMandar } from "../static/pedidos.js";
+  avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio } from "../static/pedidos.js";
 
 const pedido = (extra = {}) => ({ id: 1, abrigo_id: 10, abrigo_nome: "Ginásio Fictício", item_id: 3, item_nome: "Água", unidade: "litros",
   so_necessidade: false, prioridade: "urgente", quantidade: 200, estado: "aberto", fonte: null, ...extra });
@@ -162,4 +162,26 @@ test("Mandar sem quantidade, com zero ou negativa pede a quantidade e aponta o c
     assert.deepEqual(faltaParaMandar({ quantidade, limite: 200, unidade: "litros", doador: true, nome: "" }),
       { campo: "quantidade", texto: "Informe a quantidade." }, JSON.stringify(quantidade));
   }
+});
+
+const colchoes = (extra = {}) => pedido({ abrigo_nome: "Abrigo Eldorado Fictício", item_nome: "Colchões de Ginásio", unidade: "unidades", ...extra });
+
+test("confirmar o Mandar de outro abrigo repete a quantidade com unidade, o item, a origem e o destino", () => {
+  assert.equal(textoConfirmarEnvio(colchoes(), 2, "Escola Estadual Fictícia"),
+    "Mandar 2 unidades de Colchões de Ginásio de Escola Estadual Fictícia para Abrigo Eldorado Fictício?");
+});
+
+test("confirmar o Mandar do doador usa o nome do doador como origem", () => {
+  assert.equal(textoConfirmarEnvio(colchoes(), 10, "Defesa Civil Fictícia"),
+    "Mandar 10 unidades de Colchões de Ginásio de Defesa Civil Fictícia para Abrigo Eldorado Fictício?");
+});
+
+test("confirmar o Mandar de 1 usa a unidade no singular", () => {
+  assert.equal(textoConfirmarEnvio(colchoes(), 1, "Escola Estadual Fictícia"),
+    "Mandar 1 unidade de Colchões de Ginásio de Escola Estadual Fictícia para Abrigo Eldorado Fictício?");
+});
+
+test("confirmar o Mandar de quantidade decimal usa o formato do Brasil e o plural", () => {
+  assert.equal(textoConfirmarEnvio(pedido({ abrigo_nome: "Abrigo Eldorado Fictício" }), 0.5, "Escola Estadual Fictícia"),
+    "Mandar 0,5 litros de Água de Escola Estadual Fictícia para Abrigo Eldorado Fictício?");
 });
