@@ -160,8 +160,11 @@ Para explicar do começo ao fim o que entrou para o Gestor Regional. Decisões t
 [ADR 0011](../../docs/adr/0011-cobertura-do-regional-e-regional-mais-proximo.md) (cobertura, mais próximo, abrigo
 sensível só com aprovação),
 [ADR 0012](../../docs/adr/0012-pedidos-do-regional-e-estoque-que-se-move.md) (pedidos e estoque que se move),
-[ADR 0013](../../docs/adr/0013-centros-de-distribuicao-como-linha-de-abrigos.md) (centros de distribuição).
-Ainda fora: a tela da Área (fatia 3) e cancelar um envio (issue #22).
+[ADR 0013](../../docs/adr/0013-centros-de-distribuicao-como-linha-de-abrigos.md) (centros de distribuição),
+[ADR 0014](../../docs/adr/0014-cancelar-um-envio-a-caminho.md) (cancelar um envio),
+[ADR 0015](../../docs/adr/0015-painel-do-regional-se-atualiza-a-cada-minuto.md) (painel que se atualiza),
+[ADR 0016](../../docs/adr/0016-indices-medidos-do-banco-brasil.md) (índices).
+Ainda fora: a tela da Área (fatia 3).
 
 ## O que foi construído
 - Papel `gestor_regional`: cadastro aberto em `/brasil/cadastro/regional`, a conta espera como pendente até o admin
@@ -172,7 +175,8 @@ Ainda fora: a tela da Área (fatia 3) e cancelar um envio (issue #22).
 - Verificar: o Regional verifica o abrigo, e a busca de pessoas do abrigo passa a valer para todos (ADR 0009).
 - Painel: mapa e lista com pessoas x vagas, o que falta, o que sobra e "Não verificado". Só contagens, nunca nomes.
 - Pedidos: marcar Urgente ou Precisa com quantidade é o pedido. O Regional manda (de outro abrigo ou de um doador),
-  pode mandar menos ou escalar para a Área. O abrigo de destino confirma a chegada. O estoque muda sozinho.
+  pode mandar menos, escalar para a Área ou cancelar um envio a caminho. O abrigo de destino confirma a chegada. O estoque
+  muda sozinho.
 - Centro de distribuição: estoque sem pessoas. Quem gere é o Regional que o vê e o admin. O centro criado por um
   Regional já nasce assumido por ele. Ele é origem no "Mandar". O que chega nele vira Sobrando, depois de cobrir o que
   falta. Quem gere uma origem, abrigo ou centro, vê "O que saiu". Inativo, ele não manda e não pede. Para mudá-lo de
@@ -252,6 +256,21 @@ Pedidos da semente, um em cada estado:
 20. Como "Regional", no Centro de Distribuição de Teste, toque em "Editar", abra "Situação", desligue "Ativo" e salve. O
     centro fica "Inativo", some de "De onde vem" e o pedido aberto dele fecha. Ligue de novo: o que ainda falta volta a
     ser pedido.
+21. Como "Regional", em "Pedidos", na Casa de Acolhimento, Roupas tem 20 abertas e 10 a caminho. Toque em "Cancelar
+    envio", escreva um motivo (3 a 500 caracteres) e toque em "Confirmar cancelamento". Aparece "Envio cancelado". As
+    Roupas abertas passam de 20 para 30. No estoque do centro, Roupas Sobrando passa de 50 para 60. O motivo fica só no
+    registro: nenhum gestor de abrigo o vê, e "O que saiu" não mostra o envio cancelado.
+22. No painel, toque em "Relatório". Aparece uma linha por abrigo e centro, e a linha "Total" (pessoas e vagas só dos
+    abrigos). Mude "De" e "Até" e toque em "Mostrar": só os pedidos recebidos mudam, o resto é de agora. Toque em
+    "Baixar CSV": o arquivo `relatorio-regional-<de>-<ate>.csv` traz as mesmas linhas.
+23. Volte a "Minha região". Acima do mapa está "Atualizado agora", e o painel se recarrega a cada minuto com a aba
+    visível. Deixe um "Mandar" aberto por três minutos, e o texto vira "Atualizado há 3 min".
+    Toque em "Atualizar" para recarregar na hora.
+    Com um formulário ou uma confirmação aberta, nada recarrega, e "Atualizar" pede para terminar ou cancelar antes.
+    Se a API sair do ar, os dados ficam na tela e o texto diz "Não deu para atualizar; tentamos de novo em 1 min".
+    Se a sessão acabar, aparece "O painel parou de atualizar. É preciso entrar de novo."
+24. Índices (ADR 0016): sete índices novos no banco, criados ao abrir a API. Nada muda na tela; na semente a diferença
+    de tempo não aparece.
 
 ## Telas
 ### `/brasil/regional` (`regional`; `static/regional.js`, `static/pedidos.js`)
@@ -264,6 +283,10 @@ Pedidos da semente, um em cada estado:
 | `pedidos_regional`, `painel_regional` | `GET /brasil/regional/pedidos`, `GET /brasil/regional/painel` (de novo depois de mandar ou escalar, para a sobra ficar certa) | lê `pedidos` e as do painel |
 | `pedido_enviar` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_itens` da origem |
 | `pedido_escalar` | `POST /brasil/regional/pedidos/{id}/escalar` | escreve `pedidos` |
+| `pedido_cancelar` | `POST /brasil/regional/pedidos/{id}/cancelar` (corpo: `motivo`) | escreve `pedidos`, `pedido_cancelamentos` e o `abrigo_itens` da origem |
+| servidor (página) | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_itens`, `pedidos`, contagem de `abrigados` |
+| servidor (arquivo) | `GET /brasil/regional/relatorio.csv?de=&ate=` | lê as mesmas |
+| `pedidos_regional`, `painel_regional` | as mesmas rotas, de minuto em minuto e no botão "Atualizar" (`static/atualizacao.js`) | as mesmas |
 
 ### `/brasil/regional/municipios` (`regional_municipios`; `static/regional.js`)
 | POLITICA | API | Tabelas |
@@ -338,6 +361,15 @@ Centros de distribuição (testes em `tests/test_centros.py`, salvo onde indicad
 | 23 | Merge e semente | `test_merge.py::test_centros_entram_no_merge_com_id_colidindo_e_o_pedido_que_sai_do_centro_aponta_para_o_id_novo`; `test_semente.py::test_semente_traz_o_centro_de_canoas_criado_e_assumido_pelo_regional`, `::test_semente_deixa_o_estoque_do_centro_com_agua_roupas_e_cesta_basica`, `::test_semente_tem_envio_a_caminho_de_10_roupas_do_centro_para_a_casa_de_acolhimento`, `::test_semente_repetida_nao_duplica_o_centro_nem_o_que_sai_dele` |
 | 24 | Mudar o município: só para um que o Regional cobre, e assumindo antes se outro também vê; fica com quem mudou | `::test_regional_que_muda_o_centro_compartilhado_para_fora_da_sua_cobertura_422_nada_muda_e_nao_o_assume`, `::test_regional_nao_muda_o_municipio_do_centro_que_outro_regional_tambem_ve_sem_assumir_409_e_nada_muda`, `::test_regional_que_muda_o_municipio_leva_o_centro_mesmo_com_atribuicao_antiga_de_outro_regional_valida_no_destino` |
 | 25 | Centro inativo não manda e não abre pedido; os abertos fecham; o que está a caminho chega; abrigo não muda | `::test_centro_inativo_nao_manda_409_e_nem_o_estoque_nem_o_pedido_mudam`, `::test_regional_nao_desativa_o_centro_que_outro_regional_tambem_ve_sem_assumir_409_e_nada_muda`, `::test_desativar_o_centro_fecha_os_pedidos_abertos_e_escalados_e_deixa_o_estoque_como_esta`, `::test_o_que_ja_estava_a_caminho_do_centro_inativo_chega_pela_regra_da_chegada_sem_abrir_pedido`, `::test_abrigo_inativo_continua_pedindo_e_desativar_nao_fecha_o_pedido_aberto` |
+| 26 | Cancelar: a quantidade volta à origem e o destino volta a pedir; doador não mexe em estoque | `test_cancelar_envio.py::test_cancelar_envio_inteiro_de_abrigo_devolve_a_sobra_a_origem_e_o_destino_volta_a_pedir`, `::test_cancelar_envio_do_doador_nao_mexe_em_estoque_nenhum`; `test_semente.py::test_semente_roda_de_novo_depois_de_cancelar_um_envio_e_nao_deixa_registro_de_cancelamento` |
+| 27 | Só o que está a caminho cancela; motivo de 3 a 500 caracteres; fora da visão = 404 | `test_cancelar_envio.py::test_cancelar_pedido_que_nao_esta_a_caminho_da_409_e_nada_muda`, `::test_motivo_fora_de_3_a_500_caracteres_da_422_e_nada_muda`, `::test_regional_fora_da_visao_recebe_o_mesmo_404_do_pedido_inexistente_e_nada_muda` |
+| 28 | O motivo não chega ao gestor de abrigo; cancelar e receber juntos: vale um só | `test_cancelar_envio.py::test_motivo_nao_aparece_em_resposta_nenhuma_ao_gestor_de_abrigo_mas_o_destino_ve_o_pedido_cancelado`, `::test_cancelar_e_receber_ao_mesmo_tempo_so_um_vale_e_o_estoque_fica_de_um_lado_so`; `pedidos.test.mjs` ("motivo de 3 a 500 caracteres…", "motivo vazio…") |
+| 29 | Relatório: uma linha por lugar, total só de pessoas dos abrigos, sem nomes | `test_relatorios.py::test_totais_somam_pessoas_e_capacidade_so_dos_abrigos_e_itens_e_pedidos_de_todos_os_lugares`, `::test_nenhum_nome_de_abrigado_nem_da_mae_nem_cpf_sai_no_json_nem_no_csv` |
+| 30 | Período só para os recebidos (sete dias por padrão; até 366; 422 se inválido) | `test_relatorios.py::test_abertos_e_a_caminho_sao_de_agora_e_nao_mudam_com_o_periodo`, `::test_sem_datas_o_periodo_sao_os_ultimos_7_dias_com_hoje_e_os_dois_extremos_contam`, `::test_periodo_invertido_data_invalida_ou_acima_de_366_dias_da_422` |
+| 31 | "Baixar CSV": anexo em UTF-8, com o período no nome; só Regional confirmado | `test_relatorios.py::test_csv_vem_como_anexo_em_utf8_com_o_periodo_no_nome_do_arquivo`, `::test_so_regional_confirmado_le_o_relatorio`; `frontend/brasil/tests/test_relatorio.py::test_link_do_csv_aponta_para_a_rota_do_flask_e_nao_para_a_api`, `::test_painel_do_regional_confirmado_tem_o_link_do_relatorio` |
+| 32 | Recarrega a cada minuto com a aba visível; não com formulário aberto; "Atualizar" na hora | `atualizacao.test.mjs` ("só recarrega quando passou um minuto…", "com a aba escondida não recarrega…", "com formulário ou confirmação aberta não recarrega sozinho…", "o botão Atualizar recarrega na hora…"); `test_regional.py::test_painel_tem_o_botao_atualizar` |
+| 33 | "Atualizado há X min"; falha mantém os dados e avisa; 401 ou 403 para | `atualizacao.test.mjs` ("o texto do tempo…", "falhou: guarda a hora do último sucesso…", "sair (401 ou 403)…"); `test_regional.py::test_painel_mostra_ha_quanto_tempo_atualizou_sem_anunciar_a_cada_minuto`, `::test_painel_anuncia_quando_nao_deu_para_atualizar` |
+| 34 | Sete índices existem, também no banco que já existia; a consulta usa o índice | `test_indices.py::test_indice_existe_no_banco_novo_na_tabela_e_nas_colunas_combinadas`, `::test_indice_chega_ao_banco_que_ja_existia_quando_a_api_o_abre`, `::test_consulta_do_modulo_usa_o_indice_feito_para_ela` |
 
 Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
 `::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`

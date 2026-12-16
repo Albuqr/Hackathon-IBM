@@ -355,6 +355,39 @@ def regional():
     return render_template("brasil/regional_painel.html", eu=eu, painel=painel if st == 200 else None, erro=erro)
 
 
+def _periodo_pedido() -> dict:
+    return {k: v for k in ("de", "ate") if (v := request.args.get(k, "")[:10])}
+
+
+@bp.route("/regional/relatorio")
+@exige_login("gestor_regional")
+def regional_relatorio():
+    """Resumo por abrigo e centro da cobertura, só com contagens. Pendente volta para o próprio status."""
+    if not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
+    pedido = _periodo_pedido()
+    st, dados = como_eu("GET", "/regional/relatorio", params=pedido)
+    if st == 200:
+        return render_template("brasil/regional_relatorio.html", relatorio=dados, periodo=dados["periodo"], erro=None)
+    erro = "Não foi possível carregar o relatório agora. Tente de novo."
+    if st == 422:  # a regra do período vem em texto; data que não é data, numa lista
+        erro = dados["detail"] if isinstance(dados.get("detail"), str) else "Escolha datas válidas."
+    return render_template("brasil/regional_relatorio.html", relatorio=None, periodo=pedido, erro=erro)
+
+
+@bp.route("/regional/relatorio.csv")
+@exige_login("gestor_regional")
+def regional_relatorio_csv():
+    """O CSV que a API monta, com a identidade da sessão. Recusado, a página do relatório mostra o motivo."""
+    if not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
+    pedido = _periodo_pedido()
+    st, corpo, cabecalhos = api().arquivo("/regional/relatorio.csv", usuario=session["br_user_id"], params=pedido)
+    if st != 200:  # o período recusado a página explica sozinha; o resto ela só sabe por aqui
+        return redirect(url_for("brasil.regional_relatorio", **pedido, csv=None if st == 422 else "falhou"))
+    return Response(corpo, headers={k: cabecalhos[k] for k in ("Content-Type", "Content-Disposition")} | {"Cache-Control": "no-store"})
+
+
 @bp.route("/regional/municipios")
 @exige_login("gestor_regional")
 def regional_municipios():

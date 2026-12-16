@@ -1,7 +1,9 @@
 // Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura, os pedidos e os abrigos que ele vê) e a
 // escolha dos municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
 import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirmacao, comUnidade, porNome } from "./cliente.js";
-import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, fonteDe, avisoMudou, faltaParaMandar, textoConfirmarEnvio } from "./pedidos.js";
+import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, fonteDe, avisoMudou, faltaParaMandar, textoConfirmarEnvio,
+  textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
+import { criarAtualizador } from "./atualizacao.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -25,6 +27,14 @@ export function ordenarAbrigos(abrigos) {
     const [pa, pb] = [peso(a), peso(b)];
     return pa[0] - pb[0] || pa[1] - pb[1] || porNome(a, b);
   });
+}
+
+// A lista da tela com os dados que acabaram de chegar: quem continua fica no lugar que tinha, quem saiu some, e quem chegou
+// entra no fim, na ordem de `ordenar`.
+export function juntarLugares(atuais, novos, ordenar = (lista) => [...lista].sort((a, b) => porNome(a, b))) {
+  const porId = new Map(novos.map((x) => [x.id, x]));
+  const tinha = new Set(atuais.map((x) => x.id));
+  return [...atuais.filter((x) => porId.has(x.id)).map((x) => porId.get(x.id)), ...ordenar(novos.filter((x) => !tinha.has(x.id)))];
 }
 
 // Pontos para o mapa, só dos abrigos com local.
@@ -123,7 +133,7 @@ const DOADOR = "doador";
 
 // "Mandar": de onde vem (outro abrigo ou centro com sobra, ou doador/órgão), quanto (começa no aberto; menos é envio parcial) e,
 // do doador, o nome. Escolher um abrigo limita a quantidade à sobra dele (Q17). "Mandar" pede um segundo toque, como
-// o Escalar (a sobra da origem cai na hora e ainda não há como cancelar), com o envio inteiro escrito; vai o que a
+// o Escalar (a sobra da origem cai na hora), com o envio inteiro escrito; vai o que a
 // caixa mostrou. Os erros (422 e outros) aparecem na caixa; o 409 (o pedido mudou em outra tela) vai para
 // mudou(erro). fechar() devolve o foco a quem abriu; enviado(pedido) é chamado depois que a API aceitou.
 function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
@@ -203,8 +213,32 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
   return { form, primeiro: origem };
 }
 
-// Um pedido: prioridade, estado e o texto. Aberto e escalado ganham "Mandar"; só o aberto ganha "Escalar" (toque
-// duplo, como o Verificar). depois(id, aviso) recarrega os pedidos e o painel e devolve o foco ao pedido;
+// "Cancelar envio" (ADR 0014): a caixa pede o motivo, e só o segundo toque cancela.
+function cancelarEnvio(p, { depois, mudou, limparMudou }) {
+  const motivo = el("textarea", { rows: "2", maxlength: "500" });
+  const doAbrigo = `${p.item_nome} para ${p.abrigo_nome}`;
+  const { botao, caixa } = comConfirmacao({ rotulo: "Cancelar envio", desistir: "Voltar",
+    aviso: `${textoConfirmarCancelamento(p)} ${p.fonte_tipo === DOADOR ? "" : "A quantidade volta para a origem. "}O que ainda falta volta a ser pedido.`,
+    confirmar: "Confirmar cancelamento", fazendo: "Cancelando…",
+    fazer: async () => {
+      const falta = faltaParaCancelar(motivo.value);
+      if (falta) return falta;
+      const r = await acao("pedido_cancelar", { p: { pedido_id: p.id }, corpo: { motivo: motivo.value } });
+      if (r.status === 409) { await mudou(p, r.erro); return null; }
+      if (!r.ok) return r.erro;
+      await depois(p.id, `Envio cancelado: ${doAbrigo}`);
+      return null;
+    },
+    classes: { abrir: "botao botao-secundario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
+    nomes: { abrir: `Cancelar envio de ${doAbrigo}`, confirmar: `Confirmar cancelamento de ${doAbrigo}` } });
+  caixa.querySelector(".acoes").before(el("label", { class: "rotulo" }, ["Motivo (fica no registro)", motivo]));
+  botao.addEventListener("click", () => { limparMudou(); motivo.focus(); });
+  motivo.addEventListener("input", () => caixa.querySelector("[role=alert]")?.remove());
+  return [el("div", { class: "acoes" }, [botao]), caixa];
+}
+
+// Um pedido: prioridade, estado e o texto. Aberto e escalado ganham "Mandar"; o a caminho, "Cancelar envio"; só o aberto
+// ganha "Escalar" (toque duplo, como o Verificar). depois(id, aviso) recarrega os pedidos e o painel e devolve o foco ao pedido;
 // mudou(p, erro) faz o mesmo depois de um 409 e mostra o aviso acima dos pedidos do abrigo; abrir "Mandar" ou
 // "Escalar" o tira (limparMudou).
 function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
@@ -216,7 +250,7 @@ function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
       el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
     el("p", { texto: textoPedido(p) }),
   ]);
-  if (p.estado === "a_caminho") return li;
+  if (p.estado === "a_caminho") { li.append(...cancelarEnvio(p, { depois, mudou, limparMudou })); return li; }
   const acoes = el("div", { class: "acoes" });
   const abrirMandar = el("button", { type: "button", class: "botao botao-primario", texto: "Mandar",
     "aria-label": paraMandar });
@@ -267,10 +301,34 @@ function desenharPedidos(caixa, pedidos, ctx) {
       lista.map((p) => linhaPedido(p, ctx)))])));
 }
 
-export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos, centros: caixaCentros }) {
+// Troca o conteúdo sem tirar a pessoa de onde está: o primeiro cartão à vista continua na mesma altura, e o foco volta ao
+// mesmo botão do mesmo cartão (ou ao cartão; se ele sumiu, ao título da seção).
+function semPular(desenhar) {
+  const rolagem = document.querySelector(".rolagem"), topo = rolagem.getBoundingClientRect().top;
+  const aVista = [...document.querySelectorAll(".regional-coluna :is(article, li)[id]")]
+    .map((n) => ({ id: n.id, caixa: n.getBoundingClientRect() })).filter((x) => x.caixa.bottom > topo);
+  const foco = document.activeElement, dono = foco.closest(".regional-coluna [id]"), secao = dono?.closest("section");
+  const nome = (n) => n.getAttribute("aria-label") ?? n.textContent;
+  const focado = nome(foco);
+  desenhar();
+  const ancora = aVista.find((x) => document.getElementById(x.id));
+  if (ancora && rolagem.scrollTop > 0) {
+    rolagem.scrollTop += document.getElementById(ancora.id).getBoundingClientRect().top - ancora.caixa.top;
+  }
+  if (!dono || foco.isConnected) return;
+  const agora = document.getElementById(dono.id), titulo = secao.querySelector("h2");
+  titulo.tabIndex = -1;
+  const mesmo = agora && [...agora.querySelectorAll("a, button")].find((n) => nome(n) === focado);
+  (mesmo ?? (agora?.hasAttribute("tabindex") ? agora : titulo)).focus({ preventScroll: true });
+}
+
+export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos, centros: caixaCentros, atualizacao }) {
   let abrigos = ordenarAbrigos(painel.abrigos);
   let centros = painel.centros ?? [];
+  // Cada ação da pessoa muda a versão: uma recarga automática que saiu antes dela chega velha e é descartada.
+  let versao = 0;
   const trocarCentro = (novo) => {
+    versao += 1;
     centros = centros.map((c) => (c.id === novo.id ? novo : c));
     mostrarCentros();
     document.getElementById(`centro-${novo.id}`)?.focus();
@@ -287,17 +345,17 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
   };
   // Depois de assumir ou verificar, a API devolve o abrigo como ele ficou. O cartão fica no mesmo lugar (a lista não
   // pula embaixo do dedo); a ordem nova vale na próxima visita. O marcador do mapa acompanha o selo.
-  const marcadores = new Map();
-  const marcar = (a) => marcadores.get(a.id)?.setIcon(iconeAbrigo(a.verificado));
+  let marcar = () => {};
   const trocar = (novo) => {
+    versao += 1;
     abrigos = abrigos.map((a) => (a.id === novo.id ? novo : a));
     desenhar();
-    marcar(novo);
+    marcar(abrigos, centros);
     document.getElementById(`abrigo-${novo.id}`)?.focus();
   };
   desenhar();
   mostrarCentros();
-  if (mapa) montarMapa(mapa, painel.abrigos, centros, marcadores);
+  if (mapa) montarMapa(mapa).then((f) => { if (f) { marcar = f; marcar(abrigos, centros); } });
   if (!pedidos) return;
   // Os pedidos vêm pela ação, não embutidos. Depois de mandar ou escalar, os pedidos e o painel vêm de novo juntos:
   // um envio muda a sobra da origem (Q19). Os cartões dos abrigos ficam no mesmo lugar. Se os pedidos não vêm, o aviso
@@ -316,16 +374,23 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     desenharPedidos(pedidos, rp.dados, { abrigos, centros, depois, mudou, limparMudou });
     return true;
   };
-  const recarregar = async () => {
-    const [rp, rpa] = await Promise.all([acao("pedidos_regional"), acao("painel_regional")]);
-    if (rpa.ok) {
-      const novos = new Map(rpa.dados.abrigos.map((a) => [a.id, a]));
-      abrigos = abrigos.filter((a) => novos.has(a.id)).map((a) => novos.get(a.id));
-      desenhar();
-      abrigos.forEach(marcar);
-      centros = rpa.dados.centros;
-      mostrarCentros();
+  const buscar = () => Promise.all([acao("pedidos_regional"), acao("painel_regional")]);
+  const mostrarPainel = (dados) => {
+    abrigos = juntarLugares(abrigos, dados.abrigos, ordenarAbrigos);
+    centros = juntarLugares(centros, dados.centros);
+    desenhar();
+    mostrarCentros();
+    marcar(abrigos, centros);
+    for (const [secao, lista] of [[raiz, abrigos], [caixaCentros, centros]]) {
+      const titulo = secao.closest("section").querySelector("h2");
+      titulo.textContent = titulo.textContent.replace(/\(\d+\)/, `(${lista.length})`);
     }
+  };
+  const recarregar = async () => {
+    versao += 1;
+    const [rp, rpa] = await buscar();
+    if (rpa.ok) mostrarPainel(rpa.dados);
+    if (rp.ok && rpa.ok) atualizador?.carregou();
     if (mostrarPedidos(rp)) return true;
     tituloPedidos.focus();
     return false;
@@ -333,7 +398,7 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
   const depois = async (id, aviso) => {
     toast(aviso);
     avisar(msg, "");
-    if (await recarregar()) document.getElementById(`pedido-${id}`)?.focus();
+    if (await recarregar()) (document.getElementById(`pedido-${id}`) ?? tituloPedidos).focus();  // o cancelado sai da lista
   };
   // 409: a linha estava velha (outra tela mandou ou escalou). Com a lista nova, o aviso (qual pedido e a frase da API)
   // fica logo acima dos pedidos do abrigo (ou no topo da seção, se o abrigo ficou sem pedidos), com o foco nele; o
@@ -348,14 +413,60 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     aviso.focus();
   };
   acao("pedidos_regional").then(mostrarPedidos);
+  const atualizador = atualizacao ? atualizarSozinho() : null;
+
+  // A cada minuto com a aba visível, e no botão "Atualizar". Sem novidade, nada é redesenhado. Com um formulário aberto
+  // nada recarrega, para não apagar o que a pessoa digitou (o botão diz isso); aberto enquanto a resposta vinha, ou com
+  // uma ação feita nesse meio-tempo, a resposta é descartada.
+  function atualizarSozinho() {
+    const { linha, texto, aviso, botao, entrar } = atualizacao;
+    let pediu = false;  // a última recarga foi pelo botão: só nela o leitor de tela ouve que deu certo
+    const coluna = raiz.closest(".regional-coluna");
+    const ocupado = () => Boolean(coluna.querySelector("form, .regional-confirmar:not([hidden]), .pedido-mudou:focus"));
+    let visto = "";
+    const atualizador = criarAtualizador({ ocupado, visivel: () => document.visibilityState === "visible", agora: () => Date.now(),
+      recarregar: async (pedida) => {
+        pediu = pedida;
+        const antes = versao;
+        const [rp, rpa] = await buscar();
+        if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
+        if (versao !== antes || ocupado()) { pediu = false; return "adiado"; }
+        if (!rp.ok || !rpa.ok) return "falhou";
+        const chegou = JSON.stringify([versao, rp.dados, rpa.dados]);
+        if (chegou !== visto) semPular(() => { mostrarPainel(rpa.dados); mostrarPedidos(rp); });
+        visto = chegou;
+        return "ok";
+      },
+      mudou: () => pintar() });
+    function pintar() {
+      const e = atualizador.estado();
+      texto.textContent = e.texto;
+      const anuncio = e.parado || e.falhou ? e.texto.replace(/^Atualizado[^.]*\. /, "")
+        : pediu && !e.carregando ? "Painel atualizado" : "";
+      if (aviso.textContent !== anuncio) aviso.textContent = anuncio;
+      botao.textContent = pediu && e.carregando ? "Atualizando…" : "Atualizar";
+      linha.classList.toggle("presa", e.parado || e.falhou);
+      entrar.hidden = !e.parado;
+      if (e.parado && document.activeElement === botao) entrar.focus();
+      botao.hidden = e.parado;
+    }
+    botao.addEventListener("click", () => {
+      if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); return; }
+      pediu = true;
+      atualizador.jaAgora();
+    });
+    document.addEventListener("visibilitychange", () => { atualizador.voltou(); pintar(); });
+    setInterval(() => { atualizador.passou(); pintar(); }, 5000);
+    return atualizador;
+  }
 }
 
 const iconeAbrigo = (verificado) => L.divIcon({ className: verificado ? "marca-abrigo" : "marca-abrigo nv", iconSize: [22, 22] });
 
 const iconeCentro = () => L.divIcon({ className: "marca-centro", iconSize: [22, 22] });
 
-// marcadores: id do abrigo → marcador, preenchido aqui para o painel trocar o ícone depois de verificar.
-async function montarMapa(caixa, abrigos, centros, marcadores) {
+// Devolve a função que põe no mapa os abrigos e centros da vez: cria, muda e tira marcadores. Sem mapa, nada.
+async function montarMapa(caixa) {
   const r = await acao("mapa_regional");
   if (!r.ok || !window.L || !r.dados.limites) {
     caixa.replaceChildren(el("p", { class: "dica", texto: r.ok ? (r.dados.limites ? "Não foi possível carregar o mapa." : "Sem municípios ainda.") : r.erro }));
@@ -369,17 +480,31 @@ async function montarMapa(caixa, abrigos, centros, marcadores) {
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE");
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
-  const marcar = (m, icon, cartao) => L.marker([m.lat, m.lon], { icon, title: m.rotulo, alt: m.rotulo })
-    .bindTooltip(textoSeguro(m.rotulo), { direction: "top", offset: [0, -8] })
-    .on("click", () => { const c = document.getElementById(cartao); c?.scrollIntoView({ block: "center" }); c?.focus({ preventScroll: true }); })
-    .addTo(mapa);
-  for (const m of marcasAbrigos(abrigos)) marcadores.set(m.id, marcar(m, iconeAbrigo(m.verificado), `abrigo-${m.id}`));
-  for (const c of centros) marcar({ ...c, rotulo: `Centro de distribuição: ${c.nome}` }, iconeCentro(), `centro-${c.id}`);
+  const marcadores = new Map();  // id do cartão → marcador
+  const marcar = (m, icon, cartao) => {
+    const atual = marcadores.get(cartao);
+    if (atual) {
+      Object.assign(atual.options, { title: m.rotulo, alt: m.rotulo });
+      atual.setLatLng([m.lat, m.lon]).setIcon(icon).setTooltipContent(textoSeguro(m.rotulo));
+      return;
+    }
+    marcadores.set(cartao, L.marker([m.lat, m.lon], { icon, title: m.rotulo, alt: m.rotulo })
+      .bindTooltip(textoSeguro(m.rotulo), { direction: "top", offset: [0, -8] })
+      .on("click", () => { const c = document.getElementById(cartao); c?.scrollIntoView({ block: "center" }); c?.focus({ preventScroll: true }); })
+      .addTo(mapa));
+  };
   document.addEventListener("br:tema", () => {
     cores = ler();
     mun.setStyle(() => estiloMun(cores));
     ufs.setStyle({ color: cores.uf });
   });
+  return (abrigos, centros) => {
+    const pontos = [...marcasAbrigos(abrigos).map((m) => [m, iconeAbrigo(m.verificado), `abrigo-${m.id}`]),
+      ...centros.map((c) => [{ ...c, rotulo: `Centro de distribuição: ${c.nome}` }, iconeCentro(), `centro-${c.id}`])];
+    const ficam = new Set(pontos.map(([, , cartao]) => cartao));
+    for (const [cartao, marcador] of marcadores) if (!ficam.has(cartao)) { marcador.remove(); marcadores.delete(cartao); }
+    for (const ponto of pontos) marcar(...ponto);
+  };
 }
 
 // ---------- municípios ----------

@@ -23,6 +23,7 @@ class ApiFalsa:
     def __init__(self):
         self.chamadas = []      # (metodo, caminho, usuario, json, params)
         self.respostas = {}
+        self.arquivos = {}      # caminho -> (status, corpo em bytes, cabeçalhos): o que `arquivo` devolve
         self.malha = b'{"geojson":{}}'
         self.malha_pedidos = 0
 
@@ -32,6 +33,11 @@ class ApiFalsa:
             if m == metodo and caminho.startswith(prefixo):
                 return resp
         return 404, {"detail": "Não encontrado"}
+
+    def arquivo(self, caminho, usuario=None, timeout=60, **kw):
+        """Corpo cru com a identidade da sessão (o CSV do relatório): (status, corpo em bytes, cabeçalhos)."""
+        self.chamadas.append(("GET", caminho, usuario, None, kw.get("params")))
+        return self.arquivos.get(caminho, (404, b'{"detail": "Nao encontrado"}', {"Content-Type": "application/json"}))
 
     def bruto(self, caminho, timeout=60):
         self.malha_pedidos += 1

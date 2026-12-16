@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { textoVisao, podeAssumir, ordenarAbrigos, marcasAbrigos, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
+import * as regional from "../static/regional.js";
 import { textoItem } from "../static/cliente.js";
 
 const abrigo = (id, nome, extra = {}) => ({ id, nome, lat: -30, lon: -51, verificado: false, necessidades: [], sobras: [],
@@ -48,4 +49,33 @@ test("incluir não repete e mantém ordem de nome; tirar pelo id", () => {
   assert.deepEqual(lista, [canoas, poa]);
   assert.equal(incluirMunicipio(lista, poa), lista);
   assert.deepEqual(tirarMunicipio(lista, 1), [canoas]);
+});
+
+// juntarLugares(atuais, novos, ordenar): quem continua fica no lugar que tinha na tela, com os dados novos; quem saiu
+// some; quem chegou entra no fim, na ordem de `ordenar` (lista → lista). Sem o terceiro argumento, por nome.
+// Abrigos: juntarLugares(atuais, novos, ordenarAbrigos). Centros: juntarLugares(atuais, novos).
+test("abrigos: quem continua fica no lugar com dados novos, quem saiu some, quem chegou entra no fim em ordem de abrigos", () => {
+  const atuais = [abrigo(3, "Zona"), abrigo(1, "Escola"), abrigo(7, "Sumiu"), abrigo(4, "Casa")];
+  const novos = [abrigo(4, "Casa", { verificado: true }), abrigo(5, "Barco", { verificado: true }), abrigo(1, "Escola", { necessidades: [URGENTE] }),
+    abrigo(2, "Ábaco"), abrigo(3, "Zona"), abrigo(6, "Dique", { necessidades: [URGENTE], verificado: true })];
+  const juntos = regional.juntarLugares(atuais, novos, ordenarAbrigos);
+  assert.deepEqual(juntos.map((a) => a.id), [3, 1, 4, 6, 2, 5]);  // 3, 1, 4 como estavam; depois Dique (urgente), Ábaco (sem verificar), Barco
+  assert.deepEqual(juntos[1].necessidades, [URGENTE]);
+  assert.equal(juntos[2].verificado, true);
+});
+
+test("centros: quem chegou entra no fim, por nome, e quem saiu some", () => {
+  const centro = (id, nome, extra = {}) => ({ id, nome, ...extra });
+  const atuais = [centro(2, "Beta"), centro(1, "Zeta"), centro(9, "Sumiu")];
+  const novos = [centro(8, "Omega"), centro(1, "Zeta", { dono: "voce" }), centro(3, "Ágape"), centro(2, "Beta")];
+  const juntos = regional.juntarLugares(atuais, novos);
+  assert.deepEqual(juntos.map((c) => c.id), [2, 1, 3, 8]);
+  assert.equal(juntos[1].dono, "voce");
+});
+
+test("juntar lugares não mexe nas listas recebidas, e sem ninguém na tela usa a ordem pedida", () => {
+  const novos = [abrigo(1, "Escola", { verificado: true }), abrigo(2, "Ábaco")];
+  const copia = structuredClone(novos);
+  assert.deepEqual(regional.juntarLugares([], novos, ordenarAbrigos).map((a) => a.id), [2, 1]);
+  assert.deepEqual(novos, copia);
 });

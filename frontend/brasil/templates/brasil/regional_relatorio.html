@@ -1,0 +1,52 @@
+{% extends "brasil/base.html" %}
+{% set grupos = [("sustento", "Sustento"), ("profissionais", "Profissionais"), ("energia_mobilidade", "Energia e Mobilidade"), ("estrutura_ativos", "Estrutura e Ativos")] %}
+{% set pedidos = [("abertos", "Pedidos abertos"), ("a_caminho", "Pedidos a caminho"), ("recebidos", "Pedidos recebidos no período")] %}
+{% macro itens(n, status) %}{{ n }} {{ "item" if n == 1 else "itens" }} {{ status }}{% endmacro %}
+{% macro sem_valor(leitura) %}<span class="vazio"><span aria-hidden="true">—</span><span class="so-leitor">{{ leitura }}</span></span>{% endmacro %}
+{% macro numeros(x) %}
+  <td role="cell" data-coluna="Pessoas">{% if x.capacidade is none %}{{ sem_valor("não se aplica") }}{% else %}{{ x.pessoas }} de {{ x.capacidade }} vagas{% endif %}</td>
+  {% for g, nome in grupos %}{% set n = x.grupos[g] %}
+  <td role="cell" data-coluna="{{ nome }}">{% if n.urgente or n.precisa %}<span>{% if n.urgente %}<span class="urgentes">{{ itens(n.urgente, "Urgente") }}</span>{% endif %}{% if n.precisa %}<span class="precisam">{{ itens(n.precisa, "Precisa") }}</span>{% endif %}</span>{% else %}{{ sem_valor("nenhum item em falta") }}{% endif %}</td>
+  {% endfor %}
+  {% for p, nome in pedidos %}<td role="cell" data-coluna="{{ nome }}">{{ x.pedidos[p] }}</td>{% endfor %}
+{% endmacro %}
+{% macro dia(nome, rotulo) %}<label class="rotulo">{{ rotulo }} <input type="date" name="{{ nome }}" value="{{ periodo[nome] }}"{% if erro %} aria-invalid="true" aria-describedby="relatorio-erro"{% endif %}></label>{% endmacro %}
+{% block titulo %}Relatório · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina larga">
+  <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>
+  <div class="pagina-cabeca"><h1>Relatório</h1><p>Seus abrigos e centros em números. Só contagens, sem nomes.</p></div>
+  {% if erro %}<p class="aviso relatorio-erro" role="alert" tabindex="-1" id="relatorio-erro">{{ erro }}</p>
+  {% elif request.args.get("csv") == "falhou" %}<p class="aviso relatorio-erro" role="alert" tabindex="-1" id="relatorio-erro">Não foi possível gerar o CSV agora. Tente de novo.</p>{% endif %}
+  <form method="get" id="relatorio-periodo">
+    <fieldset class="relatorio-filtro"><legend class="so-leitor">Período dos pedidos recebidos</legend>
+      {{ dia("de", "De") }}{{ dia("ate", "Até") }}
+      <button class="botao botao-secundario">Mostrar</button>
+      {% if relatorio and relatorio.lugares %}<a class="botao botao-primario" id="relatorio-csv" href="{{ url_for('brasil.regional_relatorio_csv', **periodo) }}">Baixar CSV</a>{% endif %}
+    </fieldset>
+  </form>
+  {% if relatorio and relatorio.lugares %}
+  <p class="dica relatorio-nota" id="relatorio-nota">O período vale só para os pedidos recebidos; o resto é de agora. Cada grupo conta os itens em falta, não as quantidades, e no total o mesmo item conta uma vez por lugar.</p>
+  <div class="cartao tabela-caixa" tabindex="0" role="region" aria-label="Relatório por abrigo e centro"><table class="tabela relatorio" role="table" aria-label="Relatório por abrigo e centro" aria-describedby="relatorio-nota">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Lugar</th><th role="columnheader" scope="col">Pessoas</th>
+      {% for _, nome in grupos + pedidos %}<th role="columnheader" scope="col">{{ nome }}</th>{% endfor %}</tr></thead>
+    <tbody role="rowgroup">
+      {% for x in relatorio.lugares %}
+      <tr role="row"><th role="rowheader" scope="row">{{ x.nome }}<small>{{ "Centro de distribuição · " if x.tipo == "centro" }}{{ [x.municipio, x.uf]|select|join(" · ") }}{{ " · Inativo" if not x.ativo }}</small></th>{{ numeros(x) }}</tr>
+      {% endfor %}
+    </tbody>
+    <tfoot role="rowgroup"><tr role="row"><th role="rowheader" scope="row">Total<small>pessoas e vagas só dos abrigos</small></th>{{ numeros(relatorio.totais) }}</tr></tfoot>
+  </table></div>
+  {% elif relatorio %}<p class="dica">Nenhum abrigo ou centro na sua visão. <a href="{{ url_for('brasil.regional_municipios') }}">Escolha os municípios que você cobre</a>.</p>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+// o CSV sai do período que está escrito nos campos, mesmo sem apertar "Mostrar"
+const periodo = document.getElementById("relatorio-periodo"), csv = document.getElementById("relatorio-csv");
+periodo.addEventListener("input", () => { if (csv) csv.search = new URLSearchParams(new FormData(periodo)); });
+document.getElementById("relatorio-erro")?.focus();
+</script>
+{% endblock %}
