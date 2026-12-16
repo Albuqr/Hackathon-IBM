@@ -114,7 +114,10 @@ export function avisar(alvo, texto, ok = false) {
 // aviso: o texto, ou uma função que o monta na hora de abrir (quando ele depende do que a pessoa preencheu).
 // aoAbrir() e aoFechar(), opcionais: rodam quando a caixa abre (antes de montar o aviso) e quando Esc ou "Cancelar" a
 // fecham (antes de o foco voltar ao botão). tipo: o do botão de abrir; "submit" faz Enter num campo do formulário
-// abrir a caixa (e nada, com o botão desligado).
+// abrir a caixa (e nada, com o botão desligado), e quem chama cancela o submit do formulário.
+// Enquanto fazer não responde, nem Esc nem "Cancelar" fecham: o pedido já saiu, e fechar pareceria cancelar.
+// Por isso fazer não pode lançar: a caixa ficaria presa. O Esc da caixa sobe já com preventDefault: um Esc de fora
+// confere defaultPrevented.
 // Quando fazer dá certo, a caixa não fecha aqui: quem chama redesenha.
 let confirmacoes = 0;
 export function comConfirmacao({ rotulo, aviso, confirmar, fazendo, fazer, classes, nomes = {}, tipo = "button", aoAbrir,
@@ -124,13 +127,13 @@ export function comConfirmacao({ rotulo, aviso, confirmar, fazendo, fazer, class
   const botao = el("button", { type: tipo, class: classes.abrir, texto: rotulo, "aria-label": nomes.abrir });
   const sim = el("button", { type: "button", class: classes.confirmar, texto: confirmar, "aria-label": nomes.confirmar,
     "aria-describedby": idAviso });
-  const nao = el("button", { type: "button", class: classes.cancelar, texto: "Cancelar" });
+  const nao = el("button", { type: "button", class: classes.cancelar, texto: "Cancelar", "aria-describedby": idAviso });
   const textoAviso = el("p", { class: "dica", id: idAviso });
   const caixa = el("div", { class: "regional-confirmar", hidden: true }, [textoAviso, el("div", { class: "acoes" }, [sim, nao])]);
   const limparErro = () => caixa.querySelector("[role=alert]")?.remove();
   const fechar = () => { caixa.hidden = true; aoFechar?.(); botao.hidden = false; botao.focus(); };
   nao.addEventListener("click", fechar);
-  caixa.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
+  caixa.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); if (!nao.disabled) fechar(); } });
   botao.addEventListener("click", () => {
     aoAbrir?.();
     textoAviso.textContent = montarAviso();
@@ -138,10 +141,10 @@ export function comConfirmacao({ rotulo, aviso, confirmar, fazendo, fazer, class
   });
   sim.addEventListener("click", async (e) => {
     limparErro();
-    sim.disabled = true;
+    sim.disabled = nao.disabled = true;
     if (fazendo) { sim.textContent = fazendo; sim.removeAttribute("aria-label"); }
     const erro = await fazer(e);
-    sim.disabled = false; sim.textContent = confirmar;
+    sim.disabled = nao.disabled = false; sim.textContent = confirmar;
     if (nomes.confirmar) sim.setAttribute("aria-label", nomes.confirmar);
     if (erro) { caixa.append(el("p", { class: "erro-campo", role: "alert", texto: erro })); sim.focus(); }
   });
