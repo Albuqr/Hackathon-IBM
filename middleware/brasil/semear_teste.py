@@ -192,21 +192,23 @@ def abrigos_teste(cfg, agora) -> dict:
     conn = db.conectar(cfg)
     try:
         ids = (*gestores.values(), rotas.dev_usuario("regional")["id"], *(rotas.dev_usuario(p)["id"] for p in ONGS_TESTE))
-        marcas = ",".join("?" * len(ids))
-        lugares = f"SELECT id FROM vista_lugares WHERE gestor_id IN ({marcas})"
+        n = len(ids)
+        lugares = "SELECT id FROM vista_lugares WHERE gestor_id IN ({marcas})"
         # a ONG primeiro: partes, pedidos, convites e vínculos apontam para abrigos e itens
-        conn.execute(f"DELETE FROM ong_pedido_partes WHERE abrigo_id IN ({lugares}) OR ong_pedido_id IN "
-                     f"(SELECT id FROM ong_pedidos WHERE ong_id IN ({marcas}))", ids + ids)
-        conn.execute(f"DELETE FROM ong_pedidos WHERE ong_id IN ({marcas})", ids)
-        conn.execute(f"DELETE FROM ong_convites WHERE ong_id IN ({marcas}) OR abrigo_id IN ({lugares})", ids + ids)
-        conn.execute(f"DELETE FROM ong_abrigos WHERE ong_id IN ({marcas}) OR abrigo_id IN ({lugares})", ids + ids)
-        conn.execute(f"""DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l
-                        ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))""", ids)
-        conn.execute(f"DELETE FROM pedidos WHERE abrigo_id IN ({lugares}) OR fonte_abrigo_id IN ({lugares})", ids + ids)
+        conn.execute(_sql("DELETE FROM ong_pedido_partes WHERE abrigo_id IN (" + lugares + ") OR ong_pedido_id IN "
+                          "(SELECT id FROM ong_pedidos WHERE ong_id IN ({marcas}))", marcas=n), ids + ids)
+        conn.execute(_sql("DELETE FROM ong_pedidos WHERE ong_id IN ({marcas})", marcas=n), ids)
+        for tabela in ("ong_convites", "ong_abrigos"):
+            conn.execute(_sql("DELETE FROM {t} WHERE ong_id IN ({marcas}) OR abrigo_id IN (" + lugares + ")", t=tabela, marcas=n),
+                         ids + ids)
+        conn.execute(_sql("DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l "
+                          "ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))", marcas=n), ids)
+        conn.execute(_sql("DELETE FROM pedidos WHERE abrigo_id IN (" + lugares + ") OR fonte_abrigo_id IN (" + lugares + ")",
+                          marcas=n), ids + ids)
         for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
                        "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
-            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (" + lugares + ")", t=tabela), ids)
-        conn.execute(f"DELETE FROM abrigos WHERE gestor_id IN ({marcas})", ids)
+            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (" + lugares + ")", t=tabela, marcas=n), ids)
+        conn.execute(_sql("DELETE FROM abrigos WHERE gestor_id IN ({marcas})", marcas=n), ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
         for a in ABRIGOS_TESTE:
             _criar_abrigo(conn, gestores[a["gestor"]], a, agora, resumo)

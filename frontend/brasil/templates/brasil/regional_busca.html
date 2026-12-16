@@ -8,7 +8,7 @@
   <div class="pagina-cabeca"><h1>Buscar pessoa</h1>
     <p>Você busca só nos abrigos que vê no painel, inclusive os de proteção aprovados para você. Digite nome e sobrenome, com as palavras inteiras, em qualquer ordem. Quem já saiu do abrigo não aparece. Cada busca fica registrada.</p></div>
   <p class="aviso" id="msg" role="alert" tabindex="-1" hidden></p>
-  <form method="post" id="busca-pessoa" autocomplete="off">
+  <form id="busca-pessoa" autocomplete="off">
     <label class="rotulo" for="busca-nome">Nome e sobrenome</label>
     {# sem atributo name: se o JavaScript falhar, o nome nunca vai para a URL nem para o servidor #}
     <input type="search" id="busca-nome" maxlength="200" autocomplete="off" required>
