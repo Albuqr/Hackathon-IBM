@@ -699,6 +699,12 @@ SEM_CENTRO = {
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar"): [("admin", "centro", None)],
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/revogar"): [("admin", "centro", None)],
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/conferir"): [("admin", "centro", None)],
+    # a ONG e o gestor só chegam ao abrigo pelo vínculo de `ong_abrigos` sobre `vista_abrigos`: o centro dá 404
+    ("GET", "/brasil/ong/abrigos"): [("ong", "nenhum", None)],
+    ("POST", "/brasil/ong/abrigos"): [("ong", "nenhum", NOVO_ABRIGO)],
+    ("POST", "/brasil/ong/abrigos/{abrigo_id}/gestor/remover"): [("ong", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/gestor/sair"): [("gestor", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/ong/sair"): [("gestor", "centro", None)],
 }
 # Rotas que podem mostrar um centro (cada uma tem teste próprio acima ou em "nenhuma resposta traz capacidade").
 MOSTRA_CENTRO = {
@@ -731,6 +737,11 @@ NAO_DEVOLVEM_LUGAR = {
     ("GET", "/brasil/usuarios/{uid}"), ("GET", "/brasil/crises"), ("POST", "/brasil/crises/{crisis_id}/inscrever"),
     ("POST", "/brasil/crises/{crisis_id}/cancelar"), ("GET", "/brasil/usuarios/{uid}/inscricoes"),
     ("GET", "/brasil/ingestao/status"),
+    # ONG (ADR 0014): município de um ponto, convites de gestão, itens e pedidos da ONG; nenhum lê `vista_lugares`
+    ("GET", "/brasil/ong/abrigos/municipio"), ("GET", "/brasil/ong/convites"), ("POST", "/brasil/ong/convites"),
+    ("POST", "/brasil/ong/convites/{id}/cancelar"), ("GET", "/brasil/ong/itens"), ("GET", "/brasil/ong/pedidos"),
+    ("POST", "/brasil/ong/pedidos"), ("POST", "/brasil/convites-gestao/consultar"),
+    ("POST", "/brasil/convites-gestao/aceitar"), ("POST", "/brasil/convites-gestao/recusar"),
 }
 
 
@@ -798,6 +809,8 @@ DIRETAS = {
     ("centros.py", "INTO"): (1, "criar_centro: a linha de `abrigos` e a marca em `centros`, na mesma transação"),
     ("centros.py", "UPDATE"): (1, "editar_centro: depois de centro_de, que só deixa passar centro"),
     ("cobertura.py", "UPDATE"): (1, "verificar: a linha vem de abrigo_do_regional, que recusa o centro com 404"),
+    ("ong.py", "INTO"): (1, "ong_criar_abrigo: a linha nasce da ONG, nunca marcada em `centros`"),
+    ("ong.py", "UPDATE"): (3, "zerar_verificacao, _trocar_para_ong e convite_aceitar: o abrigo vem de `vista_abrigos`, que recusa o centro"),
     ("semear_teste.py", "INTO"): (1, "cria os abrigos de teste, que nunca são centro; o centro nasce em centros.criar"),
     ("semear_teste.py", "DELETE FROM"): (1, "recria os abrigos de teste: apaga os de `gestor` e `gestor2` e os centros do `regional`"),
 }
