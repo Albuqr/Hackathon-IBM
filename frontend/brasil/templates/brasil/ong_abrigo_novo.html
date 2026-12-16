@@ -1,0 +1,18 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Novo abrigo · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p style="margin-bottom:16px"><a class="voltar" href="{{ url_for('brasil.ong_abrigos') }}">‹ Meus abrigos</a></p>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  <div id="etapas"></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarCadastro } from "{{ url_for('brasil.static', filename='abrigo.js') }}";
+iniciarCadastro(document.getElementById("etapas"), { msg: document.getElementById("msg"), painel: "{{ url_for('brasil.ong_abrigos') }}",
+  acoes: { municipio: "ong_municipio", criar: "ong_criar_abrigo" }, depois: "?criado=1" });
+</script>
+{% endblock %}
