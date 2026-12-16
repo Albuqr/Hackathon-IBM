@@ -140,12 +140,18 @@ def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float, e
     _escrever(conn, abrigo_id, item_id, status, quantidade)
 
 
+def gravar_na_transacao(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
+    """Grava a linha do estoque como veio e refaz o pedido aberto, dentro da transação que quem chama já abriu (a ONG
+    grava vários abrigos numa só, tudo ou nada, ADR 0018). Não abre nem fecha transação."""
+    _escrever(conn, abrigo_id, item_id, status, quantidade)
+    _sincronizar(conn, abrigo_id, item_id)
+
+
 def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
     """O gestor marca o item; grava como ele digitou (o estoque já validou). Abre a transação (BEGIN IMMEDIATE);
     quem chama dá o commit."""
     conn.execute("BEGIN IMMEDIATE")
-    _escrever(conn, abrigo_id, item_id, status, quantidade)
-    _sincronizar(conn, abrigo_id, item_id)
+    gravar_na_transacao(conn, abrigo_id, item_id, status, quantidade)
 
 
 def tirar(conn, abrigo_id: int, item_id: int) -> bool:
