@@ -1,0 +1,254 @@
+{
+ "midr": [
+  {
+   "chave": "borba",
+   "nome": "Borba",
+   "uf": "AM",
+   "ibge": 1300805,
+   "lat": -4.9577,
+   "lon": -59.5352
+  },
+  {
+   "chave": "mombaca",
+   "nome": "Mombaça",
+   "uf": "CE",
+   "ibge": 2308500,
+   "lat": -5.7873,
+   "lon": -39.7486
+  },
+  {
+   "chave": "breves",
+   "nome": "Breves",
+   "uf": "PA",
+   "ibge": 1501808,
+   "lat": -1.1212,
+   "lon": -50.6276
+  },
+  {
+   "chave": "serra branca",
+   "nome": "Serra Branca",
+   "uf": "PB",
+   "ibge": 2515500,
+   "lat": -7.5361,
+   "lon": -36.7089
+  },
+  {
+   "chave": "itamarandiba",
+   "nome": "Itamarandiba",
+   "uf": "MG",
+   "ibge": 3132503,
+   "lat": -17.8557,
+   "lon": -42.8778
+  },
+  {
+   "chave": "capitao gervasio oliveira",
+   "nome": "Capitão Gervásio Oliveira",
+   "uf": "PI",
+   "ibge": 2202455,
+   "lat": -8.5296,
+   "lon": -41.9005
+  },
+  {
+   "chave": "sao joao do sabugi",
+   "nome": "São João do Sabugi",
+   "uf": "RN",
+   "ibge": 2412104,
+   "lat": -6.6904,
+   "lon": -37.189
+  },
+  {
+   "chave": "sao miguel",
+   "nome": "São Miguel",
+   "uf": "RN",
+   "ibge": 2412500,
+   "lat": -6.2137,
+   "lon": -38.4733
+  },
+  {
+   "chave": "limoeiro do ajuru",
+   "nome": "Limoeiro do Ajuru",
+   "uf": "PA",
+   "ibge": 1504000,
+   "lat": -1.8636,
+   "lon": -49.4687
+  },
+  {
+   "chave": "taciba",
+   "nome": "Taciba",
+   "uf": "SP",
+   "ibge": 3552908,
+   "lat": -22.5043,
+   "lon": -51.3421
+  },
+  {
+   "chave": "estrela de alagoas",
+   "nome": "Estrela de Alagoas",
+   "uf": "AL",
+   "ibge": 2702553,
+   "lat": -9.3928,
+   "lon": -36.771
+  },
+  {
+   "chave": "inhapi",
+   "nome": "Inhapi",
+   "uf": "AL",
+   "ibge": 2703304,
+   "lat": -9.2716,
+   "lon": -37.6916
+  },
+  {
+   "chave": "maravilha",
+   "nome": "Maravilha",
+   "uf": "AL",
+   "ibge": 2704609,
+   "lat": -9.2437,
+   "lon": -37.3981
+  },
+  {
+   "chave": "palestina",
+   "nome": "Palestina",
+   "uf": "AL",
+   "ibge": 2706208,
+   "lat": -9.6872,
+   "lon": -37.3029
+  },
+  {
+   "chave": "catarina",
+   "nome": "Catarina",
+   "uf": "CE",
+   "ibge": 2303600,
+   "lat": -6.2555,
+   "lon": -39.9082
+  },
+  {
+   "chave": "concordia do para",
+   "nome": "Concórdia do Pará",
+   "uf": "PA",
+   "ibge": 1502756,
+   "lat": -1.8807,
+   "lon": -47.976
+  },
+  {
+   "chave": "curralinho",
+   "nome": "Curralinho",
+   "uf": "PA",
+   "ibge": 1502806,
+   "lat": -1.5839,
+   "lon": -49.987
+  },
+  {
+   "chave": "jaguaretama",
+   "nome": "Jaguaretama",
+   "uf": "CE",
+   "ibge": 2306702,
+   "lat": -5.4919,
+   "lon": -38.747
+  },
+  {
+   "chave": "alexandria",
+   "nome": "Alexandria",
+   "uf": "RN",
+   "ibge": 2400505,
+   "lat": -6.3669,
+   "lon": -37.9921
+  },
+  {
+   "chave": "sao paulo do potengi",
+   "nome": "São Paulo do Potengi",
+   "uf": "RN",
+   "ibge": 2412609,
+   "lat": -5.9349,
+   "lon": -35.7546
+  },
+  {
+   "chave": "gararu",
+   "nome": "Gararu",
+   "uf": "SE",
+   "ibge": 2802403,
+   "lat": -10.0263,
+   "lon": -37.2027
+  },
+  {
+   "chave": "maravilha",
+   "nome": "Maravilha",
+   "uf": "SC",
+   "ibge": 4210506,
+   "lat": -26.7621,
+   "lon": -53.197
+  }
+ ],
+ "secas": [
+  {
+   "chave": "acaua",
+   "nome": "Acauã",
+   "uf": "PI",
+   "ibge": 2200053,
+   "lat": -8.3072,
+   "lon": -41.0039
+  },
+  {
+   "chave": "betania do piaui",
+   "nome": "Betânia do Piauí",
+   "uf": "PI",
+   "ibge": 2201739,
+   "lat": -8.1133,
+   "lon": -40.7486
+  },
+  {
+   "chave": "alto longa",
+   "nome": "Alto Longá",
+   "uf": "PI",
+   "ibge": 2200301,
+   "lat": -5.3797,
+   "lon": -42.1558
+  },
+  {
+   "chave": "aroazes",
+   "nome": "Aroazes",
+   "uf": "PI",
+   "ibge": 2200905,
+   "lat": -6.1239,
+   "lon": -41.8289
+  },
+  {
+   "chave": "avelino lopes",
+   "nome": "Avelino Lopes",
+   "uf": "PI",
+   "ibge": 2201101,
+   "lat": -10.1776,
+   "lon": -43.9423
+  },
+  {
+   "chave": "anama",
+   "nome": "Anamã",
+   "uf": "AM",
+   "ibge": 1300086,
+   "lat": -3.5033,
+   "lon": -61.7185
+  },
+  {
+   "chave": "barreirinha",
+   "nome": "Barreirinha",
+   "uf": "AM",
+   "ibge": 1300508,
+   "lat": -3.1321,
+   "lon": -57.1721
+  },
+  {
+   "chave": "araripina",
+   "nome": "Araripina",
+   "uf": "PE",
+   "ibge": 2601102,
+   "lat": -7.6071,
+   "lon": -40.4848
+  },
+  {
+   "chave": "agricolandia",
+   "nome": "Agricolândia",
+   "uf": "PI",
+   "ibge": 2200103,
+   "lat": -5.7715,
+   "lon": -42.6828
+  }
+ ]
+}

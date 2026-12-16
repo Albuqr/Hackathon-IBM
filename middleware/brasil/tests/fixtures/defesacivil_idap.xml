@@ -1,0 +1,461 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <title>Rss Idap</title>
+  <id>http://idapapi.mi.gov.br/api/rss/cap</id>
+  <updated>2026-12-16T19:05:58Z</updated>
+  <dc:date>2026-12-16T19:05:58Z</dc:date>
+    <entry>
+    <title>TEMPESTADE LOCAL/CONVECTIVA - CHUVAS INTENSAS</title>
+    <author>
+      <name />
+    </author>
+    <id>204072/2026</id>
+    <updated>2026-12-16T09:41:14Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204072/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T06:41:14-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>TEMPESTADE LOCAL/CONVECTIVA - CHUVAS INTENSAS</event>
+          <responseType>Execute</responseType>
+          <urgency>Future</urgency>
+          <severity>Moderate</severity>
+          <certainty>Possible</certainty>
+          <onset>2026-12-16T06:41:14-03:00</onset>
+          <expires>2026-12-16T23:59:00-03:00</expires>
+          <senderName>Defesa Civil Estadual de Goiás</senderName>
+          <headline>Defesa Civil:Possibilidade de chuvas e ventos intensos nas proximas 24 horas, com baixo risco de alagamento e raios. Emergencia 193</headline>
+          <description>INMET publica aviso iniciando em: 16/12/2026 00:00. Chuva entre 20 e 30 mm/h ou até 50 mm/dia, ventos intensos (40-60 km/h), e queda de granizo. Baixo risco de corte de energia elétrica, estragos em plantações, queda de galhos de árvores e de alagamentos..</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>GOIÁS/GO</areaDesc>
+            <polygon>-19.499,-53.248 -19.499,-46.596 -13.236,-46.596 -13.236,-53.248 -19.499,-53.248</polygon>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>INUNDAÇÕES</title>
+    <author>
+      <name />
+    </author>
+    <id>204087/2026</id>
+    <updated>2026-12-16T11:50:55Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204087/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T08:50:55-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>INUNDAÇÕES</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Extreme</severity>
+          <certainty>Observed</certainty>
+          <onset>2026-12-16T08:49:00-03:00</onset>
+          <expires>2026-12-17T08:45:00-03:00</expires>
+          <senderName>Defesa Civil Estadual do Rio Grande do Sul</senderName>
+          <headline>Defesa Civil:RS: Alerta VERMELHO: INUNDACAO do rio Uruguai. Risco MUITO ALTO em Sao Borja. Valido por 24h. Evite areas inundaveis. Emergencia: 190/193.</headline>
+          <description>RS: Alerta VERMELHO: INUNDAÇÃO do rio Uruguai. Risco MUITO ALTO em São Borja. Válido por 24h. Evite áreas inundáveis. Emergência: 190/193.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>São Borja/RS</areaDesc>
+            <polygon>-28.698,-56.12 -28.698,-55.948 -28.546,-55.948 -28.546,-56.12 -28.698,-56.12</polygon>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>INCÊNDIO FLORESTAL - INCÊNDIOS EM ÁREAS NÃO PROTEGIDAS, COM REFLEXOS NA QUALIDADE DO AR</title>
+    <author>
+      <name />
+    </author>
+    <id>204094/2026</id>
+    <updated>2026-12-16T12:33:26Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204094/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T09:33:26-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Fire</category>
+          <event>INCÊNDIO FLORESTAL - INCÊNDIOS EM ÁREAS NÃO PROTEGIDAS, COM REFLEXOS NA QUALIDADE DO AR</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Severe</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T09:33:26-03:00</onset>
+          <expires>2026-12-17T10:00:00-03:00</expires>
+          <senderName>Defesa Civil Estadual do Amazonas</senderName>
+          <headline>Defesa Civil:ALERTA RISCO ALTO: Qualidade do Ar. Evitar atividades e exercicios ao ar livre. Siga as orientacoes da defesa civil local.</headline>
+          <description>Na manhã do dia 16/12/26, os sensores de qualidade do ar localizados nos referido(s) município(s), registraram concentrações de material particulado fino (MP2,5) acima de 50 ¿g/m³ em 24h, qualificando o nível de qualidade do ar como RUIM. Nesse limiar, alguns membros do público em geral podem sofrer efeitos na saúde após 24 horas de exposição e grupos sensíveis podem sofrer efeitos mais sérios.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Parintins/AM</areaDesc>
+            <polygon>-3.332,-57.429 -3.332,-56.389 -2.242,-56.389 -2.242,-57.429 -3.332,-57.429</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>1303403</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>ONDA DE CALOR</title>
+    <author>
+      <name />
+    </author>
+    <id>204095/2026</id>
+    <updated>2026-12-16T12:36:14Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204095/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T09:36:14-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>ONDA DE CALOR</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Severe</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T09:36:14-03:00</onset>
+          <expires>2026-12-16T18:00:00-03:00</expires>
+          <senderName>Defesa Civil Estadual de Minas Gerais</senderName>
+          <headline>Defesa Civil:Alerta de temperaturas elevadas em Teofilo Otoni/MG. Previsao de ate 37°C. Proteja-se! Evite exposicao prolongada ao sol e mantenha-se hidratado.</headline>
+          <description>Alerta de temperaturas elevadas em Teófilo Otoni/MG. Previsão de até 37°C. Proteja-se! Evite exposição prolongada ao sol e mantenha-se hidratado.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Teófilo Otoni/MG</areaDesc>
+            <polygon>-18.041,-41.672 -18.041,-41.04 -17.33,-41.04 -17.33,-41.672 -18.041,-41.672</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3168606</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>CHUVAS INTENSAS</title>
+    <author>
+      <name />
+    </author>
+    <id>204102/2026</id>
+    <updated>2026-12-16T13:12:25Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204102/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T10:12:25-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>CHUVAS INTENSAS</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Severe</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T10:12:25-03:00</onset>
+          <expires>2026-12-17T08:00:00-03:00</expires>
+          <senderName>Defesa Civil de Magé (RJ)</senderName>
+          <headline>Defesa Civil:Alerta  Chuvas Intensas para Mage/RJ Previsao de chuva com raios e rajadas de vento, emergencia Bombeiros 193, Defesa Civil 21986445425/993325170</headline>
+          <description>Previsão de chuva moderada a forte, podendo vir com raios e rajadas de vento hoje em Magé.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Magé/RJ</areaDesc>
+            <polygon>-22.727,-43.225 -22.727,-43.009 -22.484,-43.009 -22.484,-43.225 -22.727,-43.225</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3302502</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>DESLIZAMENTOS</title>
+    <author>
+      <name />
+    </author>
+    <id>204111/2026</id>
+    <updated>2026-12-16T16:17:30Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204111/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T13:17:30-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Geo</category>
+          <event>DESLIZAMENTOS</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Extreme</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T13:17:30-03:00</onset>
+          <expires>2026-12-17T13:00:00-03:00</expires>
+          <senderName>Defesa Civil Estadual de Minas Gerais</senderName>
+          <headline>Defesa Civil:ALERTA DE RISCO GEOLOGICO em Soledade de Minas: Risco Muito Alto de Deslizamentos. Atente-se a locais de encostas, quedas de muros e desabamentos.</headline>
+          <description>ALERTA DE RISCO GEOLÓGICO em Soledade de Minas: Risco Muito Alto de Deslizamentos. Atente-se a locais de encostas, quedas de muros e desabamentos.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Soledade de Minas/MG</areaDesc>
+            <polygon>-22.111,-45.136 -22.111,-44.939 -21.948,-44.939 -21.948,-45.136 -22.111,-45.136</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3167806</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>INUNDAÇÕES</title>
+    <author>
+      <name />
+    </author>
+    <id>204112/2026</id>
+    <updated>2026-12-16T16:20:12Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204112/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T13:20:12-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>INUNDAÇÕES</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Severe</severity>
+          <certainty>Possible</certainty>
+          <onset>2026-12-16T13:20:12-03:00</onset>
+          <expires>2026-12-17T17:00:00-03:00</expires>
+          <senderName>Defesa Civil Nacional</senderName>
+          <headline>Defesa Civil:Elevacao do nivel do Rio Paraiba do Sul, Emergencia ligue 193 (CBMERJ) e 199 (Def. Civil)</headline>
+          <description>Elevação do nível do Rio Paraíba do Sul, Emergência ligue 193 (CBMERJ) e 199 (Def. Civil)</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Três Rios/RJ</areaDesc>
+            <polygon>-22.208,-43.259 -22.208,-42.954 -22.031,-42.954 -22.031,-43.259 -22.208,-43.259</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3306008</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>CHUVAS INTENSAS</title>
+    <author>
+      <name />
+    </author>
+    <id>204122/2026</id>
+    <updated>2026-12-16T16:39:55Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204122/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T13:39:55-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>CHUVAS INTENSAS</event>
+          <responseType>Execute</responseType>
+          <urgency>Immediate</urgency>
+          <severity>Moderate</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T13:39:55-03:00</onset>
+          <expires>2026-12-17T07:00:00-03:00</expires>
+          <senderName>Defesa Civil de Belford Roxo (RJ)</senderName>
+          <headline>Defesa Civil:DCBR: Risco de chuva forte, raios, rajadas e alagamentos em Belford Roxo nas proximas horas. Alerta ate amanha as 7h. Emergencia: 96720-0158/193.</headline>
+          <description>Núcleos de chuva intensa próximos ao município indicam possibilidade de chuva forte a muito forte a qualquer momento, acompanhada de raios e rajadas de vento. Há risco de alagamentos, enxurradas, inundações, deslizamentos, quedas de árvores e destelhamentos.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Belford Roxo/RJ</areaDesc>
+            <polygon>-22.777,-43.434 -22.777,-43.319 -22.685,-43.319 -22.685,-43.434 -22.777,-43.434</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3300456</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>ENXURRADAS</title>
+    <author>
+      <name />
+    </author>
+    <id>204147/2026</id>
+    <updated>2026-12-16T17:10:25Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204147/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T14:10:25-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>ENXURRADAS</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Severe</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T14:10:25-03:00</onset>
+          <expires>2026-12-16T20:55:00-03:00</expires>
+          <senderName>Defesa Civil de Guapimirim (RJ)</senderName>
+          <headline>Defesa Civil:Alerta para Enxurrada (Cabeca dagua)no Rio Soberbo-Guapimirim. Banhistas, retirem-se imediatamente e respeitem a orientacao das equipes. Emerg 199</headline>
+          <description>Alerta para risco de Enxurrada (cabeça d¿água) no Rio Soberbo- Guapimirim/RJ. Registro de chuva forte nos campos de altitude da Serra dos Órgãos. Possível elevação súbita no nível do Rio Soberbo nas próximas horas.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Guapimirim/RJ</areaDesc>
+            <polygon>-22.731,-43.062 -22.731,-42.866 -22.449,-42.866 -22.449,-43.062 -22.731,-43.062</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3301850</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>CHUVAS INTENSAS</title>
+    <author>
+      <name />
+    </author>
+    <id>204165/2026</id>
+    <updated>2026-12-16T17:40:32Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204165/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T14:40:32-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>CHUVAS INTENSAS</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Extreme</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T14:40:32-03:00</onset>
+          <expires>2026-12-16T17:00:00-03:00</expires>
+          <senderName>Defesa Civil Estadual do Rio de Janeiro</senderName>
+          <headline>Defesa Civil:DCRJ ALERTA Permanencia de chuvas intensas com raios e rajadas de vento em Mage. ABRIGUE-SE.</headline>
+          <description>Permanencia de chuvas Intensas com raios e rajadas de vento em Magé. A Defesa Civil Estadual, em conjunto com a Municipal, orienta a população a tomar medidas preventivas.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Magé/RJ</areaDesc>
+            <polygon>-22.727,-43.225 -22.727,-43.009 -22.484,-43.009 -22.484,-43.225 -22.727,-43.225</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3302502</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+  <entry>
+    <title>ALAGAMENTOS</title>
+    <author>
+      <name />
+    </author>
+    <id>204171/2026</id>
+    <updated>2026-12-16T17:55:36Z</updated>
+    <content type="text/xml">
+      <alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+        <identifier>204171/2026</identifier>
+        <sender>CENAD-SEDEC</sender>
+        <sent>2026-12-16T14:55:36-03:00</sent>
+        <status>Actual</status>
+        <msgType>Alert</msgType>
+        <source>Defesa Civil</source>
+        <scope>Public</scope>
+        <info>
+          <language>pt-BR</language>
+          <category>Met</category>
+          <event>ALAGAMENTOS</event>
+          <responseType>Execute</responseType>
+          <urgency>Expected</urgency>
+          <severity>Extreme</severity>
+          <certainty>Likely</certainty>
+          <onset>2026-12-16T14:55:36-03:00</onset>
+          <expires>2026-12-16T17:00:00-03:00</expires>
+          <senderName>Defesa Civil Estadual do Rio de Janeiro</senderName>
+          <headline>Defesa Civil:ERJ ALERTA de alagamentos no municipio de Duque de Caxias. Abrigue-se. Emergencia 193 e 199</headline>
+          <description>Devido as chuvas intensas, a Defesa Civil Estadual, em conjunto com a Municipal, orienta a população a tomar medidas preventivas.</description>
+          <web>https://www.gov.br/mdr/pt-br/assuntos/protecao-e-defesa-civil/saiba-como-agir</web>
+          <area>
+            <areaDesc>Duque de Caxias/RJ</areaDesc>
+            <polygon>-22.81,-43.416 -22.81,-43.194 -22.475,-43.194 -22.475,-43.416 -22.81,-43.416</polygon>
+            <geocode>
+              <valueName>IBGE</valueName>
+              <value>3301702</value>
+            </geocode>
+          </area>
+        </info>
+      </alert>
+    </content>
+  </entry>
+</feed>

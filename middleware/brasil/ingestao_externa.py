@@ -33,6 +33,12 @@ VALIDADE_POR_FONTE = {
     "noticias": noticias.VALIDADE,  # 7 dias, como na coleta de notícias
     "inmet": timedelta(hours=24),
     "cemaden": timedelta(hours=24),
+    "defesacivil": timedelta(hours=24),
+    "rios": timedelta(hours=24),
+    "emergencias": timedelta(days=30),  # como em tools/br_emergencias.py
+    "sismos": timedelta(days=30),
+    "secas": timedelta(days=30),
+    "infodengue": timedelta(days=21),
     "usgs": timedelta(hours=24),
     "gdacs": timedelta(hours=24),
     "eonet": timedelta(hours=24),
