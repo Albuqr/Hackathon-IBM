@@ -26,5 +26,9 @@
       "Bash(grep -oE '.{0,300}coordena.{0,5000}' \"frontend/static/lp/assets/index-CVCDW_Tp.js\")",
       "Bash(grep -oE 'coordena.{0,5000}')"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "playwright",
+    "chrome-devtools"
+  ]
 }
