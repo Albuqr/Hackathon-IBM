@@ -713,6 +713,7 @@ MOSTRA_CENTRO = {
 }
 # Rotas que não devolvem abrigo nem pessoa abrigada: campanhas, crises, usuários, catálogo de itens, cadastro...
 NAO_DEVOLVEM_LUGAR = {
+    ("POST", "/brasil/regional/busca"),  # só pessoas de abrigos pela vista_abrigos; teste do centro em test_busca_regional.py
     ("GET", "/brasil/campanhas"), ("POST", "/brasil/campanhas"), ("GET", "/brasil/campanhas/{cid}"),
     ("GET", "/brasil/campanhas/{cid}/voluntarios"), ("POST", "/brasil/campanhas/{cid}/voluntarios"),
     ("POST", "/brasil/campanhas/{cid}/convites"), ("GET", "/brasil/campanhas/{cid}/situacao"),

@@ -359,6 +359,15 @@ def _periodo_pedido() -> dict:
     return {k: v for k in ("de", "ate") if (v := request.args.get(k, "")[:10])}
 
 
+@bp.route("/regional/busca")
+@exige_login("gestor_regional")
+def regional_busca():
+    """Busca de pessoas por nome nos abrigos que o Regional vê (ADR 0017). Pendente volta para o próprio status."""
+    if not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
+    return render_template("brasil/regional_busca.html")
+
+
 @bp.route("/regional/relatorio")
 @exige_login("gestor_regional")
 def regional_relatorio():
