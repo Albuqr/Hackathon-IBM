@@ -1,5 +1,6 @@
 """Semente de teste (semear_teste.py): abrigos, pessoas e estoque fictícios de gestor e gestor2."""
 import importlib
+import json
 
 from middleware.brasil import db
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
@@ -49,13 +50,15 @@ def contagens(rotas) -> dict:
 def test_semente_cria_abrigos_pessoas_e_estoque_ficticios_e_e_idempotente(ambiente, capsys):
     rotas = semear()
     primeira = contagens(rotas)
-    assert primeira == {"abrigos_gestor": 1, "abrigos_gestor2": 3, "verificados": 0, "sensiveis": 1,
-                        "pessoas": 13, "presentes": 12, "familias": 3, "familia_de_3": 1, "com_cpf": 0,
-                        "com_necessidade": 7, "estoque": 12, "vinculo_poa4": 1, "itens": primeira["itens"],
-                        "pessoas_em_inativo": 0, "abrigos_ong": 1, "abrigos_ong2": 1, "ong_abrigos": 3,
-                        "ong_convites": 1, "ong_pedidos": 0}
+    # estáveis: a semente grande (gerador de pessoas e abrigos extras) mexe nos totais, não nestes
+    assert {k: primeira[k] for k in ("verificados", "sensiveis", "com_cpf", "pessoas_em_inativo", "abrigos_ong", "abrigos_ong2",
+                                     "ong_abrigos", "ong_convites", "ong_pedidos")} == {
+        "verificados": 0, "sensiveis": 1, "com_cpf": 0, "pessoas_em_inativo": 0, "abrigos_ong": 1, "abrigos_ong2": 1,
+        "ong_abrigos": 3, "ong_convites": 1, "ong_pedidos": 0}
+    assert primeira["abrigos_gestor"] >= 4 and primeira["abrigos_gestor2"] >= 4 and primeira["familia_de_3"] >= 1
+    assert primeira["vinculo_poa4"] >= 1 and primeira["estoque"] >= 12 and primeira["com_necessidade"] >= 7
     saida = capsys.readouterr().out
-    assert "abrigos: 4" in saida and "pessoas: 10 (9 presentes)" in saida  # o resumo dos gestores não conta a ONG
+    assert f"abrigos: {primeira['abrigos_gestor'] + primeira['abrigos_gestor2']}," in saida  # o resumo dos gestores não conta a ONG
     assert "ONG: 2 contas, 3 abrigos, 1 convite pendente" in saida
     conn = db.conectar(rotas.CFG)
     nomes = [r[0] for r in conn.execute("SELECT nome FROM abrigados")] + [r[0] for r in conn.execute("SELECT nome_mae FROM abrigados")]
@@ -104,8 +107,8 @@ def test_semente_pela_api_estoque_lotacao_e_busca_sem_verificar(ambiente):
     app.include_router(rotas.router)
     cli = TestClient(app)
     g1 = identidade(rotas.dev_usuario("gestor")["id"])
-    (abrigo,) = cli.get("/brasil/abrigos", headers=g1).json()
-    assert abrigo["verificado"] is False and abrigo["capacidade"] == 60 and abrigo["presentes"] == 5
+    (abrigo,) = [a for a in cli.get("/brasil/abrigos", headers=g1).json() if a["nome"] == "Ginásio da Escola Estadual Fictícia"]
+    assert abrigo["verificado"] is False and abrigo["capacidade"] == 80 and 5 <= abrigo["presentes"] <= abrigo["capacidade"]
     assert abrigo["municipio"] == "Porto Alegre" and [c["id"] for c in abrigo["crises"]] == ["teste-poa-4"]
     estoque = {x["nome"]: x["status"] for x in cli.get(f"/brasil/abrigos/{abrigo['id']}/estoque", headers=g1).json()}
     assert estoque["Água"] == "urgente" and estoque["Colchões"] == "sobrando" and estoque["Equipe de saúde"] == "precisa"
@@ -127,7 +130,7 @@ def test_semente_casa_de_acolhimento_e_sensivel_e_fica_fora_da_busca_de_outro_ge
     g2 = identidade(rotas.dev_usuario("gestor2")["id"])
     casa = [a for a in cli.get("/brasil/abrigos", headers=g2).json() if a["nome"] == "Casa de Acolhimento de Teste"]
     assert len(casa) == 1 and casa[0]["sensivel"] is True
-    (abrigo,) = cli.get("/brasil/abrigos", headers=g1).json()
+    (abrigo,) = [a for a in cli.get("/brasil/abrigos", headers=g1).json() if a["nome"] == "Ginásio da Escola Estadual Fictícia"]
     cli.post(f"/brasil/dev/abrigos/{abrigo['id']}/verificar", headers=g1)
     r = cli.post(f"/brasil/abrigos/{abrigo['id']}/busca", json={"nome": "joana ficticia reis"}, headers=g1)
     assert r.json()["escopo"] == "todos" and r.json()["resultados"] == [] and "Joana" not in r.text
@@ -172,8 +175,9 @@ def test_semente_com_regionais_dividindo_canoas_e_um_abrigo_sem_cobertura(ambien
     p1, p2 = painel(cli, r1), painel(cli, r2)
     canoas = {"Ginásio Municipal de Teste", "Casa de Acolhimento de Teste"}
     da_ong = {"Abrigo da ONG Sem Gestor de Teste", "Abrigo da Segunda ONG de Teste"}  # Porto Alegre: cobertura de `regional`
-    assert set(p1) == {"Ginásio da Escola Estadual Fictícia", "Escola Fictícia de Eldorado do Sul"} | canoas | da_ong
-    assert set(p2) == {"Ginásio Municipal de Teste"}  # a Casa de Acolhimento (sensível) só está aprovada para `regional`
+    assert {"Ginásio da Escola Estadual Fictícia", "Escola Fictícia de Eldorado do Sul"} | canoas | da_ong <= set(p1)
+    # a Casa de Acolhimento (sensível) só está aprovada para `regional`; os abrigos extras da semente grande também aparecem
+    assert "Ginásio Municipal de Teste" in p2 and "Casa de Acolhimento de Teste" not in p2
     assert p1["Escola Fictícia de Eldorado do Sul"]["visao"]["motivo"] == "mais_proximo"
     assert p1["Casa de Acolhimento de Teste"]["visao"] == {"motivo": "cobertura"}  # sem `regional2` vendo, não é dividido
     assert p1["Ginásio Municipal de Teste"]["visao"] == {"motivo": "cobertura", "dividido": True, "dono": "ninguem"}
@@ -185,7 +189,8 @@ def test_semente_com_regionais_dividindo_canoas_e_um_abrigo_sem_cobertura(ambien
     rotas = semear()
     cli = cliente(rotas)
     p1, p2 = painel(cli, r1), painel(cli, r2)
-    assert set(p2) == {"Ginásio Municipal de Teste"} and not any(a["verificado"] for a in p1.values())
+    assert "Ginásio Municipal de Teste" in p2 and "Casa de Acolhimento de Teste" not in p2
+    assert not any(a["verificado"] for a in p1.values())
     assert "Casa de Acolhimento de Teste" in p1  # a aprovação foi recriada junto com o abrigo
 
 
@@ -503,3 +508,42 @@ def test_semente_repetida_deixa_intacto_o_centro_de_outra_pessoa_que_vem_antes_p
     assert {x["nome"]: (x["status"], x["quantidade"]) for x in estoque} == {
         "Água": ("sobrando", 800), "Roupas": ("sobrando", 50), "Cesta básica": ("precisa", 40)}
     assert len(ler(cli, rotas, "admin", f"abrigos/{do_regional['id']}/saidas")) == 1
+
+
+def test_semente_grande_tem_muitos_abrigos_e_pessoas_ficticias_dentro_da_capacidade(ambiente):
+    """Demo cheia: 12+ abrigos de gestores e 150+ pessoas, todas com marca de fictício, sem CPF, espalhados pelo RS,
+    com famílias, gente que já saiu, necessidades válidas e nenhum abrigo acima da capacidade."""
+    import re
+    from middleware.brasil.abrigados import NECESSIDADES
+    rotas = semear()
+    conn = db.conectar(rotas.CFG)
+    try:
+        abrigos = conn.execute("SELECT id, nome, capacidade, uf FROM abrigos").fetchall()
+        pessoas = conn.execute("SELECT nome, nome_mae, cpf, necessidades, entrada_em, saida_em FROM abrigados").fetchall()
+        familias = conn.execute("SELECT COUNT(*) FROM familias").fetchone()[0]
+        lotacao = conn.execute("SELECT a.nome, a.capacidade, COUNT(p.id) AS n FROM abrigos a JOIN abrigados p ON p.abrigo_id=a.id "
+                               "WHERE p.saida_em IS NULL GROUP BY a.id").fetchall()
+        municipios = conn.execute("SELECT COUNT(DISTINCT municipio_ibge) FROM abrigos").fetchone()[0]
+    finally:
+        conn.close()
+    assert len(abrigos) >= 12 and all(a["uf"] == "RS" for a in abrigos) and municipios >= 8
+    assert len(pessoas) >= 150 and familias >= 30
+    marca = re.compile(r"Fictíci[oa]|Exemplo|Teste")
+    assert all(marca.search(p["nome"]) and marca.search(p["nome_mae"]) for p in pessoas)
+    assert all(p["cpf"] is None for p in pessoas)
+    assert all(set(json.loads(p["necessidades"])) <= set(NECESSIDADES) for p in pessoas)
+    assert any(p["saida_em"] for p in pessoas) and any(p["necessidades"] != "[]" for p in pessoas)
+    assert all(p["saida_em"] is None or p["saida_em"] >= p["entrada_em"] for p in pessoas)
+    assert all(a["n"] <= a["capacidade"] for a in lotacao)
+    assert len({p["nome"] for p in pessoas}) >= len(pessoas) * 0.9  # nomes variados, não repetidos
+
+
+def test_semente_grande_e_deterministica(ambiente):
+    primeira = semear()
+    conn = db.conectar(primeira.CFG)
+    nomes = [r[0] for r in conn.execute("SELECT nome FROM abrigados ORDER BY id")]
+    conn.close()
+    segunda = semear()
+    conn = db.conectar(segunda.CFG)
+    assert [r[0] for r in conn.execute("SELECT nome FROM abrigados ORDER BY id")] == nomes
+    conn.close()
