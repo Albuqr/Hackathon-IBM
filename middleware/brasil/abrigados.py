@@ -135,6 +135,11 @@ def contar_presentes(conn, abrigo_id: int) -> int:
     return conn.execute("SELECT COUNT(*) FROM abrigados WHERE abrigo_id=? AND saida_em IS NULL", (abrigo_id,)).fetchone()[0]
 
 
+def presentes_por_abrigo(conn) -> dict[int, int]:
+    """Abrigo → pessoas presentes, numa consulta só; abrigo sem ninguém não aparece."""
+    return dict(tuple(x) for x in conn.execute("SELECT abrigo_id, COUNT(*) FROM abrigados WHERE saida_em IS NULL GROUP BY abrigo_id"))
+
+
 def lotacao(conn, a: dict) -> dict:
     n, cap = contar_presentes(conn, a["id"]), a["capacidade"]
     return {"capacidade": cap, "presentes": n, "livres": max(cap - n, 0), "lotado": n >= cap, "acima": max(n - cap, 0)}

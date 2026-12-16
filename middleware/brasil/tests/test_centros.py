@@ -704,6 +704,7 @@ SEM_CENTRO = {
 MOSTRA_CENTRO = {
     ("GET", "/brasil/centros"), ("POST", "/brasil/centros"), ("GET", "/brasil/centros/{id}"),
     ("GET", "/brasil/regional/painel"), ("GET", "/brasil/regional/mapa"),
+    ("GET", "/brasil/regional/relatorio"), ("GET", "/brasil/regional/relatorio.csv"),
     ("POST", "/brasil/regional/abrigos/{abrigo_id}/assumir"),
     ("GET", "/brasil/regional/pedidos"), ("POST", "/brasil/regional/pedidos/{pedido_id}/enviar"),
     ("POST", "/brasil/regional/pedidos/{pedido_id}/escalar"), ("POST", "/brasil/regional/pedidos/{pedido_id}/cancelar"),
@@ -810,6 +811,7 @@ LEEM_LUGARES = {
     "cobertura.py": "visão do Regional: abrigos de um lado, centros do outro",
     "db.py": "define as duas vistas no esquema",
     "pedidos.py": "nome do destino e da origem do pedido: o centro entra como lugar",
+    "relatorios.py": "uma linha por abrigo e centro da visão; pessoas e capacidade só dos abrigos",
     "semear_teste.py": "apaga também os centros do `regional` e o que depende deles: precisa ver abrigos e centros",
 }
 

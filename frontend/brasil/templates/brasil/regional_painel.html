@@ -10,7 +10,8 @@
 <div class="rolagem"><div class="pagina">
   <div class="pagina-cabeca">
     <h1>Minha região</h1>
-    <div class="acoes regional-acoes"><a class="botao botao-secundario" href="{{ url_for('brasil.regional_municipios') }}">Escolher municípios</a></div>
+    <div class="acoes regional-acoes"><a class="botao botao-secundario" href="{{ url_for('brasil.regional_municipios') }}">Escolher municípios</a>
+      <a class="botao botao-neutro" href="{{ url_for('brasil.regional_relatorio') }}">Relatório</a></div>
   </div>
   {% if request.args.get('salvo') %}<p class="aviso ok" role="status">Municípios salvos.</p>{% endif %}
   {% if request.args.get('centro') == 'criado' %}<p class="aviso ok" role="status">Centro criado. Só você e o admin o veem.</p>{% endif %}

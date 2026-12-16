@@ -1,0 +1,41 @@
+{% extends "brasil/base.html" %}
+{% set grupos = [("sustento", "Sustento"), ("profissionais", "Profissionais"), ("energia_mobilidade", "Energia e Mobilidade"), ("estrutura_ativos", "Estrutura e Ativos")] %}
+{% set pedidos = [("abertos", "Abertos"), ("a_caminho", "A caminho"), ("recebidos", "Recebidos no período")] %}
+{% macro numeros(x) %}
+  {% if x.capacidade is none %}<td role="cell" class="vazio" data-coluna="Pessoas">—</td>{% else %}<td role="cell" data-coluna="Pessoas">{{ x.pessoas }} de {{ x.capacidade }}</td>{% endif %}
+  {% for g, nome in grupos %}{% set n = x.grupos[g] %}
+  <td role="cell" data-coluna="{{ nome }}"{% if not (n.urgente or n.precisa) %} class="vazio"{% endif %}><span>{% if n.urgente %}<span class="urgentes">{{ n.urgente }} {{ "Urgente" if n.urgente == 1 else "Urgentes" }}</span>{% endif %}{% if n.precisa %}<span class="precisam">{{ n.precisa }} Precisa</span>{% endif %}{% if not (n.urgente or n.precisa) %}—{% endif %}</span></td>
+  {% endfor %}
+  {% for p, nome in pedidos %}<td role="cell" data-coluna="{{ nome }}">{{ x.pedidos[p] }}</td>{% endfor %}
+{% endmacro %}
+{% block titulo %}Relatório · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina larga">
+  <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>
+  <div class="pagina-cabeca"><h1>Relatório</h1><p>Seus abrigos e centros em números. Só contagens, sem nomes.</p></div>
+  {% if erro %}<p class="aviso" role="alert" id="relatorio-erro">{{ erro }}</p>{% endif %}
+  <form class="relatorio-filtro" method="get">
+    <label class="rotulo">De <input type="date" name="de" value="{{ periodo.de }}"{% if erro %} aria-describedby="relatorio-erro"{% endif %}></label>
+    <label class="rotulo">Até <input type="date" name="ate" value="{{ periodo.ate }}"{% if erro %} aria-describedby="relatorio-erro"{% endif %}></label>
+    <button class="botao botao-secundario">Mostrar</button>
+    {% if relatorio %}<a class="botao botao-primario" href="{{ url_for('brasil.regional_relatorio_csv', **periodo) }}">Baixar CSV</a>{% endif %}
+  </form>
+  {% if relatorio %}
+  <p class="dica">O período vale só para os pedidos recebidos. O resto é de agora.</p>
+  {% if relatorio.lugares %}
+  <div class="cartao tabela-caixa"><table class="tabela relatorio" role="table" aria-label="Relatório por abrigo e centro">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Lugar</th><th role="columnheader" scope="col">Pessoas</th>
+      {% for _, nome in grupos + pedidos %}<th role="columnheader" scope="col">{{ nome }}</th>{% endfor %}</tr></thead>
+    <tbody role="rowgroup">
+      {% for x in relatorio.lugares %}
+      <tr role="row"><th role="rowheader" scope="row">{{ x.nome }}<small>{{ "Centro de distribuição · " if x.tipo == "centro" }}{{ [x.municipio, x.uf]|select|join(" · ") }}{{ " · Inativo" if not x.ativo }}</small></th>{{ numeros(x) }}</tr>
+      {% endfor %}
+    </tbody>
+    <tfoot role="rowgroup"><tr role="row"><th role="rowheader" scope="row">Total<small>pessoas e capacidade só dos abrigos</small></th>{{ numeros(relatorio.totais) }}</tr></tfoot>
+  </table></div>
+  {% else %}<p class="dica">Nenhum abrigo ou centro na sua visão. Escolha os municípios que você cobre.</p>{% endif %}
+  {% endif %}
+</div></div>
+{% endblock %}
