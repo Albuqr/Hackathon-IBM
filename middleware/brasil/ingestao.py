@@ -17,8 +17,11 @@ from .config import Config
 
 _TOOLS = os.path.join(os.path.dirname(__file__), "..", "..", "tools")
 
-FONTES_BR = ("inpe", "cemaden", "inmet", "noticias")
+FONTES_BR = ("inpe", "cemaden", "inmet", "noticias", "defesacivil", "emergencias", "secas", "rios", "infodengue", "sismos")
 FONTES_GLOBAIS = ("usgs", "gdacs", "eonet", "reliefweb", "gdelt")
+
+# Saem do mapa pela data do evento; as outras, quando somem da coleta seguinte (_expirar_ausentes).
+EXPIRAM_POR_DATA = ("inpe", "inmet", "noticias", "defesacivil", "emergencias", "secas", "infodengue", "sismos")
 
 QUEIMADA_SEM_FOCO = timedelta(hours=48)
 
@@ -43,6 +46,12 @@ def fontes_padrao() -> dict:
         "inpe": chamar("br_inpe_queimadas", "br_inpe_queimadas"),
         "cemaden": chamar("br_cemaden", "br_cemaden"),
         "inmet": chamar("br_inmet", "br_inmet"),
+        "defesacivil": chamar("br_defesa_civil", "br_defesa_civil"),
+        "emergencias": chamar("br_emergencias", "br_emergencias"),
+        "secas": chamar("br_secas", "br_secas"),
+        "rios": chamar("br_rios", "br_rios"),
+        "infodengue": chamar("br_dengue", "br_dengue"),
+        "sismos": chamar("br_sismos", "br_sismos"),
         "usgs": chamar("fetch_usgs", "fetch_usgs", days=7),
         "gdacs": chamar("fetch_gdacs", "fetch_gdacs", alert_level="green;orange;red"),
         "eonet": chamar("fetch_eonet", "fetch_eonet", days=30, status="open"),
@@ -201,7 +210,7 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                     divergentes += 1
                     continue
                 ids.add(ev["id"])
-            if expirar_ausentes and nome not in ("inpe", "inmet", "noticias"):  # essas expiram por data
+            if expirar_ausentes and nome not in EXPIRAM_POR_DATA:
                 _expirar_ausentes(conn, ev_fonte(nome, eventos), ids, agora)
             conn.execute(
                 """INSERT INTO fontes_status (fonte, ok, eventos, erro, tentativa_em, ultimo_ok_em) VALUES (?,1,?,NULL,?,?)

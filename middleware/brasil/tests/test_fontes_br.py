@@ -51,7 +51,7 @@ def test_ac_018_1_cemaden_sao_borja_risco_hidrologico_alto():
     dados = json.load(open(os.path.join(FIXTURES, "cemaden.json"), encoding="utf-8"))
     evs = {e["municipio_ibge"]: e for e in converter_alertas(dados)}
     sb = evs[4318002]
-    assert sb["crisis_type"] == "meteorological" and sb["severity"] == 4 and sb["source"] == "cemaden"
+    assert sb["crisis_type"] == "hydrological" and sb["severity"] == 4 and sb["source"] == "cemaden"
 
 
 def test_fr018_movimento_de_massa_vira_geological_e_inativo_e_ignorado():

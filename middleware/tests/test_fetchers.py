@@ -74,21 +74,27 @@ def test_fetch_gdacs_com_resposta_real_da_api_nao_parseia(monkeypatch):
 
 
 def test_fetch_gdacs_rss_real_tipos_e_coordenadas(monkeypatch):
-    # O mesmo parser aplicado ao RSS real: tipos mapeiam, mas lat/lon saem 0 porque a tool procura
-    # geo:lat direto no item e o RSS real aninha em geo:Point (o _ingest_fallback lê certo).
+    # RSS real com todos os níveis: cheia é hydrological, seca é drought, e lat/lon vêm de geo:Point.
     _servir(monkeypatch, "gdacs_rss.real.xml")
-    ev = agentes._carregar_ferramenta("fetch_gdacs")()
+    ev = agentes._carregar_ferramenta("fetch_gdacs")("green;orange;red")
     assert [e["id"] for e in ev] == ["gdacs-EQ1578798", "gdacs-FL1104295", "gdacs-DR1027450", "gdacs-WF1034027",
                                      "gdacs-EQ1578798"]
-    assert [e["type"] for e in ev] == ["seismic", "meteorological", "meteorological", "wildfire", "seismic"]
-    assert all(e["lat"] == 0.0 and e["lon"] == 0.0 for e in ev)
+    assert [e["type"] for e in ev] == ["seismic", "hydrological", "drought", "wildfire", "seismic"]
+    assert all(e["type"] in TIPOS_CRISE for e in ev)
+    assert all((e["lat"], e["lon"]) != (0.0, 0.0) for e in ev)
+
+
+def test_fetch_gdacs_padrao_so_traz_laranja_e_vermelho(monkeypatch):
+    _servir(monkeypatch, "gdacs_rss.real.xml")
+    ev = agentes._carregar_ferramenta("fetch_gdacs")()
+    assert [(e["id"], e["severity"]) for e in ev] == [("gdacs-DR1027450", 3)]
 
 
 def test_fetch_gdacs_tipo_desconhecido_vira_unknown_fora_de_tipos_crise(monkeypatch):
     xml = (FX / "gdacs_rss.real.xml").read_text(encoding="utf-8").replace(
         "<gdacs:eventtype>EQ</gdacs:eventtype>", "<gdacs:eventtype>XX</gdacs:eventtype>")
     _servir(monkeypatch, None, xml)
-    ev = agentes._carregar_ferramenta("fetch_gdacs")()
+    ev = agentes._carregar_ferramenta("fetch_gdacs")("green;orange;red")
     assert ev[0]["type"] == "unknown" and "unknown" not in TIPOS_CRISE  # comportamento publicado, mantido
 
 

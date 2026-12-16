@@ -8,7 +8,9 @@ export const TIPOS = {
 };
 export const FONTES = {
   inpe: "INPE", cemaden: "CEMADEN", inmet: "INMET", noticias: "Notícias", usgs: "USGS", gdacs: "GDACS",
-  eonet: "NASA EONET", reliefweb: "ReliefWeb", gdelt: "GDELT",
+  eonet: "NASA EONET", reliefweb: "ReliefWeb", gdelt: "GDELT", defesacivil: "Defesa Civil",
+  emergencias: "Emergências reconhecidas (MIDR)", secas: "Monitor de Secas (ANA)", rios: "Nível dos rios (SGB)",
+  infodengue: "InfoDengue", sismos: "Sismologia USP",
 };
 export const SEVERIDADE = { 1: "Baixa", 2: "Moderada", 3: "Alta", 4: "Crítica", 5: "Extrema" };
 export const CONVITE = { selected: "Convite pendente", confirmed: "Confirmado", declined: "Recusado" };

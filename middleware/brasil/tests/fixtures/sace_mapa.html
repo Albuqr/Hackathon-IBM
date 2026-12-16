@@ -1,0 +1,321 @@
+
+<html lang="pt-br">
+<head><title>SACE Níveis das Estações</title></head>
+<body>
+<script>
+		const grupoEstacao = L.layerGroup();
+
+		// Adicione os marcadores de estação ao grupoEstacao (substitua o .addTo(map) por .addTo(grupoEstacao))
+		
+			const popupContentacre_pm1_s38_sr25 = `
+				<div id="popup-loading-acre_pm1_s38_sr25" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-acre_pm1_s38_sr25" 
+					src="relatorio.php?apenas_grafico=sim&bacia=acre&pm=1&s=38&sr=25"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-acre_pm1_s38_sr25').style.display='none';">
+				</iframe>
+			`;
+
+			const popupacre_pm1_s38_sr25 = L.popup(popupOptions).setContent(popupContentacre_pm1_s38_sr25);
+
+			const estacaoacre_pm1_s38_sr25 = L.circleMarker([-10.94361, -69.56556], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#00FF33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupacre_pm1_s38_sr25)
+				.bindTooltip("ABR - 13450000 - ASSIS BRASIL", {permanent: false, direction: "top"}); bounds.push([-10.94361, -69.56556]);
+			const popupContentamazonas_pm36_s128_sr = `
+				<div id="popup-loading-amazonas_pm36_s128_sr" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-amazonas_pm36_s128_sr" 
+					src="relatorio.php?apenas_grafico=sim&bacia=amazonas&pm=36&s=128&sr="
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-amazonas_pm36_s128_sr').style.display='none';">
+				</iframe>
+			`;
+
+			const popupamazonas_pm36_s128_sr = L.popup(popupOptions).setContent(popupContentamazonas_pm36_s128_sr);
+
+			const estacaoamazonas_pm36_s128_sr = L.circleMarker([-1.75306, -52.24066], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#00FF33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupamazonas_pm36_s128_sr)
+				.bindTooltip("PM - Porto de Moz", {permanent: false, direction: "top"}); bounds.push([-1.75306, -52.24066]);
+			const popupContentguaiba_pm50_s59_sr60 = `
+				<div id="popup-loading-guaiba_pm50_s59_sr60" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-guaiba_pm50_s59_sr60" 
+					src="relatorio.php?apenas_grafico=sim&bacia=guaiba&pm=50&s=59&sr=60"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-guaiba_pm50_s59_sr60').style.display='none';">
+				</iframe>
+			`;
+
+			const popupguaiba_pm50_s59_sr60 = L.popup(popupOptions).setContent(popupContentguaiba_pm50_s59_sr60);
+
+			const estacaoguaiba_pm50_s59_sr60 = L.circleMarker([-29.09777, -51.69972], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ffff33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupguaiba_pm50_s59_sr60)
+				.bindTooltip("86472000 - Linha José Júlio", {permanent: false, direction: "top"}); bounds.push([-29.09777, -51.69972]);
+			const popupContentguaiba_pm46_s53_sr54 = `
+				<div id="popup-loading-guaiba_pm46_s53_sr54" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-guaiba_pm46_s53_sr54" 
+					src="relatorio.php?apenas_grafico=sim&bacia=guaiba&pm=46&s=53&sr=54"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-guaiba_pm46_s53_sr54').style.display='none';">
+				</iframe>
+			`;
+
+			const popupguaiba_pm46_s53_sr54 = L.popup(popupOptions).setContent(popupContentguaiba_pm46_s53_sr54);
+
+			const estacaoguaiba_pm46_s53_sr54 = L.circleMarker([-29.16722, -51.86861], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ffff33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupguaiba_pm46_s53_sr54)
+				.bindTooltip("86510000 - Muçum", {permanent: false, direction: "top"}); bounds.push([-29.16722, -51.86861]);
+			const popupContentguaiba_pm58_s65_sr66 = `
+				<div id="popup-loading-guaiba_pm58_s65_sr66" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-guaiba_pm58_s65_sr66" 
+					src="relatorio.php?apenas_grafico=sim&bacia=guaiba&pm=58&s=65&sr=66"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-guaiba_pm58_s65_sr66').style.display='none';">
+				</iframe>
+			`;
+
+			const popupguaiba_pm58_s65_sr66 = L.popup(popupOptions).setContent(popupContentguaiba_pm58_s65_sr66);
+
+			const estacaoguaiba_pm58_s65_sr66 = L.circleMarker([-30.00777, -53.01555], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ffff33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupguaiba_pm58_s65_sr66)
+				.bindTooltip("85642000 - Passo São Lourenço", {permanent: false, direction: "top"}); bounds.push([-30.00777, -53.01555]);
+			const popupContentguaiba_pm39_s41_sr42 = `
+				<div id="popup-loading-guaiba_pm39_s41_sr42" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-guaiba_pm39_s41_sr42" 
+					src="relatorio.php?apenas_grafico=sim&bacia=guaiba&pm=39&s=41&sr=42"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-guaiba_pm39_s41_sr42').style.display='none';">
+				</iframe>
+			`;
+
+			const popupguaiba_pm39_s41_sr42 = L.popup(popupOptions).setContent(popupContentguaiba_pm39_s41_sr42);
+
+			const estacaoguaiba_pm39_s41_sr42 = L.circleMarker([-29.69222, -51.97000], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ffff33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupguaiba_pm39_s41_sr42)
+				.bindTooltip("86895000 - Porto Mariante", {permanent: false, direction: "top"}); bounds.push([-29.69222, -51.97000]);
+			const popupContentguaiba_pm38_s39_sr40 = `
+				<div id="popup-loading-guaiba_pm38_s39_sr40" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-guaiba_pm38_s39_sr40" 
+					src="relatorio.php?apenas_grafico=sim&bacia=guaiba&pm=38&s=39&sr=40"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-guaiba_pm38_s39_sr40').style.display='none';">
+				</iframe>
+			`;
+
+			const popupguaiba_pm38_s39_sr40 = L.popup(popupOptions).setContent(popupContentguaiba_pm38_s39_sr40);
+
+			const estacaoguaiba_pm38_s39_sr40 = L.circleMarker([-29.80694, -51.87583], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ffff33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupguaiba_pm38_s39_sr40)
+				.bindTooltip("86950000 - Taquari", {permanent: false, direction: "top"}); bounds.push([-29.80694, -51.87583]);
+			const popupContentmadeira_pm35_s49_sr50 = `
+				<div id="popup-loading-madeira_pm35_s49_sr50" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-madeira_pm35_s49_sr50" 
+					src="relatorio.php?apenas_grafico=sim&bacia=madeira&pm=35&s=49&sr=50"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-madeira_pm35_s49_sr50').style.display='none';">
+				</iframe>
+			`;
+
+			const popupmadeira_pm35_s49_sr50 = L.popup(popupOptions).setContent(popupContentmadeira_pm35_s49_sr50);
+
+			const estacaomadeira_pm35_s49_sr50 = L.circleMarker([-10.87000, -61.93000], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#00FF33",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupmadeira_pm35_s49_sr50)
+				.bindTooltip("JPR - 15560000	- JI-PARANÁ", {permanent: false, direction: "top"}); bounds.push([-10.87000, -61.93000]);
+			const popupContentparaguai_pm21_s15_sr = `
+				<div id="popup-loading-paraguai_pm21_s15_sr" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-paraguai_pm21_s15_sr" 
+					src="relatorio.php?apenas_grafico=sim&bacia=paraguai&pm=21&s=15&sr="
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-paraguai_pm21_s15_sr').style.display='none';">
+				</iframe>
+			`;
+
+			const popupparaguai_pm21_s15_sr = L.popup(popupOptions).setContent(popupContentparaguai_pm21_s15_sr);
+
+			const estacaoparaguai_pm21_s15_sr = L.circleMarker([-20.24000, -56.39000], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ff9933",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupparaguai_pm21_s15_sr)
+				.bindTooltip("MRND - MIRANDA", {permanent: false, direction: "top"}); bounds.push([-20.24000, -56.39000]);
+			const popupContenturuguai_pm29_s381_sr380 = `
+				<div id="popup-loading-uruguai_pm29_s381_sr380" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-uruguai_pm29_s381_sr380" 
+					src="relatorio.php?apenas_grafico=sim&bacia=uruguai&pm=29&s=381&sr=380"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-uruguai_pm29_s381_sr380').style.display='none';">
+				</iframe>
+			`;
+
+			const popupuruguai_pm29_s381_sr380 = L.popup(popupOptions).setContent(popupContenturuguai_pm29_s381_sr380);
+
+			const estacaouruguai_pm29_s381_sr380 = L.circleMarker([-29.74805, -57.08944], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ffff00",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupuruguai_pm29_s381_sr380)
+				.bindTooltip("7715000 - Uruguaiana", {permanent: false, direction: "top"}); bounds.push([-29.74805, -57.08944]);
+			const popupContenturuguai_pm32_s190_sr191 = `
+				<div id="popup-loading-uruguai_pm32_s190_sr191" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-uruguai_pm32_s190_sr191" 
+					src="relatorio.php?apenas_grafico=sim&bacia=uruguai&pm=32&s=190&sr=191"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-uruguai_pm32_s190_sr191').style.display='none';">
+				</iframe>
+			`;
+
+			const popupuruguai_pm32_s190_sr191 = L.popup(popupOptions).setContent(popupContenturuguai_pm32_s190_sr191);
+
+			const estacaouruguai_pm32_s190_sr191 = L.circleMarker([-29.11805, -56.55777], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#ff6600",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupuruguai_pm32_s190_sr191)
+				.bindTooltip("7590000 - Itaqui", {permanent: false, direction: "top"}); bounds.push([-29.11805, -56.55777]);
+			const popupContenturuguai_pm33_s202_sr203 = `
+				<div id="popup-loading-uruguai_pm33_s202_sr203" 
+					style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; font-size: 1.2em;">
+					Carregando...
+				</div>
+				<iframe id="popup-iframe-uruguai_pm33_s202_sr203" 
+					src="relatorio.php?apenas_grafico=sim&bacia=uruguai&pm=33&s=202&sr=203"
+					style="width: 100%; height: 100%; border: none; display: block;"
+					onload="document.getElementById('popup-loading-uruguai_pm33_s202_sr203').style.display='none';">
+				</iframe>
+			`;
+
+			const popupuruguai_pm33_s202_sr203 = L.popup(popupOptions).setContent(popupContenturuguai_pm33_s202_sr203);
+
+			const estacaouruguai_pm33_s202_sr203 = L.circleMarker([-28.63000, -56.03944], {
+				radius: 7,
+				color: "#333333",
+				weight: 1,
+				opacity: 0.7,
+				fillColor: "#cc0000",
+				fillOpacity: 0.9
+			})
+				.addTo(grupoEstacao)
+				.bindPopup(popupuruguai_pm33_s202_sr203)
+				.bindTooltip("7578000 - Passo São Borja", {permanent: false, direction: "top"}); bounds.push([-28.63000, -56.03944]);
+
+				const legendaAlertas = [["Cota de inunda\u00e7\u00e3o","#cc0000"],["Cota de Alerta","#ff9933"],["Cota de Aten\u00e7\u00e3o","#ffff33"],["Normal","#00FF33"]];
+		const legendaTemShapes = false;
+
+			if (location.search.indexOf('ajustar=1') !== -1) {
+				var anchorDot = L.circleMarker(pontoLogoSgb, {
+					radius: 4, color: '#ff0000', fillColor: '#ff0000', fillOpacity: 1
+				}).addTo(map);
+			}
+</script>
+</body>
+</html>
