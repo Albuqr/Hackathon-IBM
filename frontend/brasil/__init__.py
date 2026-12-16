@@ -383,8 +383,8 @@ def regional_relatorio_csv():
         return redirect(url_for("brasil.regional"))
     pedido = _periodo_pedido()
     st, corpo, cabecalhos = api().arquivo("/regional/relatorio.csv", usuario=session["br_user_id"], params=pedido)
-    if st != 200:
-        return redirect(url_for("brasil.regional_relatorio", **pedido))
+    if st != 200:  # o período recusado a página explica sozinha; o resto ela só sabe por aqui
+        return redirect(url_for("brasil.regional_relatorio", **pedido, csv=None if st == 422 else "falhou"))
     return Response(corpo, headers={k: cabecalhos[k] for k in ("Content-Type", "Content-Disposition")} | {"Cache-Control": "no-store"})
 
 
