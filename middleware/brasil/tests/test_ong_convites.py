@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from middleware.brasil import db, ong
+from middleware.brasil.merge_brasil import _sql
 from token_api import identidade
 
 POA = {"lat": -30.0346, "lon": -51.2177}
@@ -274,7 +275,7 @@ def test_convite_de_gestao_devolve_o_codigo_uma_vez_e_guarda_so_o_hash(m, caplog
     assert FORMATO_CODIGO.match(c["codigo"]) and c["estado"] == "pendente" and c["tipo"] == "gestao" and c["abrigo_id"] == a
     bruto = c["codigo"].replace("-", "")
     conn = m.sql()
-    todas = [str(v) for t in ("ong_convites", "ong_abrigos", "abrigos", "users") for row in conn.execute(f"SELECT * FROM {t}") for v in tuple(row)]
+    todas = [str(v) for t in ("ong_convites", "ong_abrigos", "abrigos", "users") for row in conn.execute(_sql("SELECT * FROM {t}", t=t)) for v in tuple(row)]
     conn.close()
     assert not any(c["codigo"] in v or bruto in v for v in todas)
     assert m.convite(c["id"])["codigo_hash"] == ong.hash_codigo(c["codigo"]) == ong.hash_codigo(bruto.lower())

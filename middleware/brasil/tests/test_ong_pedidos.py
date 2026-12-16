@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from middleware.brasil.merge_brasil import _sql
 from token_api import identidade
 
 POA = 4314902
@@ -38,7 +39,7 @@ def consulta(rotas, comando, params=()):
 
 
 def instantaneo(c):
-    return {t: consulta(c.rotas, f"SELECT * FROM {t} ORDER BY 1, 2") for t in TABELAS}
+    return {t: consulta(c.rotas, _sql("SELECT * FROM {t} ORDER BY 1, 2", t=t)) for t in TABELAS}
 
 
 @pytest.fixture
