@@ -144,3 +144,12 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   merge (ADR 0002): combinar antes.
 - **Bloqueio de deploy:** não publicar em produção sem este item; branch própria, com o desenho aprovado pelo João
   antes do código (decisão do João, 2026-12-15).
+
+## 19. A ONG pode convidar a si mesma como gestora (bloqueia deploy)
+
+- **O que é:** a ONG vê só contagens, mas pode convidar outro e-mail dela para gerir um abrigo e, por essa conta, ver os
+  nomes de quem está nele. A separação é por conta, não por pessoa ou organização (ADR 0018).
+- **O que já protege:** a troca de gestor derruba a verificação, então a busca em todos os abrigos fecha até um Regional
+  conferir de novo; cada entrada e saída de gestor fica registrada.
+- **O que falta:** decidir como conferir quem é o gestor convidado antes de ele ver nomes.
+- **Bloqueio de deploy:** não publicar com dados reais sem rever (decisão do João, 2026-12-16).
