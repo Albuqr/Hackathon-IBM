@@ -199,17 +199,19 @@ def test_gestor_nao_ve_nem_mexe_no_estoque_de_outro_abrigo(abrigo):
     assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g1)).json()[0]["status"] == "precisa"
 
 
-@pytest.mark.parametrize("perfil", ["voluntario", "ong", "admin"])
-def test_outros_perfis_recebem_403_no_estoque(abrigo, perfil):
+@pytest.mark.parametrize("perfil,catalogo,estoque", [("voluntario", 403, 403), ("ong", 403, 403), ("admin", 200, 404)])
+def test_outros_perfis_nao_usam_o_estoque_do_abrigo(abrigo, perfil, catalogo, estoque):
+    """O catálogo de itens é um só para todos e abre para o admin; o estoque de um abrigo continua só do gestor: para o
+    admin é 404, e voluntário e ONG seguem com 403 em tudo."""
     cli, _, g1, _, aid = abrigo
     agua = item(cli, g1, "Água")
     h = como(cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"])
-    assert cli.get("/brasil/itens/grupos", headers=h).status_code == 403
-    assert cli.get("/brasil/itens/sugestoes", params={"q": "agua"}, headers=h).status_code == 403
-    assert cli.post("/brasil/itens", json={"nome": "Sabão", "grupo": "sustento", "unidade": "kg"}, headers=h).status_code == 403
-    assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=h).status_code == 403
-    assert cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok"}, headers=h).status_code == 403
-    assert cli.delete(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", headers=h).status_code == 403
+    assert cli.get("/brasil/itens/grupos", headers=h).status_code == catalogo
+    assert cli.get("/brasil/itens/sugestoes", params={"q": "agua"}, headers=h).status_code == catalogo
+    assert cli.post("/brasil/itens", json={"nome": "Sabão", "grupo": "sustento", "unidade": "kg"}, headers=h).status_code == catalogo
+    assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=h).status_code == estoque
+    assert cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok"}, headers=h).status_code == estoque
+    assert cli.delete(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", headers=h).status_code == estoque
     assert cli.get("/brasil/itens/sugestoes", params={"q": "agua"}).status_code == 401
 
 

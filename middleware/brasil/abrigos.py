@@ -5,6 +5,10 @@ abrigo de outro gestor responde 404 (não revela que existe). A verificação de
 `POST /dev/abrigos/{id}/verificar` só existe com BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1; em produção, 404.
 
 `abrigo_do_gestor` é reusado pelos módulos de abrigados e estoque.
+
+Um centro de distribuição é uma linha de `abrigos` marcada em `centros` (ADR 0013), e o filtro mora aqui: os outros
+módulos leem de ABRIGOS (sem os centros, o padrão) ou de LUGARES (com eles), não da tabela. As exceções são a semente de
+teste e aprovacoes.py, que este módulo importa e que só lê abrigo sensível.
 """
 import math
 from datetime import datetime, timezone
@@ -24,14 +28,26 @@ KM_MAPA = 10  # o mapa da tela do abrigo mostra as crises a até ~10 km dele, pa
 KM_MALHA = 40  # e o fundo (municípios e UFs) até ~40 km, para cobrir a tela no zoom inicial
 CAMPOS_CRISE_MAPA = ("id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao")
 
+ABRIGOS = "(SELECT * FROM abrigos WHERE id NOT IN (SELECT abrigo_id FROM centros))"
+# abrigos e centros, com a coluna `centro`; o centro sai sem capacidade nem tipo, para nunca entrar numa soma, e nunca
+# é sensível
+LUGARES = (
+    "(SELECT l.id, l.gestor_id, l.nome, l.endereco, l.lat, l.lon, l.municipio_ibge, l.uf, l.ativo, l.verificado, "
+    "l.verificado_em, l.criado_em, c.abrigo_id IS NOT NULL AS centro, "
+    "CASE WHEN c.abrigo_id IS NULL THEN l.capacidade END AS capacidade, "
+    "CASE WHEN c.abrigo_id IS NULL THEN l.tipo END AS tipo, "
+    "CASE WHEN c.abrigo_id IS NULL THEN l.sensivel ELSE 0 END AS sensivel "
+    "FROM abrigos l LEFT JOIN centros c ON c.abrigo_id = l.id)"
+)
 SQL_ABRIGO = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
-    "verificado, verificado_em, criado_em FROM abrigos WHERE id=?"
+    f"verificado, verificado_em, criado_em FROM {ABRIGOS} WHERE id=?"
 )
 SQL_MEUS = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
-    "verificado, verificado_em, criado_em FROM abrigos WHERE gestor_id=? ORDER BY id"
+    f"verificado, verificado_em, criado_em FROM {ABRIGOS} WHERE gestor_id=? ORDER BY id"
 )
+SQL_LUGAR = f"SELECT * FROM {LUGARES} WHERE id=?"
 
 
 class DadosAbrigo(BaseModel):
@@ -47,7 +63,7 @@ class DadosAbrigo(BaseModel):
 
 
 def abrigo_do_gestor(conn, abrigo_id: int, u: dict) -> dict:
-    """O abrigo, se for deste gestor. Inexistente ou de outro gestor → 404 (mesma resposta, não revela)."""
+    """O abrigo, se for deste gestor. Inexistente, de outro gestor ou centro → 404 (mesma resposta, não revela)."""
     r = conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone()
     if not r or r["gestor_id"] != u["id"]:
         raise HTTPException(404, "Abrigo não encontrado")

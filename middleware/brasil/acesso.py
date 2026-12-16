@@ -17,6 +17,7 @@ CABECALHO = "X-Brasil-Usuario"
 QUEM_CONFIRMA_REGIONAL = ("admin",)
 PAPEL_REGIONAL = "gestor_regional"
 PENDENTE_MSG = "Cadastro de Regional em análise"
+GEREM_CENTROS = (PAPEL_REGIONAL, "admin")  # centros de distribuição (ADR 0013)
 
 
 class Acesso:
@@ -61,15 +62,19 @@ class Acesso:
             return u
         return dep
 
-    def regional_confirmado(self):
-        """Dependência: Gestor Regional com o cadastro confirmado. O pendente recebe 403 (ADR 0010)."""
-        regional = self.exige(PAPEL_REGIONAL)
+    def exige_confirmado(self, *papeis: str):
+        """Dependência: um destes papéis; o Gestor Regional, só com o cadastro confirmado (pendente: 403, ADR 0010)."""
+        com_papel = self.exige(*papeis)
 
-        def dep(u: dict = Depends(regional)) -> dict:
-            if not regional_confirmado(self.cfg, u["id"]):
+        def dep(u: dict = Depends(com_papel)) -> dict:
+            if u["role"] == PAPEL_REGIONAL and not regional_confirmado(self.cfg, u["id"]):
                 raise HTTPException(403, PENDENTE_MSG)
             return u
         return dep
+
+    def regional_confirmado(self):
+        """Dependência: Gestor Regional com o cadastro confirmado."""
+        return self.exige_confirmado(PAPEL_REGIONAL)
 
     @staticmethod
     def proprio(u: dict, uid: int):

@@ -3,6 +3,7 @@
 A lista de itens é uma só para todos os abrigos e cresce: o gestor que não acha o item cria um novo (nome, grupo,
 unidade) e ele passa a aparecer para todos. Cada abrigo marca, por item, o status (Urgente/Precisa/OK/Sobrando) e uma
 quantidade aproximada. Profissionais e veículos são só pedidos (Urgente/Precisa com quantos precisa), nunca estoque.
+O centro de distribuição usa as mesmas rotas (ADR 0013); quem entra em cada lugar é `cobertura.lugar_do_gestor`.
 Aqui só se valida: quem grava o estoque, e abre ou fecha o pedido junto, é `pedidos.gravar`/`tirar` (ADR 0012).
 
 Duplicados: o mesmo nome normalizado reaproveita o item que existe; nomes parecidos ("agua" e "Água mineral") só são
@@ -16,8 +17,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db, orquestracao, pedidos
-from .abrigos import PAPEL, abrigo_do_gestor
-from .acesso import Acesso
+from .abrigos import PAPEL
+from .acesso import GEREM_CENTROS, Acesso
+from .cobertura import lugar_do_gestor
 from .config import Config
 from .texto import normalizar
 
@@ -143,7 +145,7 @@ def _so_necessidade(d: NovoItem) -> int:
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
-    gestor = acesso.exige(PAPEL)
+    gestor = acesso.exige_confirmado(PAPEL, *GEREM_CENTROS)
 
     def conectar():
         return db.conectar(cfg)
@@ -199,7 +201,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def estoque_abrigo(abrigo_id: int, u: dict = Depends(gestor)):
         conn = conectar()
         try:
-            abrigo_do_gestor(conn, abrigo_id, u)
+            lugar_do_gestor(conn, abrigo_id, u)
             return [_linha(x) for x in conn.execute(SQL_ESTOQUE, (abrigo_id,))]
         finally:
             conn.close()
@@ -211,7 +213,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         Zero digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor."""
         conn = conectar()
         try:
-            abrigo_do_gestor(conn, abrigo_id, u)
+            lugar_do_gestor(conn, abrigo_id, u)
             item = conn.execute(SQL_ITEM, (item_id,)).fetchone()
             if not item:
                 raise HTTPException(404, "Item não encontrado")
@@ -235,7 +237,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         """Tira o item da lista deste abrigo (o item continua na lista compartilhada) e fecha o pedido aberto."""
         conn = conectar()
         try:
-            abrigo_do_gestor(conn, abrigo_id, u)
+            lugar_do_gestor(conn, abrigo_id, u)
             removido = pedidos.tirar(conn, abrigo_id, item_id)
             conn.commit()
             return {"ok": True, "removido": removido}

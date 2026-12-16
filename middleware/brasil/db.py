@@ -156,6 +156,11 @@ CREATE TABLE IF NOT EXISTS abrigos (
     criado_em TEXT DEFAULT CURRENT_TIMESTAMP,
     origem TEXT DEFAULT 'brasil'
 );
+-- centro de distribuição (ADR 0013): a linha de `abrigos` que é um centro; quem lê `abrigos` passa por abrigos.py
+CREATE TABLE IF NOT EXISTS centros (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    origem TEXT DEFAULT 'brasil'
+);
 CREATE TABLE IF NOT EXISTS abrigo_crises (
     abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
     crisis_id TEXT NOT NULL,
