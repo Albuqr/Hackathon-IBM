@@ -1,5 +1,6 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
 e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007),
+as ONGs de teste `ong` e `ong2` com seus abrigos e um convite de gestão (ADR 0018),
 e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010),
 com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011), um centro de distribuição do `regional`
 (ADR 0013), e pedidos em cada estado (ADR 0012).
@@ -8,6 +9,7 @@ Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 pyth
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
 """
 import os
+import random
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -61,10 +63,12 @@ def main():
     regionais_teste(cfg)
     centro = centro_teste(cfg)  # depois dos Regionais: quem cria precisa cobrir o município
     pedidos_teste(cfg, centro)  # depois dos Regionais: quem envia e escala precisa ver o abrigo
+    ong = ong_teste(cfg, agora)  # depois de abrigos_teste: o abrigo trazido é de um gestor
     print(f"semeado: {rel['gravadas']} crises em {cfg.db_path}")
     # só contagens: nunca nomes de pessoas abrigadas (ADR 0006)
     print("abrigos: {abrigos}, pessoas: {pessoas} ({presentes} presentes), famílias: {familias}, "
           "itens de estoque: {estoque}".format(**resumo))
+    print("ONG: {ongs} contas, {abrigos_da_ong} abrigos, {convites} convite pendente, {presentes} pessoas presentes".format(**ong))
 
 
 COBERTURA_TESTE = {"regional": (4314902, 4304606), "regional2": (4304606, 4307708)}  # POA e Canoas; Canoas e Esteio
@@ -178,59 +182,187 @@ ABRIGOS_TESTE = [
 ]
 
 
+# ── gerador de pessoas e abrigos extras (demo cheia) ──────────────────
+# Determinístico (Random(42)): nomes = primeiro nome + palavra-marca + sobrenome, sempre com "Fictício/Fictícia",
+# "Exemplo" ou "Teste". Nenhum CPF. Primeiros nomes e sobrenomes das entradas escritas à mão (e "Joana", "Maria")
+# ficam de fora das listas: testes e E2E procuram por eles, e a busca não pode achar um homônimo.
+_HOMENS = ["Adriano", "Alberto", "André", "Arthur", "Bruno", "Caio", "Danilo", "Diego", "Eduardo", "Fábio", "Felipe",
+           "Gabriel", "Gustavo", "Henrique", "Igor", "Jonas", "Leandro", "Marcelo", "Mateus", "Nelson", "Otávio",
+           "Paulo", "Rafael", "Renato", "Samuel", "Vítor", "Wagner"]
+_MULHERES = ["Adriana", "Aline", "Bianca", "Camila", "Carla", "Daniela", "Eliane", "Fernanda", "Gabriela", "Heloísa",
+             "Isabela", "Jéssica", "Karina", "Letícia", "Luana", "Mariana", "Natália", "Patrícia", "Priscila",
+             "Raquel", "Sabrina", "Tatiane", "Vanessa", "Viviane"]
+_SOBRENOMES = ["Almeida", "Azevedo", "Batista", "Cardoso", "Carvalho", "Correia", "Duarte", "Freitas", "Gomes", "Lopes",
+               "Machado", "Medeiros", "Monteiro", "Nascimento", "Oliveira", "Pereira", "Rocha", "Teixeira", "Vargas",
+               "Vieira"]
+_MARCAS = ["Fictício", "Exemplo", "Teste"]  # "Fictício" concorda com o gênero (Fictícia)
+_NEC_ADULTO = [("idoso", 0.12), ("deficiencia", 0.06), ("saude", 0.10)]  # só valores de abrigados.NECESSIDADES
+SEMENTE_PESSOAS = 42
+
+
+def _nome(rng, homem: bool, marca: str, sobrenome: str) -> str:
+    primeiro = rng.choice(_HOMENS if homem else _MULHERES)
+    return f"{primeiro} {'Fictícia' if marca == 'Fictício' and not homem else marca} {sobrenome}"
+
+
+def gerar_chegadas(rng, presentes: int, dias_max: int = 9, taxa_saida: float = 0.15) -> list:
+    """Chegadas fictícias no formato de ABRIGOS_TESTE ("chegadas"): famílias (mãe e 1 a 3 filhos, às vezes um avô ou
+    avó) e pessoas sozinhas, somando `presentes` pessoas que seguem no abrigo; além delas, quem já saiu (taxa_saida)."""
+    chegadas, falta = [], presentes
+    while falta > 0:
+        marca, sobrenome = rng.choice(_MARCAS), rng.choice(_SOBRENOMES)
+        dias = rng.randint(1, dias_max)
+        # só sai quem chegou há mais de 1 dia: a saída vem depois da entrada
+        saiu = rng.randint(0, dias - 1) if dias > 1 and rng.random() < taxa_saida else None
+        if rng.random() < 0.55 and falta >= 2:  # família
+            mae = _nome(rng, False, marca, sobrenome)
+            membros = [(mae, _nome(rng, False, marca, sobrenome), ["gestante"] if rng.random() < 0.12 else [], dias, saiu)]
+            for _ in range(min(rng.randint(1, 3), falta - 1)):
+                membros.append((_nome(rng, rng.random() < 0.5, marca, sobrenome), mae,
+                                ["saude"] if rng.random() < 0.08 else [], dias, saiu))
+            if rng.random() < 0.2 and len(membros) < falta:
+                membros.append((_nome(rng, rng.random() < 0.5, marca, sobrenome), _nome(rng, False, marca, sobrenome),
+                                ["idoso"], dias, saiu))
+            chegadas.append(membros)
+        else:
+            nec = [n for n, p in _NEC_ADULTO if rng.random() < p]
+            chegadas.append([(_nome(rng, rng.random() < 0.5, marca, sobrenome), _nome(rng, False, marca, sobrenome),
+                              nec, dias, saiu)])
+        if saiu is None:
+            falta -= len(chegadas[-1])
+    return chegadas
+
+
+_ESTOQUES = [  # (item, status possíveis, faixa de quantidade); "ok" e "sobrando" não abrem pedido
+    ("agua", ("urgente", "precisa", "ok", "sobrando"), (100, 800)),
+    ("cesta basica", ("precisa", "ok", "sobrando"), (10, 80)),
+    ("alimentos", ("urgente", "precisa", "ok"), (50, 400)),
+    ("colchoes", ("urgente", "precisa", "ok", "sobrando"), (10, 80)),
+    ("cobertores", ("urgente", "precisa", "ok", "sobrando"), (20, 120)),
+    ("roupas", ("precisa", "ok", "sobrando"), (20, 200)),
+    ("ferramentas", ("precisa", "ok"), (5, 30)),
+    ("equipe de saude", ("precisa", "ok"), (1, 4)),
+    ("bombeiros", ("precisa",), (1, 3)),
+    ("ambulancia", ("precisa", "ok"), (1, 2)),
+    ("gasolina", ("precisa", "ok", "sobrando"), (20, 100)),
+    ("diesel", ("precisa", "ok"), (20, 100)),
+]
+
+
+def _estoque(rng, quantos: int) -> list:
+    return [(item, rng.choice(status), rng.randint(*faixa)) for item, status, faixa in rng.sample(_ESTOQUES, quantos)]
+
+
+# abrigos extras, espalhados pelo RS: (nome, município, lat, lon, capacidade, tipo, pessoas presentes)
+_EXTRAS = [
+    ("Salão Paroquial Fictício do Menino Deus", "Porto Alegre", -30.0510, -51.2150, 20, "temporario", 12),
+    ("Centro Comunitário de Teste da Restinga", "Porto Alegre", -30.1400, -51.1450, 35, "temporario", 22),
+    ("Escola Exemplo da Zona Norte", "Porto Alegre", -29.9900, -51.1300, 20, "temporario", 15),
+    ("Ginásio Fictício do Mathias Velho", "Canoas", -29.9200, -51.2000, 25, "temporario", 18),
+    ("Igreja Exemplo de Canoas", "Canoas", -29.9000, -51.1700, 10, "temporario", 8),
+    ("Pavilhão de Teste de São Leopoldo", "São Leopoldo", -29.7600, -51.1470, 30, "permanente", 20),
+    ("Escola Fictícia de Novo Hamburgo", "Novo Hamburgo", -29.6880, -51.1300, 20, "temporario", 14),
+    ("Clube Exemplo de Guaíba", "Guaíba", -30.1130, -51.3250, 15, "temporario", 10),
+    ("Centro Comunitário Fictício de Eldorado do Sul", "Eldorado do Sul", -30.0850, -51.6150, 15, "temporario", 9),
+    ("Ginásio de Teste de Esteio", "Esteio", -29.8610, -51.1790, 20, "permanente", 12),
+    ("Escola Exemplo de Sapucaia do Sul", "Sapucaia do Sul", -29.8280, -51.1450, 15, "temporario", 10),
+    ("Salão Fictício de Gravataí", "Gravataí", -29.9440, -50.9920, 20, "temporario", 14),
+    ("Abrigo de Teste de Viamão", "Viamão", -30.0810, -51.0230, 10, "permanente", 6),
+]
+# quem entra além do que está escrito à mão: (nome do abrigo escrito à mão, nova capacidade, pessoas presentes a mais)
+_REFORCOS = [("Ginásio da Escola Estadual Fictícia", 80, 25), ("Ginásio Municipal de Teste", 60, 15)]
+
+
+def _completar_abrigos_de_teste():
+    """Soma ao ABRIGOS_TESTE os extras acima e as pessoas geradas dos dois abrigos maiores (as escritas à mão ficam)."""
+    rng = random.Random(SEMENTE_PESSOAS)
+    for a in ABRIGOS_TESTE:
+        for nome, capacidade, mais in _REFORCOS:
+            if a["nome"] == nome:
+                a["capacidade"] = capacidade
+                a["chegadas"] = a["chegadas"] + gerar_chegadas(rng, mais)
+    for i, (nome, cidade, lat, lon, capacidade, tipo, presentes) in enumerate(_EXTRAS):
+        ABRIGOS_TESTE.append({
+            "gestor": "gestor" if i % 2 == 0 else "gestor2", "nome": nome, "endereco": f"Rua Fictícia, {100 + 37 * i} – {cidade}",
+            "lat": lat, "lon": lon, "capacidade": capacidade, "tipo": tipo, "sensivel": False,
+            "crises": ["teste-poa-4"] if cidade == "Porto Alegre" else [],
+            "chegadas": gerar_chegadas(rng, presentes), "estoque": _estoque(rng, rng.randint(3, 6))})
+
+
+_completar_abrigos_de_teste()
+
+
 def abrigos_teste(cfg, agora) -> dict:
     """Recria os abrigos de teste de `gestor` e `gestor2` (todos os abrigos desses dois, só deles), não verificados.
-    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores, e os centros do
-    `regional`, que centro_teste recria. Devolve só contagens."""
-    import json
+    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores, os centros do
+    `regional`, que centro_teste recria, e tudo da ONG de teste (ADR 0018: as quatro tabelas `ong_*` e os abrigos de `ong`
+    e `ong2`, que ong_teste recria; as linhas de `ong_abrigos` apontam para abrigos dos gestores, então saem primeiro).
+    Devolve só contagens."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    from .abrigados import nome_busca
-    from .abrigos import local
     gestores = {p: rotas.dev_usuario(p)["id"] for p in ("gestor", "gestor2")}
     conn = db.conectar(cfg)
     try:
-        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"])
-        conn.execute("""DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l
-                        ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN (?,?,?))""", ids)
-        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))
-                        OR fonte_abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))""", ids + ids)
-        for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
+        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"], *(rotas.dev_usuario(p)["id"] for p in ONGS_TESTE))
+        n = len(ids)
+        lugares = [r[0] for r in conn.execute(_sql("SELECT id FROM vista_lugares WHERE gestor_id IN ({marcas})", marcas=n), ids)]
+        k = len(lugares)
+        # a ONG primeiro: partes, pedidos, convites e vínculos apontam para abrigos e itens
+        conn.execute(_sql("DELETE FROM ong_pedido_partes WHERE abrigo_id IN ({marcas_lugares}) OR ong_pedido_id IN "
+                          "(SELECT id FROM ong_pedidos WHERE ong_id IN ({marcas}))", marcas=n, marcas_lugares=k), (*lugares, *ids))
+        conn.execute(_sql("DELETE FROM ong_pedidos WHERE ong_id IN ({marcas})", marcas=n), ids)
+        for tabela in ("ong_convites", "ong_abrigos"):
+            conn.execute(_sql("DELETE FROM {t} WHERE ong_id IN ({marcas}) OR abrigo_id IN ({marcas_lugares})",
+                              t=tabela, marcas=n, marcas_lugares=k), (*ids, *lugares))
+        conn.execute(_sql("DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l "
+                          "ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))", marcas=n), ids)
+        conn.execute(_sql("DELETE FROM pedidos WHERE abrigo_id IN ({marcas_lugares}) OR fonte_abrigo_id IN ({marcas_lugares})",
+                          marcas_lugares=k), (*lugares, *lugares))
+        for tabela in ("buscas_abrigados_resultados", "abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
                        "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
-            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))", t=tabela), ids)
-        conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?,?)", ids)
+            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN ({marcas_lugares})", t=tabela, marcas_lugares=k), lugares)
+        conn.execute(_sql("DELETE FROM abrigos WHERE gestor_id IN ({marcas})", marcas=n), ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
         for a in ABRIGOS_TESTE:
-            lugar = local(a["lat"], a["lon"])
-            aid = conn.execute(
-                """INSERT INTO abrigos (gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo,
-                   sensivel, verificado, criado_em) VALUES (?,?,?,?,?,?,?,?,?,1,?,0,?)""",
-                (gestores[a["gestor"]], a["nome"], a["endereco"], a["lat"], a["lon"], lugar["municipio_ibge"], lugar["uf"],
-                 a["capacidade"], a["tipo"], int(a["sensivel"]), (agora - timedelta(days=6)).isoformat())).lastrowid
-            resumo["abrigos"] += 1
-            conn.executemany("INSERT INTO abrigo_crises (abrigo_id, crisis_id) VALUES (?,?)",
-                             [(aid, c) for c in a["crises"] if conn.execute("SELECT 1 FROM crises WHERE id=?", (c,)).fetchone()])
-            for chegada in a["chegadas"]:
-                familia = None
-                if len(chegada) > 1:
-                    familia = conn.execute("INSERT INTO familias (abrigo_id) VALUES (?)", (aid,)).lastrowid
-                    resumo["familias"] += 1
-                for nome, mae, nec, dias, saiu in chegada:
-                    saida = (agora - timedelta(days=saiu)).isoformat(timespec="seconds") if saiu is not None else None
-                    conn.execute(
-                        """INSERT INTO abrigados (abrigo_id, familia_id, nome, nome_mae, cpf, nome_busca, entrada_em, saida_em,
-                           necessidades) VALUES (?,?,?,?,NULL,?,?,?,?)""",
-                        (aid, familia, nome, mae, nome_busca(nome), (agora - timedelta(days=dias)).isoformat(timespec="seconds"),
-                         saida, json.dumps(nec)))
-                    resumo["pessoas"] += 1
-                    resumo["presentes"] += saida is None
-            conn.commit()  # pedidos.gravar abre a própria transação
-            for item, status, qtd in a["estoque"]:  # itens da lista base (db.ESQUEMA), pelo nome_busca
-                # como o gestor marcaria: Urgente/Precisa com quantidade já abre o pedido (ADR 0012)
-                _gravar(conn, aid, _item_id(conn, item), status, qtd)
-                resumo["estoque"] += 1
+            _criar_abrigo(conn, gestores[a["gestor"]], a, agora, resumo)
         return resumo
     finally:
         conn.close()
+
+
+def _criar_abrigo(conn, gestor_id: int, a: dict, agora, resumo: dict) -> int:
+    """Insere um abrigo de teste com as pessoas e o estoque de `a`, somando em `resumo`. Devolve o id."""
+    import json
+    from .abrigados import nome_busca
+    from .abrigos import local
+    lugar = local(a["lat"], a["lon"])
+    aid = conn.execute(
+        """INSERT INTO abrigos (gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo,
+           sensivel, verificado, criado_em) VALUES (?,?,?,?,?,?,?,?,?,1,?,0,?)""",
+        (gestor_id, a["nome"], a["endereco"], a["lat"], a["lon"], lugar["municipio_ibge"], lugar["uf"],
+         a["capacidade"], a["tipo"], int(a["sensivel"]), (agora - timedelta(days=6)).isoformat())).lastrowid
+    resumo["abrigos"] += 1
+    conn.executemany("INSERT INTO abrigo_crises (abrigo_id, crisis_id) VALUES (?,?)",
+                     [(aid, c) for c in a["crises"] if conn.execute("SELECT 1 FROM crises WHERE id=?", (c,)).fetchone()])
+    for chegada in a["chegadas"]:
+        familia = None
+        if len(chegada) > 1:
+            familia = conn.execute("INSERT INTO familias (abrigo_id) VALUES (?)", (aid,)).lastrowid
+            resumo["familias"] += 1
+        for nome, mae, nec, dias, saiu in chegada:
+            saida = (agora - timedelta(days=saiu)).isoformat(timespec="seconds") if saiu is not None else None
+            conn.execute(
+                """INSERT INTO abrigados (abrigo_id, familia_id, nome, nome_mae, cpf, nome_busca, entrada_em, saida_em,
+                   necessidades) VALUES (?,?,?,?,NULL,?,?,?,?)""",
+                (aid, familia, nome, mae, nome_busca(nome), (agora - timedelta(days=dias)).isoformat(timespec="seconds"),
+                 saida, json.dumps(nec)))
+            resumo["pessoas"] += 1
+            resumo["presentes"] += saida is None
+    conn.commit()  # pedidos.gravar abre a própria transação
+    for item, status, qtd in a["estoque"]:  # itens da lista base (db.ESQUEMA), pelo nome_busca
+        # como o gestor marcaria: Urgente/Precisa com quantidade já abre o pedido (ADR 0012)
+        _gravar(conn, aid, _item_id(conn, item), status, qtd)
+        resumo["estoque"] += 1
+    return aid
 
 
 def _item_id(conn, nome_busca: str) -> int:
@@ -241,6 +373,59 @@ def _gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float |
     """Marca o estoque como a rota marcaria e confirma: pedidos.gravar não faz commit."""
     pedidos.gravar(conn, abrigo_id, item_id, status, quantidade)
     conn.commit()
+
+
+# ── a ONG e seus abrigos (ADR 0018) ──
+ONGS_TESTE = ("ong", "ong2")
+# o código do convite de teste só existe aqui e no WALKTHROUGH; no banco fica o SHA-256 (como manda o desenho)
+CODIGO_CONVITE_TESTE = "7KQM-2WXP-4DNF"
+# abrigos criados pela ONG: nascem sem gestor (gestor_id = a própria ONG), não verificados, em Porto Alegre
+ONG_ABRIGOS_TESTE = [
+    {"ong": "ong", "nome": "Abrigo da ONG Sem Gestor de Teste", "endereco": "Rua Fictícia, 300 – Porto Alegre",
+     "lat": -30.01, "lon": -51.2, "capacidade": 25, "tipo": "temporario", "sensivel": False, "crises": [],
+     "chegadas": [  # 3 presentes, 2 com necessidade especial: a ONG vê "menos de 5"
+         [("Helena Exemplo Prado", "Rita Exemplo Prado", ["idoso"], 2, None),
+          ("Tiago Fictício Prado", "Helena Exemplo Prado", [], 2, None)],
+         [("Nair Teste Souza", "Cida Teste Souza", ["deficiencia"], 1, None)]],
+     "estoque": []},
+    {"ong": "ong2", "nome": "Abrigo da Segunda ONG de Teste", "endereco": "Avenida Fictícia, 400 – Porto Alegre",
+     "lat": -30.06, "lon": -51.16, "capacidade": 20, "tipo": "temporario", "sensivel": False, "crises": [],
+     "chegadas": [], "estoque": []},
+]
+ONG_TRAZIDO_TESTE = "Ginásio Municipal de Teste"  # abrigo de `gestor2` que entrou na ONG `ong`; o gestor continua o gestor
+ONG_CONVITE_EMAIL = "gestor@teste.brasil"  # o convite de gestão pendente do abrigo sem gestor
+
+
+def ong_teste(cfg, agora) -> dict:
+    """ADR 0018: `ong` com um abrigo criado por ela, sem gestor (com um convite de gestão pendente para `gestor`, código
+    CODIGO_CONVITE_TESTE) e um abrigo de `gestor2` que entrou (trazido); `ong2` com um abrigo seu, para provar o isolamento.
+    A limpeza é de abrigos_teste (as tabelas `ong_*` saem antes dos abrigos); aqui só se grava, direto nas tabelas. Devolve
+    só contagens."""
+    import hashlib
+    from . import rotas  # cria os usuários de teste como o dev-login faria
+    ong = {p: rotas.dev_usuario(p)["id"] for p in ONGS_TESTE}
+    conn = db.conectar(cfg)
+    try:
+        resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
+        criado = {}
+        for a in ONG_ABRIGOS_TESTE:
+            aid = _criar_abrigo(conn, ong[a["ong"]], a, agora, resumo)  # gestor_id = a ONG: "sem gestor"
+            conn.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (?,?,'criado',?)",
+                         (aid, ong[a["ong"]], agora.isoformat()))
+            criado[a["ong"]] = aid
+        trazido = conn.execute("SELECT id FROM vista_abrigos WHERE nome=? AND gestor_id=?",
+                               (ONG_TRAZIDO_TESTE, rotas.dev_usuario("gestor2")["id"])).fetchone()["id"]
+        conn.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (?,?,'trazido',?)",
+                     (trazido, ong["ong"], agora.isoformat()))
+        hash_ = hashlib.sha256(CODIGO_CONVITE_TESTE.replace("-", "").upper().encode()).hexdigest()
+        conn.execute("""INSERT INTO ong_convites (ong_id, tipo, abrigo_id, email, codigo_hash, estado, criado_em, expira_em)
+                        VALUES (?,'gestao',?,?,?,'pendente',?,?)""",
+                     (ong["ong"], criado["ong"], ONG_CONVITE_EMAIL, hash_, agora.isoformat(),
+                      (agora + timedelta(days=7)).isoformat()))
+        conn.commit()
+        return {"ongs": len(ONGS_TESTE), "abrigos_da_ong": resumo["abrigos"] + 1, "convites": 1, "presentes": resumo["presentes"]}
+    finally:
+        conn.close()
 
 
 CENTRO_TESTE = {"nome": "Centro de Distribuição de Teste", "endereco": "Rua Fictícia, 900 – Canoas", "lat": -29.93, "lon": -51.18}
