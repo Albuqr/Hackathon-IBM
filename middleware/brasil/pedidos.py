@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db
-from .abrigos import LUGARES, PAPEL
+from .abrigos import LUGARES, PAPEL, SQL_CENTRO_INATIVO
 from .acesso import GEREM_CENTROS, Acesso
 from .cobertura import abrigo_do_regional, centro_de, lugar_do_gestor, lugar_do_regional, lugares_visiveis
 from .config import Config
@@ -38,7 +38,6 @@ SQL_PEDIDO = "SELECT id, abrigo_id, item_id, quantidade, estado FROM pedidos WHE
 SQL_ABERTO = "SELECT id FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado IN ('aberto','escalado')"
 SQL_A_CAMINHO = "SELECT COALESCE(SUM(quantidade), 0) FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado='a_caminho'"
 SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
-SQL_CENTRO_INATIVO = f"SELECT 1 FROM {LUGARES} WHERE id=? AND centro AND NOT ativo"
 SQL_TIRAR = "DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
 SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_LISTA = (

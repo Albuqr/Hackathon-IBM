@@ -10,15 +10,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db, pedidos
-from .abrigos import LUGARES, local
+from .abrigos import SQL_CENTROS, local
 from .acesso import GEREM_CENTROS, PAPEL_REGIONAL, Acesso
 from .cobertura import atribuir, centro_de, coberturas, lugares_visiveis, resumo_centro
 from .config import Config
 
 FORA_DA_COBERTURA = "O centro precisa ficar num município que você cobre. Mude o local ou inclua o município na sua cobertura."
 ASSUMA_ANTES = "Outro Regional também vê este centro. Para mudá-lo de município, assuma o centro antes, em Minha região."
-
-SQL_CENTROS = f"SELECT * FROM {LUGARES} WHERE centro ORDER BY nome, id"
 
 
 class DadosCentro(BaseModel):

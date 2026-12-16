@@ -22,7 +22,8 @@ from pydantic import BaseModel, Field
 
 from . import db, malha
 from .abrigados import contar_presentes
-from .abrigos import ABRIGOS, LUGARES, PAPEL, SQL_ABRIGO, SQL_LUGAR, abrigo_do_gestor
+from .abrigos import (PAPEL, SQL_ABRIGO, SQL_LUGAR, SQL_LUGARES, SQL_MUNICIPIO_SENSIVEL, SQL_SENSIVEIS,
+                      abrigo_do_gestor)
 from .acesso import GEREM_CENTROS, PAPEL_REGIONAL, QUEM_CONFIRMA_REGIONAL, Acesso
 from .aprovacoes import aprovacoes, aprovar, conferir, enderecos_alterados, revogar, revogar_municipios
 from .assistentes import haversine_km
@@ -65,7 +66,6 @@ def municipios_do_regional(conn, regional_id: int) -> list[dict]:
     return sorted((_municipio(m.info(c)) for c in cods), key=lambda x: (normalizar(x["nome"]), x["uf"]))
 
 
-SQL_TODOS = f"SELECT * FROM {LUGARES} ORDER BY nome, id"
 SQL_COBERTOS = (
     "SELECT rm.municipio_ibge, rm.regional_id FROM regional_municipios rm "
     "JOIN regionais r ON r.user_id = rm.regional_id AND r.status = 'confirmado' "
@@ -76,8 +76,6 @@ SQL_ITENS_DO_ABRIGO = (
     "JOIN itens i ON i.id = ai.item_id WHERE ai.abrigo_id=? AND ai.status IN ('urgente','precisa','sobrando') "
     "ORDER BY CASE ai.status WHEN 'urgente' THEN 0 WHEN 'precisa' THEN 1 ELSE 2 END, i.nome_busca"
 )
-SQL_SENSIVEIS = f"SELECT id, nome, municipio_ibge, uf, ativo FROM {ABRIGOS} WHERE sensivel = 1"
-SQL_MUNICIPIO_SENSIVEL = f"SELECT municipio_ibge FROM {ABRIGOS} WHERE id=? AND sensivel=1"
 SQL_REGIONAIS = "SELECT u.id, u.name AS nome, r.orgao FROM regionais r JOIN users u ON u.id = r.user_id"
 
 
@@ -141,7 +139,7 @@ def lugares_visiveis(conn, rid: int) -> list[tuple[dict, dict]]:
     """(lugar, visão) de cada abrigo e centro que o Regional `rid` vê, em ordem de nome; `centro` diz qual é qual."""
     por_municipio, aprovados = coberturas(conn), aprovacoes(conn)
     saida = []
-    for linha in conn.execute(SQL_TODOS).fetchall():
+    for linha in conn.execute(SQL_LUGARES).fetchall():
         a = dict(linha)
         v = visao(conn, a, por_municipio, aprovados)
         if rid in v["regionais"]:

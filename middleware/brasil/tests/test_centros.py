@@ -789,10 +789,11 @@ DIRETAS = {
     ("centros.py", "UPDATE"): (1, "editar_centro: depois de centro_de, que só deixa passar centro"),
     ("cobertura.py", "UPDATE"): (1, "verificar: a linha vem de abrigo_do_regional, que recusa o centro com 404"),
 }
-NOMES_QUE_INCLUEM_CENTROS = {"LUGARES", "SQL_LUGAR", "lugares_visiveis", "lugar_do_regional"}
+NOMES_QUE_INCLUEM_CENTROS = {"LUGARES", "SQL_LUGAR", "SQL_LUGARES", "SQL_CENTROS", "SQL_CENTRO_INATIVO", "lugares_visiveis",
+                             "lugar_do_regional"}
 # Módulo -> por que lê os lugares (abrigos e centros). Escolher LUGARES em vez de ABRIGOS é o que deixa o centro entrar.
 LEEM_LUGARES = {
-    "abrigos.py": "define LUGARES e SQL_LUGAR",
+    "abrigos.py": "define LUGARES e as consultas prontas a partir dele",
     "centros.py": "o centro é o objeto do módulo: lista, lê e confere o centro",
     "cobertura.py": "visão do Regional: abrigos de um lado, centros do outro",
     "pedidos.py": "nome do destino e da origem do pedido: o centro entra como lugar",

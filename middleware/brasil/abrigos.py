@@ -48,6 +48,11 @@ SQL_MEUS = (
     f"verificado, verificado_em, criado_em FROM {ABRIGOS} WHERE gestor_id=? ORDER BY id"
 )
 SQL_LUGAR = f"SELECT * FROM {LUGARES} WHERE id=?"
+SQL_LUGARES = f"SELECT * FROM {LUGARES} ORDER BY nome, id"
+SQL_CENTROS = f"SELECT * FROM {LUGARES} WHERE centro ORDER BY nome, id"
+SQL_CENTRO_INATIVO = f"SELECT 1 FROM {LUGARES} WHERE id=? AND centro AND NOT ativo"
+SQL_SENSIVEIS = f"SELECT id, nome, municipio_ibge, uf, ativo FROM {ABRIGOS} WHERE sensivel = 1"
+SQL_MUNICIPIO_SENSIVEL = f"SELECT municipio_ibge FROM {ABRIGOS} WHERE id=? AND sensivel=1"
 
 
 class DadosAbrigo(BaseModel):
