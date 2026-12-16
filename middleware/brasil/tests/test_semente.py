@@ -58,6 +58,36 @@ def test_semente_cria_abrigos_pessoas_e_estoque_ficticios_e_e_idempotente(ambien
     assert contagens(rotas) == primeira  # segunda rodada recria, não duplica
 
 
+def test_semente_roda_de_novo_depois_de_cancelar_um_envio_e_nao_deixa_registro_de_cancelamento(ambiente):
+    """ADR 0014: o cancelamento aponta para o pedido; a limpeza da semente apaga o registro antes do pedido."""
+    rotas = semear()
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(rotas.router)
+    cli = TestClient(app)
+    regional = identidade(rotas.dev_usuario("regional")["id"])
+    conn = db.conectar(rotas.CFG)
+    try:
+        a_caminho = [r[0] for r in conn.execute("SELECT id FROM pedidos WHERE estado='a_caminho' ORDER BY id")]
+        antes = contagens(rotas)
+        assert a_caminho  # a semente deixa envios a caminho: sem eles o teste não prova nada
+        for pid in a_caminho:
+            r = cli.post(f"/brasil/regional/pedidos/{pid}/cancelar", json={"motivo": "Cancelado no teste"}, headers=regional)
+            assert r.status_code == 200, r.text
+        assert conn.execute("SELECT COUNT(*) FROM pedido_cancelamentos").fetchone()[0] == len(a_caminho)
+    finally:
+        conn.close()
+
+    semear()  # não pode falhar com FOREIGN KEY constraint failed
+    assert contagens(rotas) == antes
+    conn = db.conectar(rotas.CFG)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pedido_cancelamentos").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_semente_pela_api_estoque_lotacao_e_busca_sem_verificar(ambiente):
     rotas = semear()
     from fastapi import FastAPI

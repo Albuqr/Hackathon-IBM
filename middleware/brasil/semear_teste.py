@@ -190,6 +190,8 @@ def abrigos_teste(cfg, agora) -> dict:
     conn = db.conectar(cfg)
     try:
         ids = (*gestores.values(), rotas.dev_usuario("regional")["id"])
+        conn.execute("""DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l
+                        ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN (?,?,?))""", ids)
         conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))
                         OR fonte_abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))""", ids + ids)
         for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
