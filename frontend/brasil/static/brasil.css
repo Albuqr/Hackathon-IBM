@@ -479,6 +479,16 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .sensiveis-grupo h3 { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--tinta-2); }
 .marca-centro { background: var(--info); border: 3px solid var(--anel); border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .marca-abrigo.nv { background: var(--cartao); border-color: var(--verde); border-style: dashed; }
+/* relatório: tabela no computador; no celular cada lugar vira um cartão, com o nome da coluna ao lado do valor */
+.relatorio-filtro { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 16px; }
+.relatorio-filtro input { min-height: 44px; }
+.relatorio-filtro .botao { min-height: 44px; }
+.relatorio th[scope=row] { font-size: 15px; color: var(--tinta); white-space: normal; overflow-wrap: anywhere; }
+.relatorio th[scope=row] small { display: block; font-weight: 400; color: var(--tinta-2); }
+.relatorio td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.relatorio .urgentes { display: block; color: var(--acento); font-weight: 600; }
+.relatorio .precisam { display: block; }
+.relatorio tfoot :is(th, td) { font-weight: 600; border-bottom: 0; }
 .regional-municipios { display: grid; gap: 12px; }
 .regional-municipios .cartao { display: grid; gap: 12px; align-content: start; }
 .regional-sugestoes { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
@@ -565,6 +575,14 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 /* ---------- celular: barra lateral vira gaveta, menu compacto ---------- */
 @media (max-width: 860px) {
   :root { --lateral: min(86vw, 320px); }
+  .tabela.relatorio { min-width: 0; }
+  .relatorio :is(thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .relatorio :is(tbody, tfoot, tr, th[scope=row]) { display: block; }
+  .relatorio tr { padding: 14px 0; border-bottom: 1px solid var(--linha-suave); }
+  .relatorio :is(th[scope=row], td) { padding: 4px 0; border: 0; }
+  .relatorio td { display: flex; justify-content: space-between; gap: 16px; white-space: normal; text-align: right; }
+  .relatorio td::before { content: attr(data-coluna); color: var(--tinta-2); text-align: left; }
+  .relatorio td.vazio { display: none; }
   .menu { display: none; position: absolute; top: var(--topo); left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 4px; padding: 12px 16px;
     background: var(--papel-claro); border-bottom: 1px solid var(--linha-suave); }
   .menu.aberto { display: flex; }
