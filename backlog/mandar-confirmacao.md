@@ -12,7 +12,7 @@ A confirmação do Mandar mostra a quantidade com até 2 casas (`comUnidade`, `f
 Se a API aceita a ação mas a resposta chega cortada ou sem JSON, `acao` (`frontend/brasil/static/cliente.js`) devolve `ok` com `dados: null`, a tela falha ao montar o aviso e a caixa fica em "Mandando…" até recarregar a página. Destravar sem avisar convidaria a mandar de novo algo que já foi aceito; falta uma mensagem que peça para recarregar e conferir.
 
 **Erro do envio some ao destravar o formulário**
-Quando o Mandar volta com erro (ex.: "A quantidade passa do que falta."), a mensagem aparece na caixa com os campos travados. Para corrigir, a pessoa toca em "Cancelar", e a mensagem some junto com a caixa. É raro, porque a tela valida antes de abrir a caixa e o pedido que mudou volta como 409, que recarrega a lista. Mostrar o erro no formulário destravado, com o foco no campo, resolveria.
+Quando o Mandar falha por servidor ou rede ("Serviço indisponível no momento. Tente de novo."), a mensagem aparece na caixa com os campos travados. Se a pessoa toca em "Cancelar" para mudar algo, a mensagem some junto com a caixa. O pedido que mudou não passa por aqui: volta como 409 e recarrega a lista. Mostrar o erro também no formulário destravado resolveria.
 
 **Foco e anúncio durante o envio**
 Durante o "Mandando…", os dois botões da caixa ficam desligados e o foco cai no corpo da página; o leitor de tela não anuncia o andamento. Vale também para Verificar, Escalar e o admin (`comConfirmacao`, `frontend/brasil/static/cliente.js`), e os outros botões do app que se desligam ao enviar fazem igual. `aria-disabled` no lugar de `disabled` e o andamento num `role="status"` resolveriam em todos.
