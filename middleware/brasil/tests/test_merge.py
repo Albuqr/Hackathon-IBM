@@ -278,6 +278,37 @@ def test_pedidos_entram_no_merge_com_abrigo_item_fonte_e_autores_remapeados(banc
         (destino, agua_cr, 100.0, "escalado", None, None, None, regional, "2026-12-14T10:00:00+00:00", "brasil")]
 
 
+def test_cancelamentos_entram_no_merge_com_o_pedido_e_quem_cancelou_remapeados(bancos):
+    """Contrato A da sprint regional-lote-1: `pedido_cancelamentos` tem o pedido como chave e quem cancelou como usuário;
+    os dois ganham os ids novos, e o motivo e a data vão como estão."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('regional@br.org','h','gestor_regional','R')")  # id 5
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (4, 'Abrigo Destino Fictício', -30.03, -51.22, 4314902, 'RS', 80, 'temporario')""")  # id 1
+    agua_br = b.execute("SELECT id FROM itens WHERE nome_busca='agua'").fetchone()[0]
+    b.execute("""INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_nome, enviado_por)
+                 VALUES (1, ?, 200, 'cancelado', 'doador', 'Doador Fictício', 5)""", (agua_br,))  # id 1
+    b.execute("""INSERT INTO pedido_cancelamentos (pedido_id, motivo, cancelado_por, cancelado_em)
+                 VALUES (1, 'Carga errada, volta para o estoque', 5, '2026-12-16T10:00:00+00:00')""")
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem um pedido com o id 1: o do Brasil ganha outro id
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    lonas = c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Lonas', 'lonas', 'estrutura_ativos', 'unidades')").lastrowid
+    c.execute("INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, origem) VALUES (1, ?, 5, 'aberto', 'crisis')", (lonas,))
+    c.commit(); c.close()
+    rel = unir(crisis, brasil)
+    assert (rel["pedidos"], rel["pedido_cancelamentos"]) == (1, 1)
+    [(pedido,)] = linhas(crisis, "SELECT id FROM pedidos WHERE origem='brasil'")
+    [(regional,)] = linhas(crisis, "SELECT id FROM users WHERE email='regional@br.org'")
+    assert pedido != 1 and regional != 5
+    assert linhas(crisis, "SELECT pedido_id, motivo, cancelado_por, cancelado_em, origem FROM pedido_cancelamentos") == [
+        (pedido, "Carga errada, volta para o estoque", regional, "2026-12-16T10:00:00+00:00", "brasil")]
+    assert linhas(crisis, "PRAGMA foreign_key_check") == []
+
+
 def test_centros_entram_no_merge_com_id_colidindo_e_o_pedido_que_sai_do_centro_aponta_para_o_id_novo(bancos):
     """ADR 0013: `centros` marca uma linha de `abrigos`; o id do centro, quem o criou e `pedidos.fonte_abrigo_id` ganham
     os ids novos, e nenhuma chave estrangeira fica solta."""

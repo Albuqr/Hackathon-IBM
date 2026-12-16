@@ -327,6 +327,14 @@ CREATE TABLE IF NOT EXISTS pedidos (
     fechado_em TEXT,
     origem TEXT DEFAULT 'brasil'
 );
+-- cancelamento de um envio a caminho (ADR 0014): quem, quando e por quê; o motivo não vai para gestor de abrigo
+CREATE TABLE IF NOT EXISTS pedido_cancelamentos (
+    pedido_id INTEGER PRIMARY KEY REFERENCES pedidos(id),
+    motivo TEXT NOT NULL,
+    cancelado_por INTEGER NOT NULL REFERENCES users(id),
+    cancelado_em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 """
 
 _prontos: set[str] = set()
