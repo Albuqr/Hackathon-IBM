@@ -144,3 +144,24 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   merge (ADR 0002): combinar antes.
 - **Bloqueio de deploy:** não publicar em produção sem este item; branch própria, com o desenho aprovado pelo João
   antes do código (decisão do João, 2026-12-15).
+
+## 24. A ONG pode convidar a si mesma com outro e-mail (bloqueia deploy)
+- **O quê:** o convite é entregue pela própria ONG e o cadastro não confirma e-mail. A ONG pode abrir uma conta de gestor com outro e-mail, aceitar o próprio convite e passar a ver nome, mãe e CPF das pessoas do abrigo que "criou" (o gestor vê tudo do abrigo). Mitigações já no ADR 0018: a verificação cai a cada troca de gestor (o abrigo não herda a busca entre abrigos), o e-mail da própria conta é recusado, e `ong_convites` registra quem convidou, quem aceitou e quando. **Honestidade:** nenhuma rota lê esse registro em 2b, então hoje ele é só rastro.
+- **Bloqueio de deploy:** não publicar em produção sem este item. Para destravar, o cliente decide uma de: confirmar a ONG antes de ela criar abrigo (reverte o Q39), o admin ler e conferir o registro, ou e-mail verificado no convite.
+
+## 25. Qualquer conta `org` ganha o poder de criar abrigos e convidar gestores (bloqueia deploy)
+- **O quê:** no Crisis o cadastro aceita `role=org`; depois do merge, essas contas criam abrigos e convidam gestores sem ninguém confirmar (efeito do Q39). Junto do item 24.
+- **Bloqueio de deploy:** não publicar em produção sem este item. Destravar: confirmação de ONG (nível acima, como o Regional) ou limitar o papel.
+
+## 26. Ninguém lê o registro de convites e de trocas de gestor
+- **O quê:** `ong_convites` guarda cada período de gestão (quem aceitou, quando, como terminou), mas nenhuma rota o mostra. Falta uma tela do admin, só leitura. P5 decidiu não construir em 2b.
+- **Quem decide / o que destrava:** o João; é o caminho mais barato para o item 24.
+
+## 27. Abrigo sem gestor com envio a caminho
+- **O quê:** ninguém confirma o recebimento, e o painel do Regional não mostra que o abrigo está sem gestor. P7 decidiu deixar para depois: é mudança pequena, mas à parte, porque altera uma rota já entregue.
+
+## 28. Tirar da ONG um abrigo criado por ela; cadastro de ONG com CNPJ
+- **O quê:** o abrigo `trazido` já sai da ONG pelo gestor (P8); o `criado` não sai em 2b. Também não há cadastro de ONG com CNPJ (`users.org_cnpj` já existe; Q39).
+
+## 29. Limpar convites vencidos há muito tempo
+- **O quê:** se `ong_convites` crescer, apagar os convites vencidos ou cancelados há muito tempo. Nunca os `aceito` nem os `encerrado`, que são o registro. Sem tarefa de fundo hoje: o vencido só é tratado como `expirado` na leitura.
