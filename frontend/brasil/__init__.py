@@ -44,6 +44,11 @@ def dev_login_ligado() -> bool:
     return os.environ.get("BRASIL_DEV_LOGIN", "") == "1" and modo_dev()
 
 
+def cadastro_aberto() -> bool:
+    """BRASIL_CADASTRO=fechado (demo) tira as páginas de cadastro do site; a API também fecha as rotas."""
+    return os.environ.get("BRASIL_CADASTRO", "aberto") != "fechado"
+
+
 def exige_login(*papeis):
     def deco(f):
         @wraps(f)
@@ -96,12 +101,15 @@ def entrar():
             _entrar(d)
             return redirect(_destino())
         erro = d.get("detail", "Não foi possível entrar") if isinstance(d, dict) else "Não foi possível entrar"
-    return render_template("brasil/entrar.html", erro=erro, dev_login=dev_login_ligado())
+    return render_template("brasil/entrar.html", erro=erro, dev_login=dev_login_ligado(),
+                           cadastro_aberto=cadastro_aberto())
 
 
 def _cadastrar(caminho: str, template: str, extra: dict | None = None):
     """Cadastro aberto: confere o básico, cria a conta na API, entra e vai para a tela do papel.
     O papel é decidido pela rota da API, nunca pelo formulário."""
+    if not cadastro_aberto():
+        abort(404)
     erro, f = None, request.form
     if request.method == "POST":
         corpo = {"name": f.get("nome", "").strip(), "email": f.get("email", "").strip(),
