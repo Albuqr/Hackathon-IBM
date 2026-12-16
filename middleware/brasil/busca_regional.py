@@ -2,8 +2,8 @@
 
 Só o Regional confirmado, só nos abrigos que o painel dele mostra (a visão é recalculada a cada busca; sensível só com
 aprovação). Nome e sobrenome: cada palavra que conta (2+ letras, fora de, da, do, dos, das, e) precisa ser palavra inteira
-do nome da pessoa, em qualquer ordem. Até 10 resultados e 30 buscas por hora (429); toda busca válida é gravada em
-`buscas_abrigados_log` e os abrigos que apareceram em `buscas_abrigados_resultados`, na mesma transação.
+do nome da pessoa, em qualquer ordem. Até 10 resultados e 30 buscas por hora (429); toda busca válida é gravada no
+registro de buscas do `abrigados.py` (SQL_LOG_BUSCA) e os abrigos que apareceram em `buscas_abrigados_resultados`, na mesma transação.
 Nunca sai nome da mãe, CPF, endereço nem total. Fora da visão responde igual a "ninguém". Nada aqui imprime ou loga nomes.
 """
 import json
