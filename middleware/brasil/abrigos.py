@@ -40,6 +40,8 @@ SQL_LUGAR = "SELECT * FROM vista_lugares WHERE id=?"
 SQL_LUGARES = "SELECT * FROM vista_lugares ORDER BY nome, id"
 SQL_CENTROS = "SELECT * FROM vista_lugares WHERE centro ORDER BY nome, id"
 SQL_CENTRO_INATIVO = "SELECT 1 FROM vista_lugares WHERE id=? AND centro AND NOT ativo"
+SQL_ONG_DO_ABRIGO = ("SELECT COALESCE(u.org_name, u.name) AS nome, o.relacao FROM ong_abrigos o JOIN users u ON u.id = o.ong_id "
+                     "WHERE o.abrigo_id = ? AND o.encerrado_em IS NULL")
 SQL_SENSIVEIS = "SELECT id, nome, municipio_ibge, uf, ativo FROM vista_abrigos WHERE sensivel = 1"
 SQL_MUNICIPIO_SENSIVEL = "SELECT municipio_ibge FROM vista_abrigos WHERE id=? AND sensivel=1"
 
@@ -100,6 +102,9 @@ def completo(conn, a: dict) -> dict:
            WHERE ac.abrigo_id=? ORDER BY c.title""", (a["id"],))]
     # abrigados (ADR 0006): só a contagem, nunca dados das pessoas
     a["presentes"] = conn.execute("SELECT COUNT(*) FROM abrigados WHERE abrigo_id=? AND saida_em IS NULL", (a["id"],)).fetchone()[0]
+    # a ONG do abrigo, só com vínculo atual (ADR 0018); a tela do gestor mostra "Sair da gestão" e "Sair da ONG"
+    ong = conn.execute(SQL_ONG_DO_ABRIGO, (a["id"],)).fetchone()
+    a["ong"] = {"nome": ong["nome"], "relacao": ong["relacao"]} if ong else None
     return a
 
 

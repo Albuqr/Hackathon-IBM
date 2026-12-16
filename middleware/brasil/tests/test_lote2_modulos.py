@@ -66,3 +66,17 @@ def test_modulos_novos_estao_ligados_na_api(api):
     fonte = Path(rotas.__file__).read_text(encoding="utf-8")
     for nome in ("busca_regional", "ong", "ong_visao", "ong_pedidos"):
         assert re.search(rf"include_router\({nome}\.criar_router\(CFG, ACESSO\)\)", fonte), nome
+
+
+def test_abrigo_do_gestor_diz_a_ong_e_a_relacao_so_com_vinculo_atual(conn):
+    from middleware.brasil.abrigos import completo
+    _cena(conn)
+    conn.execute("UPDATE users SET org_name='ONG Um' WHERE id=1")
+
+    def linha(i):
+        return dict(conn.execute("SELECT * FROM vista_abrigos WHERE id=?", (i,)).fetchone())
+
+    assert completo(conn, linha(2))["ong"] == {"nome": "ONG Um", "relacao": "trazido"}
+    assert completo(conn, linha(1))["ong"] == {"nome": "ONG Um", "relacao": "criado"}
+    assert completo(conn, linha(3))["ong"] is None  # saiu da ONG
+    assert completo(conn, linha(5))["ong"] is None  # nunca teve ONG
