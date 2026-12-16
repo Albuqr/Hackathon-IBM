@@ -14,7 +14,7 @@ O Regional manda um recurso e o estoque da origem cai na hora (ADR 0012). Se o e
 
 ## Decision
 - **Só o que está a caminho cancela.** O resto responde 409. Receber e cancelar ao mesmo tempo: vale o primeiro, porque a conferência e a gravação ficam na mesma transação.
-- **O destino** é refeito pela conta única da ADR 0012: o que ainda falta volta a ser pedido, somado ao aberto que existir; o escalado continua escalado. Se ele não precisa mais, nada abre.
+- **O destino** é refeito pela conta única da ADR 0012: o que ainda falta volta a ser pedido, somado ao aberto que existir. O escalado volta escalado, mandado em parte ou inteiro: a Área já tinha recebido esse pedido, e cancelar o envio não muda isso. Se ele não precisa mais, nada abre.
 - **A origem** recebe a quantidade X de volta (Q33). Doador: nada volta.
   | Item na origem agora | Depois |
   |---|---|

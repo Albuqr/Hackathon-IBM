@@ -103,6 +103,46 @@ def test_cancelar_envio_parcial_de_pedido_escalado_deixa_o_escalado_com_a_soma(c
     assert fila(c, c.gb, c.b, "agua") == [("cancelado", 100), ("escalado", 300)]
 
 
+def escalado_e_enviado_inteiro(c, quantidade=300) -> int:
+    """O destino precisa de `quantidade`, o Regional escala o pedido e manda tudo; devolve o id do envio a caminho."""
+    marcar(c, c.gb, c.b, "agua", "urgente", quantidade)
+    assert escalar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"]).status_code == 200
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "escalado")["id"], quantidade, DOADOR).status_code == 200
+    return pedido(c, c.gb, c.b, "agua", "a_caminho")["id"]
+
+
+def test_cancelar_envio_inteiro_de_pedido_escalado_volta_escalado_com_a_mesma_quantidade(cena):
+    c = cena
+    pid = escalado_e_enviado_inteiro(c)
+    assert cancelar(c, c.reg, pid).status_code == 200
+    assert fila(c, c.gb, c.b, "agua") == [("cancelado", 300), ("escalado", 300)]
+
+
+def test_cancelar_envio_de_pedido_escalado_refaz_o_escalado_com_o_que_ainda_falta(cena):
+    c = cena
+    pid = escalado_e_enviado_inteiro(c)
+    marcar(c, c.gb, c.b, "agua", "urgente", 200)  # a necessidade encolheu
+    assert cancelar(c, c.reg, pid).status_code == 200
+    assert fila(c, c.gb, c.b, "agua") == [("cancelado", 300), ("escalado", 200)]
+
+
+def test_cancelar_envio_de_pedido_escalado_sem_nada_faltando_nao_abre_pedido(cena):
+    c = cena
+    pid = escalado_e_enviado_inteiro(c)
+    marcar(c, c.gb, c.b, "agua", "ok", 50)
+    assert cancelar(c, c.reg, pid).status_code == 200
+    assert fila(c, c.gb, c.b, "agua") == [("cancelado", 300)]
+
+
+def test_cancelar_envio_de_pedido_escalado_com_outro_aberto_do_item_deixa_um_so_pedido_escalado(cena):
+    c = cena
+    pid = escalado_e_enviado_inteiro(c)
+    marcar(c, c.gb, c.b, "agua", "urgente", 500)  # a necessidade cresceu: nasce um aberto de 200
+    assert fila(c, c.gb, c.b, "agua") == [("a_caminho", 300), ("aberto", 200)]
+    assert cancelar(c, c.reg, pid).status_code == 200
+    assert fila(c, c.gb, c.b, "agua") == [("cancelado", 300), ("escalado", 500)]
+
+
 def test_cancelar_envio_do_doador_nao_mexe_em_estoque_nenhum(cena):
     c = cena
     agua_sobrando_na_origem(c, 500)

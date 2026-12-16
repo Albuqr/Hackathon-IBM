@@ -320,6 +320,10 @@ def cancelar(conn, pedido_id: int, d: Cancelamento, u: dict) -> dict:
                  (p["id"], motivo, u["id"], _agora()))
     _devolver_a_origem(conn, p["id"], p["item_id"], p["quantidade"])
     _sincronizar(conn, p["abrigo_id"], p["item_id"])
+    # o escalado que foi mandado inteiro guarda quem o escalou: o que reabre volta para a Área também
+    conn.execute("""UPDATE pedidos SET estado='escalado', escalado_por=c.escalado_por, escalado_em=c.escalado_em
+                    FROM (SELECT escalado_por, escalado_em FROM pedidos WHERE id=? AND escalado_em IS NOT NULL) c
+                    WHERE abrigo_id=? AND item_id=? AND estado='aberto'""", (p["id"], p["abrigo_id"], p["item_id"]))
     conn.commit()
     return _para_regional(_um(conn, p["id"]), {a["id"] for a, _ in lugares_visiveis(conn, u["id"])})
 
