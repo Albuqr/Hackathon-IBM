@@ -706,7 +706,7 @@ MOSTRA_CENTRO = {
     ("GET", "/brasil/regional/painel"), ("GET", "/brasil/regional/mapa"),
     ("POST", "/brasil/regional/abrigos/{abrigo_id}/assumir"),
     ("GET", "/brasil/regional/pedidos"), ("POST", "/brasil/regional/pedidos/{pedido_id}/enviar"),
-    ("POST", "/brasil/regional/pedidos/{pedido_id}/escalar"),
+    ("POST", "/brasil/regional/pedidos/{pedido_id}/escalar"), ("POST", "/brasil/regional/pedidos/{pedido_id}/cancelar"),
     ("GET", "/brasil/abrigos/{abrigo_id}/estoque"), ("GET", "/brasil/abrigos/{abrigo_id}/pedidos"),
     ("POST", "/brasil/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber"), ("GET", "/brasil/abrigos/{abrigo_id}/saidas"),
 }
