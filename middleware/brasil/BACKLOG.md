@@ -144,3 +144,21 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   merge (ADR 0002): combinar antes.
 - **Bloqueio de deploy:** não publicar em produção sem este item; branch própria, com o desenho aprovado pelo João
   antes do código (decisão do João, 2026-12-15).
+
+## 18. Cobertura sem aprovação (Q37) (bloqueia deploy)
+- **O quê:** qualquer Regional confirmado inclui município por conta própria (ADR 0011) e, com a busca de nomes (ADR 0017), passa a procurar nomes nos abrigos dele. Falta aprovação da inclusão de município por quem confirma Regional (`QUEM_CONFIRMA_REGIONAL`).
+- **Bloqueio de deploy:** não publicar em produção, nem carregar dado real, sem este item. Quem decide: João e o cliente.
+
+## 19. Retenção e leitura dos registros de busca (bloqueia dado real)
+- **O quê:** `buscas_abrigados_log` e `buscas_abrigados_resultados` guardam nomes buscados e abrigos vistos, agora também de Regionais. Falta prazo de guarda e quem pode ler (tela de auditoria fora do papel `gestor_abrigo`, ADR 0008).
+
+## 20. A busca do gestor de abrigo gasta o limite ao digitar
+- **O quê:** `pessoas.js` busca 350 ms depois de cada pausa; cada pausa com duas palavras conta uma das 30 buscas por hora e grava uma linha. Corrigir é buscar ao enviar. Não bloqueia deploy.
+
+## 21. A busca do gestor de abrigo casa em sequência e por pedaço de palavra
+- **O quê:** `abrigados.buscar_abrigados` usa `LIKE '%termo inteiro%'`: "Joana Reis" não acha "Joana Fictícia Reis" e "ma si" acha "Amanda Silveira". O Regional corrige isso (ADR 0017); o gestor pode reusar `busca_regional.palavras_busca`. Não bloqueia deploy.
+
+## 22. Texto do cliente
+- **O quê:** acrescentar a "Para confirmar com o cliente" de `decisoes-abrigos.md` que o Regional busca nomes (palavras inteiras, 10 resultados, 30 por hora) e a seção "Busca de pessoas pelo Regional" no WALKTHROUGH.
+
+## 23. Reservado, sem uso
