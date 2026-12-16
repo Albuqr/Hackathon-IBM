@@ -316,7 +316,7 @@ def abrigos_teste(cfg, agora) -> dict:
                           "ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))", marcas=n), ids)
         conn.execute(_sql("DELETE FROM pedidos WHERE abrigo_id IN (" + lugares + ") OR fonte_abrigo_id IN (" + lugares + ")",
                           marcas=n), ids + ids)
-        for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
+        for tabela in ("buscas_abrigados_resultados", "abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
                        "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
             conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (" + lugares + ")", t=tabela, marcas=n), ids)
         conn.execute(_sql("DELETE FROM abrigos WHERE gestor_id IN ({marcas})", marcas=n), ids)
