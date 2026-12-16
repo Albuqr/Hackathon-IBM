@@ -1,9 +1,10 @@
 """Pedidos do abrigo, do aberto ao recebido (ADR 0012).
 
 Marcar um item Urgente/Precisa com quantidade é o pedido. O que fica aberto é sempre "precisa de" menos o que já está
-a caminho (`_sincronizar`, a única conta). O Regional escolhe a fonte (sobra de outro abrigo ou doador), escala ou
+a caminho (`_sincronizar`, a única conta). O Regional escolhe a fonte (sobra de outro abrigo, centro ou doador), escala ou
 manda; o abrigo de destino confirma a chegada. O estoque muda sozinho: a origem perde ao enviar, o destino ganha ao
-receber, o doador não conta.
+receber, o doador não conta. O centro de distribuição (ADR 0013) pede e manda como um
+abrigo, com duas diferenças: o que chega entra como Sobrando, e o inativo não manda nem abre pedido.
 
 Este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`; a semente de teste também
 passa por `gravar`, `enviar`, `escalar` e `receber`) e nunca importa o estoque.
@@ -18,9 +19,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import db
-from .abrigos import PAPEL, abrigo_do_gestor
-from .acesso import Acesso
-from .cobertura import abrigo_do_regional, abrigos_visiveis
+from .abrigos import PAPEL, SQL_CENTRO_INATIVO
+from .acesso import GEREM_CENTROS, Acesso
+from .cobertura import abrigo_do_regional, centro_de, lugar_do_gestor, lugar_do_regional, lugares_visiveis
 from .config import Config
 
 PRECISA = ("urgente", "precisa")  # status do item que são pedido
@@ -30,6 +31,8 @@ CAMPOS = ("id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "unidade", "
           "quantidade", "estado", "criado_em", "enviado_em", "escalado_em", "recebido_em", "fechado_em")
 ROTULOS = {"doador": "Doador", "centro": "Centro de distribuição"}
 NAO_ENCONTRADO = "Pedido não encontrado"
+OUTRO_ABRIGO = "Outro abrigo da região"  # a outra ponta de um envio, sem nome (Q14)
+LIMITE_SAIDAS = 50
 
 SQL_PEDIDO = "SELECT id, abrigo_id, item_id, quantidade, estado FROM pedidos WHERE id=?"
 SQL_ABERTO = "SELECT id FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado IN ('aberto','escalado')"
@@ -40,19 +43,28 @@ SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_LISTA = (
     "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
     "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
-    "p.fonte_tipo, p.fonte_abrigo_id, o.nome AS fonte_abrigo_nome, p.fonte_nome, p.criado_em, p.enviado_em, "
+    "p.fonte_tipo, p.fonte_abrigo_id, (SELECT o.nome FROM vista_lugares o WHERE o.id = p.fonte_abrigo_id) AS fonte_abrigo_nome, "
+    "p.fonte_nome, p.criado_em, p.enviado_em, "
     "p.escalado_em, p.recebido_em, p.fechado_em "
-    "FROM pedidos p JOIN abrigos a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
-    "LEFT JOIN abrigos o ON o.id = p.fonte_abrigo_id "
+    "FROM pedidos p JOIN vista_lugares a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
     "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
     "WHERE (:pedido IS NULL OR p.id = :pedido) AND (:abrigo IS NULL OR p.abrigo_id = :abrigo) "
     "AND (:so_ativos = 0 OR p.estado IN ('aberto','escalado','a_caminho')) ORDER BY p.id"
+)
+SQL_SAIDAS = (
+    "SELECT i.nome AS item_nome, i.unidade, p.quantidade, p.enviado_em FROM pedidos p JOIN itens i ON i.id = p.item_id "
+    "WHERE p.fonte_abrigo_id=? AND p.estado IN ('a_caminho','recebido') ORDER BY p.enviado_em DESC, p.id DESC LIMIT ?"
 )
 
 
 class FonteAbrigo(BaseModel):
     tipo: Literal["abrigo"]
     abrigo_id: int
+
+
+class FonteCentro(BaseModel):
+    tipo: Literal["centro"]
+    centro_id: int
 
 
 class FonteDoador(BaseModel):
@@ -62,8 +74,7 @@ class FonteDoador(BaseModel):
 
 class Envio(BaseModel):
     quantidade: float = Field(gt=0, le=1_000_000_000, allow_inf_nan=False)
-    # 'centro' fica de fora até existirem os centros de distribuição: a API responde 422 (ADR 0012)
-    fonte: Annotated[FonteAbrigo | FonteDoador, Field(discriminator="tipo")]
+    fonte: Annotated[FonteAbrigo | FonteCentro | FonteDoador, Field(discriminator="tipo")]
 
 
 def _agora() -> str:
@@ -79,11 +90,12 @@ def _so_necessidade(conn, item_id: int) -> bool:
 def _sincronizar(conn, abrigo_id: int, item_id: int):
     """A única conta do pedido aberto: "precisa de" menos a soma do que está a caminho. Faltando algo, cria ou
     atualiza o único aberto/escalado (o escalado continua escalado). Não faltando (tudo a caminho, sem quantidade,
-    OK, Sobrando ou linha tirada), fecha o aberto/escalado."""
+    OK, Sobrando, linha tirada ou centro inativo), fecha o aberto/escalado."""
     situacao = conn.execute(SQL_SITUACAO, (abrigo_id, item_id)).fetchone()
     aberto = conn.execute(SQL_ABERTO, (abrigo_id, item_id)).fetchone()
     falta = 0
-    if situacao and situacao["status"] in PRECISA and situacao["quantidade"] is not None:
+    if (situacao and situacao["status"] in PRECISA and situacao["quantidade"] is not None
+            and not conn.execute(SQL_CENTRO_INATIVO, (abrigo_id,)).fetchone()):
         falta = situacao["quantidade"] - conn.execute(SQL_A_CAMINHO, (abrigo_id, item_id)).fetchone()[0]
     if falta > 0 and aberto:
         conn.execute("UPDATE pedidos SET quantidade=? WHERE id=?", (falta, aberto["id"]))
@@ -92,6 +104,13 @@ def _sincronizar(conn, abrigo_id: int, item_id: int):
                      (abrigo_id, item_id, falta))
     elif aberto:
         conn.execute("UPDATE pedidos SET estado='fechado', fechado_em=? WHERE id=?", (_agora(), aberto["id"]))
+
+
+def refazer(conn, abrigo_id: int):
+    """Refaz os pedidos abertos do lugar a partir do estoque, quando ele é ativado ou desativado. Quem chama abre a
+    transação e dá o commit."""
+    for (item_id,) in conn.execute("SELECT item_id FROM abrigo_itens WHERE abrigo_id=?", (abrigo_id,)).fetchall():
+        _sincronizar(conn, abrigo_id, item_id)
 
 
 def _escrever(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
@@ -103,16 +122,16 @@ def _escrever(conn, abrigo_id: int, item_id: int, status: str, quantidade: float
         (abrigo_id, item_id, status, quantidade, _agora()))
 
 
-def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float):
+def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float, excedente: str = "ok"):
     """Movimento automático (envio ou chegada) com a regra do Q1: nunca grava 0. Necessidade que chega a 0 vira OK
-    sem quantidade; abaixo de 0, OK com o excedente; profissional ou veículo nessas condições sai da lista. Estoque
+    sem quantidade; abaixo de 0, o que passou entra no status `excedente`; profissional ou veículo nessas condições sai da lista. Estoque
     em 0: OK sem quantidade. O que o gestor digita não passa por aqui (Q7)."""
     if quantidade <= 0:
         precisa = status in PRECISA
         if precisa and _so_necessidade(conn, item_id):
             conn.execute(SQL_TIRAR, (abrigo_id, item_id))
             return
-        status, quantidade = "ok", (-quantidade if precisa and quantidade < 0 else None)
+        status, quantidade = (excedente, -quantidade) if precisa and quantidade < 0 else ("ok", None)
     _escrever(conn, abrigo_id, item_id, status, quantidade)
 
 
@@ -132,16 +151,21 @@ def tirar(conn, abrigo_id: int, item_id: int) -> bool:
     return bool(n)
 
 
-def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float):
+def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool):
     """O destino ganha a quantidade: Urgente/Precisa cai (regra do Q1 em `_mover`); OK/Sobrando soma, e sem quantidade
-    continua sem; item fora da lista volta como OK com a quantidade (profissional ou veículo: nada)."""
+    continua sem; item fora da lista volta como OK com a quantidade (profissional ou veículo: nada).
+    No centro, que existe para redistribuir, o que não cobre uma falta entra como Sobrando, e o OK vira Sobrando com a
+    soma (ADR 0013)."""
+    entra = "sobrando" if centro else "ok"
     situacao = conn.execute(SQL_SITUACAO, (abrigo_id, item_id)).fetchone()
     if situacao is None:
         if not _so_necessidade(conn, item_id):
-            _mover(conn, abrigo_id, item_id, "ok", quantidade)
+            _mover(conn, abrigo_id, item_id, entra, quantidade)
+    elif centro and situacao["status"] == "ok":
+        _mover(conn, abrigo_id, item_id, entra, (situacao["quantidade"] or 0) + quantidade)
     elif situacao["quantidade"] is not None:
         sinal = -1 if situacao["status"] in PRECISA else 1
-        _mover(conn, abrigo_id, item_id, situacao["status"], situacao["quantidade"] + sinal * quantidade)
+        _mover(conn, abrigo_id, item_id, situacao["status"], situacao["quantidade"] + sinal * quantidade, entra)
     _sincronizar(conn, abrigo_id, item_id)
 
 
@@ -156,7 +180,7 @@ def _fonte(r, origem_na_visao: bool) -> str | None:
     para o gestor do destino é sempre "Outro abrigo da região" (Q14: um rótulo só para o sensível seria o sinal que a
     ADR 0008 recusa)."""
     if r["fonte_tipo"] == "abrigo":
-        return f"Outro abrigo: {r['fonte_abrigo_nome']}" if origem_na_visao else "Outro abrigo da região"
+        return f"Outro abrigo: {r['fonte_abrigo_nome']}" if origem_na_visao else OUTRO_ABRIGO
     if r["fonte_tipo"] in ROTULOS:
         return f"{ROTULOS[r['fonte_tipo']]}: {r['fonte_nome']}"
     return None
@@ -191,25 +215,30 @@ def _pedido_do_regional(conn, pedido_id: int, u: dict) -> dict:
     if not p:
         raise HTTPException(404, NAO_ENCONTRADO)
     try:
-        abrigo_do_regional(conn, p["abrigo_id"], u)
+        lugar_do_regional(conn, p["abrigo_id"], u)
     except HTTPException:
         raise HTTPException(404, NAO_ENCONTRADO) from None
     return dict(p)
 
 
-def _descontar_da_origem(conn, p: dict, f: FonteAbrigo, quantidade: float, u: dict) -> None:
-    """Desconta a quantidade da sobra do abrigo de origem (Q2): na visão do Regional, outro abrigo, item que é estoque
-    e Sobrando com pelo menos essa quantidade. Em 0, OK sem quantidade (regra do Q1)."""
-    abrigo_do_regional(conn, f.abrigo_id, u)
-    if f.abrigo_id == p["abrigo_id"]:
-        raise HTTPException(422, "A origem precisa ser outro abrigo")
+def _descontar_da_origem(conn, p: dict, f: FonteAbrigo | FonteCentro, quantidade: float, u: dict) -> dict:
+    """Desconta a quantidade da sobra do abrigo ou centro de origem (Q2) e o devolve: na visão do Regional, do tipo que a
+    fonte diz, outro que não o destino, item que é estoque e Sobrando com pelo menos essa quantidade. Em 0, OK sem
+    quantidade (regra do Q1)."""
+    tipo = f.tipo
+    origem, _ = abrigo_do_regional(conn, f.abrigo_id, u) if tipo == "abrigo" else centro_de(conn, f.centro_id, u)
+    if tipo == "centro" and not origem["ativo"]:
+        raise HTTPException(409, "O centro de origem está inativo")
+    if origem["id"] == p["abrigo_id"]:
+        raise HTTPException(422, f"A origem precisa ser outro {tipo}")
     if _so_necessidade(conn, p["item_id"]):
-        raise HTTPException(422, "Profissionais e veículos vêm de um doador ou órgão, não de outro abrigo")
-    sobra = conn.execute(SQL_SITUACAO, (f.abrigo_id, p["item_id"])).fetchone()
+        raise HTTPException(422, f"Profissionais e veículos vêm de um doador ou órgão, não de outro {tipo}")
+    sobra = conn.execute(SQL_SITUACAO, (origem["id"], p["item_id"])).fetchone()
     if not sobra or sobra["status"] != "sobrando" or sobra["quantidade"] is None or sobra["quantidade"] < quantidade:
-        raise HTTPException(409, "O abrigo de origem não tem essa sobra")
-    _mover(conn, f.abrigo_id, p["item_id"], "sobrando", sobra["quantidade"] - quantidade)
-    _sincronizar(conn, f.abrigo_id, p["item_id"])
+        raise HTTPException(409, f"O {tipo} de origem não tem essa sobra")
+    _mover(conn, origem["id"], p["item_id"], "sobrando", sobra["quantidade"] - quantidade)
+    _sincronizar(conn, origem["id"], p["item_id"])
+    return origem
 
 
 # ── movimentos (as rotas e a semente de teste chamam estas; cada uma abre a transação e dá o commit) ──
@@ -226,11 +255,11 @@ def enviar(conn, pedido_id: int, d: Envio, u: dict) -> dict:
         raise HTTPException(409, "Este pedido não está aberto")
     if d.quantidade > p["quantidade"]:
         raise HTTPException(409, "Mais do que o pedido aberto")
-    if isinstance(d.fonte, FonteAbrigo):
-        _descontar_da_origem(conn, p, d.fonte, d.quantidade, u)
-        fonte = ("abrigo", d.fonte.abrigo_id, None)
-    else:
+    if isinstance(d.fonte, FonteDoador):
         fonte = ("doador", None, nome)
+    else:
+        origem = _descontar_da_origem(conn, p, d.fonte, d.quantidade, u)
+        fonte = (d.fonte.tipo, origem["id"], origem["nome"] if d.fonte.tipo == "centro" else None)
     agora = _agora()
     if d.quantidade == p["quantidade"]:
         conn.execute("""UPDATE pedidos SET estado='a_caminho', fonte_tipo=?, fonte_abrigo_id=?, fonte_nome=?,
@@ -243,7 +272,7 @@ def enviar(conn, pedido_id: int, d: Envio, u: dict) -> dict:
             (p["abrigo_id"], p["item_id"], d.quantidade, *fonte, u["id"], agora)).lastrowid
     _sincronizar(conn, p["abrigo_id"], p["item_id"])
     conn.commit()
-    return _para_regional(_um(conn, enviado), {fonte[1]})  # a origem abrigo já passou por abrigo_do_regional
+    return _para_regional(_um(conn, enviado), {fonte[1]})  # a origem já passou pela visão do Regional
 
 
 def escalar(conn, pedido_id: int, u: dict) -> dict:
@@ -262,7 +291,7 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
     """O gestor do destino confirma a chegada: o pedido a caminho vira recebido e o estoque do destino muda.
     Devolve o pedido e o item como ficou (`item_agora`, lido na mesma transação; None quando saiu da lista)."""
     conn.execute("BEGIN IMMEDIATE")
-    abrigo_do_gestor(conn, abrigo_id, u)
+    lugar = lugar_do_gestor(conn, abrigo_id, u)
     p = conn.execute(SQL_PEDIDO, (pedido_id,)).fetchone()
     if not p or p["abrigo_id"] != abrigo_id:
         raise HTTPException(404, NAO_ENCONTRADO)
@@ -270,7 +299,7 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
                        (_agora(), pedido_id))
     if cur.rowcount != 1:
         raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
-    _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"])
+    _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"], bool(lugar["centro"]))
     item = conn.execute(SQL_SITUACAO, (abrigo_id, p["item_id"])).fetchone()
     conn.commit()
     return {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": dict(item) if item else None}
@@ -279,14 +308,14 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     regional = acesso.regional_confirmado()
-    gestor = acesso.exige(PAPEL)
+    gestor = acesso.exige_confirmado(PAPEL, *GEREM_CENTROS)
 
     @r.get("/regional/pedidos")
     def pedidos_do_regional(u: dict = Depends(regional)):
-        """Pedidos abertos, escalados e a caminho dos abrigos que este Regional vê."""
+        """Pedidos abertos, escalados e a caminho dos abrigos e centros que este Regional vê."""
         conn = db.conectar(cfg)
         try:
-            ids = {a["id"] for a, _ in abrigos_visiveis(conn, u["id"])}
+            ids = {a["id"] for a, _ in lugares_visiveis(conn, u["id"])}
             return [_para_regional(x, ids) for x in _lista(conn, so_ativos=True) if x["abrigo_id"] in ids]
         finally:
             conn.close()
@@ -309,11 +338,22 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.get("/abrigos/{abrigo_id}/pedidos")
     def pedidos_do_abrigo(abrigo_id: int, u: dict = Depends(gestor)):
-        """Todos os pedidos deste abrigo, em qualquer estado."""
+        """Todos os pedidos deste abrigo ou centro, em qualquer estado."""
         conn = db.conectar(cfg)
         try:
-            abrigo_do_gestor(conn, abrigo_id, u)
+            lugar_do_gestor(conn, abrigo_id, u)
             return [_para_gestor(x) for x in _lista(conn, abrigo=abrigo_id)]
+        finally:
+            conn.close()
+
+    @r.get("/abrigos/{abrigo_id}/saidas")
+    def saidas(abrigo_id: int, u: dict = Depends(gestor)):
+        """O que saiu deste abrigo ou centro, do mais recente ao mais antigo: o que, quanto e quando. O destino nunca tem
+        nome nem id (Q14, Q18)."""
+        conn = db.conectar(cfg)
+        try:
+            lugar_do_gestor(conn, abrigo_id, u)
+            return [{**dict(x), "destino": OUTRO_ABRIGO} for x in conn.execute(SQL_SAIDAS, (abrigo_id, LIMITE_SAIDAS))]
         finally:
             conn.close()
 

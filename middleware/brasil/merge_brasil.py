@@ -26,6 +26,7 @@ REFERENCIAS = {
     "subscriptions": {"user_id": "users"},
     "notificacoes_pendentes": {"user_id": "users"},
     "abrigos": {"gestor_id": "users"},
+    "centros": {"abrigo_id": "abrigos"},  # sem id próprio: a chave abrigo_id é remapeada (ADR 0013)
     "abrigo_crises": {"abrigo_id": "abrigos"},  # sem id próprio: a chave (abrigo_id, crisis_id) é remapeada
     "itens": {"criado_por": "users"},
     "abrigo_itens": {"abrigo_id": "abrigos", "item_id": "itens"},
@@ -50,7 +51,7 @@ REFERENCIAS = {
 CHAVE_NATURAL = {"itens": "nome_busca"}
 ORDEM = ["campaigns", "campaign_volunteers", "crisis_associations", "missions", "matches",
          "subscriptions", "classifications_log", "telegram_subscribers", "notificacoes_pendentes",
-         "abrigos", "abrigo_crises", "itens", "abrigo_itens", "familias", "abrigados",
+         "abrigos", "centros", "abrigo_crises", "itens", "abrigo_itens", "familias", "abrigados",
          "buscas_abrigados_log", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes",
          "regional_municipios_log", "abrigo_aprovacoes", "abrigo_aprovacoes_log", "pedidos"]
 

@@ -2,6 +2,7 @@
 import os
 import runpy
 import sqlite3
+from dataclasses import replace
 
 import pytest
 
@@ -275,6 +276,62 @@ def test_pedidos_entram_no_merge_com_abrigo_item_fonte_e_autores_remapeados(banc
                              escalado_por, escalado_em, origem FROM pedidos ORDER BY quantidade DESC""") == [
         (destino, agua_cr, 200.0, "a_caminho", "abrigo", origem, regional, None, None, "brasil"),
         (destino, agua_cr, 100.0, "escalado", None, None, None, regional, "2026-12-14T10:00:00+00:00", "brasil")]
+
+
+def test_centros_entram_no_merge_com_id_colidindo_e_o_pedido_que_sai_do_centro_aponta_para_o_id_novo(bancos):
+    """ADR 0013: `centros` marca uma linha de `abrigos`; o id do centro, quem o criou e `pedidos.fonte_abrigo_id` ganham
+    os ids novos, e nenhuma chave estrangeira fica solta."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('regional@br.org','h','gestor_regional','R')")  # id 5
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (4, 'Abrigo Destino Fictício', -30.03, -51.22, 4314902, 'RS', 80, 'temporario')""")  # id 1
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (5, 'Centro Fictício Norte', -30.04, -51.23, 4314902, 'RS', 1, 'permanente')""")  # id 2
+    b.execute("INSERT INTO centros (abrigo_id) VALUES (2)")
+    agua_br = b.execute("SELECT id FROM itens WHERE nome_busca='agua'").fetchone()[0]
+    b.execute("""INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id, fonte_nome,
+                 enviado_por) VALUES (1, ?, 200, 'a_caminho', 'centro', 2, 'Centro Fictício Norte', 5)""", (agua_br,))
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem abrigos com os ids 1 e 2: os do Brasil ganham outros ids
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis 2',-23,-46,10,'permanente')")
+    c.commit(); c.close()
+    rel = unir(crisis, brasil)
+    assert (rel["abrigos"], rel["centros"], rel["pedidos"]) == (2, 1, 1)
+    [(destino,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Destino Fictício'")
+    [(centro, gestor)] = linhas(crisis, "SELECT id, gestor_id FROM abrigos WHERE nome='Centro Fictício Norte'")
+    [(regional,)] = linhas(crisis, "SELECT id FROM users WHERE email='regional@br.org'")
+    assert centro not in (1, 2) and gestor == regional and regional != 5
+    assert linhas(crisis, "SELECT abrigo_id, origem FROM centros") == [(centro, "brasil")]
+    assert linhas(crisis, "SELECT abrigo_id, fonte_tipo, fonte_abrigo_id, fonte_nome, enviado_por FROM pedidos") == [
+        (destino, "centro", centro, "Centro Fictício Norte", regional)]
+    assert linhas(crisis, "PRAGMA foreign_key_check") == []
+
+
+def test_banco_unido_ganha_as_vistas_quando_a_api_o_abre_e_o_centro_so_aparece_em_vista_lugares(bancos):
+    """O merge só cria tabelas: abrir o banco do Crisis pelo db.conectar cria `vista_abrigos` e `vista_lugares`."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (4, 'Abrigo Fictício', -30.03, -51.22, 4314902, 'RS', 80, 'temporario')""")
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo, sensivel)
+                 VALUES (4, 'Centro Fictício Norte', -30.04, -51.23, 4314902, 'RS', 1, 'permanente', 1)""")
+    b.execute("INSERT INTO centros (abrigo_id) VALUES (2)")
+    b.commit(); b.close()
+    unir(crisis, brasil)
+    db._prontos.clear()
+    unido = db.conectar(replace(carregar(), db_path=crisis))
+    try:
+        abrigos = unido.execute("SELECT nome FROM vista_abrigos ORDER BY nome").fetchall()
+        lugares = unido.execute("SELECT nome, centro, capacidade, sensivel FROM vista_lugares ORDER BY nome").fetchall()
+    finally:
+        unido.close()
+    assert [tuple(r) for r in abrigos] == [("Abrigo Fictício",)]
+    assert [tuple(r) for r in lugares] == [("Abrigo Fictício", 0, 80, 0), ("Centro Fictício Norte", 1, None, 0)]
 
 
 def test_ident_valida_e_coloca_aspas():

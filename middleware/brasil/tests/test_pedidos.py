@@ -374,14 +374,6 @@ def test_enviar_quantidade_zero_ou_negativa_422(cena, quantidade):
     assert fila(c, c.gb, c.b, "agua") == [("aberto", 300)]
 
 
-def test_fonte_centro_de_distribuicao_422_nesta_fatia(cena):
-    c = cena
-    agua_urgente_no_destino(c, 300)
-    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
-    assert enviar(c, c.reg, pid, 100, {"tipo": "centro", "centro_id": 1}).status_code == 422
-    assert fila(c, c.gb, c.b, "agua") == [("aberto", 300)]
-
-
 def test_enviar_de_pedido_a_caminho_409(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
@@ -449,8 +441,8 @@ def test_receber_pedido_escalado_409(cena):
     assert estoque(c, c.gb, c.b)["Água"] == ("urgente", 300)
 
 
-@pytest.mark.parametrize("perfil,status", [("regional", 403), ("regional_pendente", 403), ("voluntario", 403),
-                                           ("ong", 403), ("admin", 403), (None, 401)])
+@pytest.mark.parametrize("perfil,status", [("regional", 404), ("regional_pendente", 403), ("voluntario", 403),
+                                           ("ong", 403), ("admin", 404), (None, 401)])
 def test_so_o_gestor_de_abrigo_usa_as_rotas_de_pedidos_do_abrigo(cena, perfil, status):
     c = cena
     pid = a_caminho_para_o_destino(c)

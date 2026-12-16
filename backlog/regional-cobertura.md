@@ -7,7 +7,7 @@ Resolvido na branch `cobertura-aprovacao`: abrigo sensível só entra na visão 
 Gestor Regional, cobertura, município dividido, Regional mais próximo e dono não estão no `GLOSSARY.md`; `visao` em `cobertura.py` usa uma palavra que o glossário já dá a outra coisa ("Visão do mapa").
 
 **Colunas de abrigos repetidas**
-`cobertura.SQL_TODOS` repete a lista de colunas de `abrigos.SQL_ABRIGO`; a mesma consulta de `regional_municipios` aparece duas vezes em `cobertura.py`.
+`vista_lugares` (`db.py`) repete a lista de colunas de `abrigos.SQL_ABRIGO`; a mesma consulta de `regional_municipios` aparece duas vezes em `cobertura.py`.
 
 **Dois formatos de item**
 `cobertura._item` e `estoque._item` têm o mesmo nome e devolvem formatos diferentes; os status de `cobertura.resumo` estão escritos à mão em vez de vir de `estoque.STATUS`.

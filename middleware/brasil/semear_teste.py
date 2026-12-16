@@ -1,7 +1,8 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
 e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007),
 e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010),
-com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011), e pedidos em cada estado (ADR 0012).
+com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011), um centro de distribuição do `regional`
+(ADR 0013), e pedidos em cada estado (ADR 0012).
 
 Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 python -m middleware.brasil.semear_teste
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
@@ -10,7 +11,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 
-from . import db, ingestao, pedidos
+from . import centros, db, ingestao, pedidos
 from .aprovacoes import aprovar
 from .config import carregar
 from .merge_brasil import _sql
@@ -58,7 +59,8 @@ def main():
     convites(cfg, agora)
     resumo = abrigos_teste(cfg, agora)
     regionais_teste(cfg)
-    pedidos_teste(cfg)  # depois dos Regionais: quem envia e escala precisa ver o abrigo
+    centro = centro_teste(cfg)  # depois dos Regionais: quem cria precisa cobrir o município
+    pedidos_teste(cfg, centro)  # depois dos Regionais: quem envia e escala precisa ver o abrigo
     print(f"semeado: {rel['gravadas']} crises em {cfg.db_path}")
     # só contagens: nunca nomes de pessoas abrigadas (ADR 0006)
     print("abrigos: {abrigos}, pessoas: {pessoas} ({presentes} presentes), famílias: {familias}, "
@@ -86,7 +88,7 @@ def regionais_teste(cfg):
             conn.executemany("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)",
                              [(uid, m) for m in COBERTURA_TESTE.get(perfil, ())])
         for perfil, nome in APROVACAO_TESTE.items():
-            a = conn.execute("SELECT id, municipio_ibge FROM abrigos WHERE nome=? AND sensivel=1", (nome,)).fetchone()
+            a = conn.execute("SELECT id, municipio_ibge FROM vista_abrigos WHERE nome=? AND sensivel=1", (nome,)).fetchone()
             aprovar(conn, ids[perfil], a["id"], a["municipio_ibge"], admin)
         conn.commit()
     finally:
@@ -178,7 +180,8 @@ ABRIGOS_TESTE = [
 
 def abrigos_teste(cfg, agora) -> dict:
     """Recria os abrigos de teste de `gestor` e `gestor2` (todos os abrigos desses dois, só deles), não verificados.
-    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores. Devolve só contagens."""
+    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores, e os centros do
+    `regional`, que centro_teste recria. Devolve só contagens."""
     import json
     from . import rotas  # cria os usuários de teste como o dev-login faria
     from .abrigados import nome_busca
@@ -186,13 +189,13 @@ def abrigos_teste(cfg, agora) -> dict:
     gestores = {p: rotas.dev_usuario(p)["id"] for p in ("gestor", "gestor2")}
     conn = db.conectar(cfg)
     try:
-        ids = tuple(gestores.values())
-        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))
-                        OR fonte_abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))""", ids + ids)
+        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"])
+        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))
+                        OR fonte_abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))""", ids + ids)
         for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
-                       "abrigo_aprovacoes", "abrigo_aprovacoes_log"):
-            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM abrigos WHERE gestor_id IN (?,?))", t=tabela), ids)
-        conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?)", ids)
+                       "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
+            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))", t=tabela), ids)
+        conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?,?)", ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
         for a in ABRIGOS_TESTE:
             lugar = local(a["lat"], a["lon"])
@@ -238,17 +241,36 @@ def _gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float |
     conn.commit()
 
 
-def pedidos_teste(cfg):
+CENTRO_TESTE = {"nome": "Centro de Distribuição de Teste", "endereco": "Rua Fictícia, 900 – Canoas", "lat": -29.93, "lon": -51.18}
+ESTOQUE_CENTRO_TESTE = [("agua", "sobrando", 800), ("roupas", "sobrando", 60), ("cesta basica", "precisa", 40)]
+
+
+def centro_teste(cfg) -> int:
+    """ADR 0013: um centro em Canoas, criado (e por isso assumido) pelo `regional`, com sobras e um pedido próprio. Os
+    centros dele foram apagados em abrigos_teste. Devolve o id."""
+    from . import rotas  # cria os usuários de teste como o dev-login faria
+    regional = rotas.dev_usuario("regional")
+    conn = db.conectar(cfg)
+    try:
+        cid = centros.criar(conn, centros.DadosCentro(**CENTRO_TESTE), regional)
+        for item, status, qtd in ESTOQUE_CENTRO_TESTE:
+            _gravar(conn, cid, _item_id(conn, item), status, qtd)
+        return cid
+    finally:
+        conn.close()
+
+
+def pedidos_teste(cfg, centro: int):
     """ADR 0012: pedidos aberto, escalado, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
     INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, quando o estoque foi marcado."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
     regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
     conn = db.conectar(cfg)
     try:
-        abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM abrigos WHERE gestor_id IN (?,?)",
+        abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM vista_abrigos WHERE gestor_id IN (?,?)",
                                                            (rotas.dev_usuario("gestor")["id"], gestor2["id"]))}
         escola, municipal = abrigo["Ginásio da Escola Estadual Fictícia"], abrigo["Ginásio Municipal de Teste"]
-        eldorado = abrigo["Escola Fictícia de Eldorado do Sul"]
+        eldorado, casa = abrigo["Escola Fictícia de Eldorado do Sul"], abrigo["Casa de Acolhimento de Teste"]
 
         def aberto(abrigo_id: int, item: str) -> int:
             return conn.execute(pedidos.SQL_ABERTO, (abrigo_id, _item_id(conn, item))).fetchone()["id"]
@@ -262,6 +284,9 @@ def pedidos_teste(cfg):
         sobra = pedidos.Envio(quantidade=10, fonte={"tipo": "abrigo", "abrigo_id": escola})
         enviado = pedidos.enviar(conn, aberto(eldorado, "colchoes"), sobra, regional)
         pedidos.receber(conn, eldorado, enviado["id"], gestor2)
+        # a caminho, do centro: 10 das 30 peças de roupa da Casa de Acolhimento; 20 continuam abertas
+        roupas = pedidos.Envio(quantidade=10, fonte={"tipo": "centro", "centro_id": centro})
+        pedidos.enviar(conn, aberto(casa, "roupas"), roupas, regional)
         # fechado: a cesta básica da Escola faltou e voltou ao OK
         for status, qtd in (("urgente", 10), ("ok", 30)):
             _gravar(conn, escola, _item_id(conn, "cesta basica"), status, qtd)

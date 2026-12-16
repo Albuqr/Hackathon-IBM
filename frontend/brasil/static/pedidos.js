@@ -16,15 +16,26 @@ export function ordenarPedidos(lista) {
   return [...lista].sort((a, b) => porNome(a, b, "abrigo_nome") || peso(a) - peso(b) || porNome(a, b, "item_nome"));
 }
 
-// De onde o Regional pode mandar: outro abrigo do painel com Sobrando do item, com quantidade. O limite é o menor entre
+// De onde o Regional pode mandar: outro abrigo ou centro do painel com Sobrando do item, com quantidade. O limite é o menor entre
 // a sobra e o aberto (Q17: menos sobra que o aberto vira envio parcial). Profissional ou veículo: só doador ou órgão.
-export function origensPossiveis(p, abrigos) {
+// No centro, `nome` diz que é um centro e `centro` é só o nome dele; centro inativo não manda.
+export function origensPossiveis(p, abrigos, centros = []) {
   if (p.so_necessidade) return [];
-  return abrigos.filter((a) => a.id !== p.abrigo_id)
+  const dosCentros = centros.filter((c) => c.ativo !== false).map((c) => ({ ...c, nome: `Centro: ${c.nome}`, centro: c.nome }));
+  return [...abrigos, ...dosCentros].filter((a) => a.id !== p.abrigo_id)
     .flatMap((a) => a.sobras.filter((x) => x.id === p.item_id && x.quantidade > 0)
-      .map((x) => ({ id: a.id, nome: a.nome, sobra: x.quantidade, limite: Math.min(x.quantidade, p.quantidade) })))
+      .map((x) => ({ id: a.id, nome: a.nome, sobra: x.quantidade, limite: Math.min(x.quantidade, p.quantidade),
+        ...(a.centro && { centro: a.centro }) })))
     .sort(porNome);
 }
+
+// A fonte que o envio manda para a API, a partir de uma origem de origensPossiveis.
+export const fonteDe = (o) => (o.centro ? { tipo: "centro", centro_id: o.id } : { tipo: "abrigo", abrigo_id: o.id });
+
+// "200 litros de Água · Outro abrigo da região": o que saiu daqui (o destino vem sempre sem nome).
+export const textoSaida = (s) => `${quantoDe(s)} · ${s.destino}`;
+export const avisoSaidasIndisponiveis = (lista) =>
+  (lista === null ? "Não deu para carregar o que saiu. Recarregue a página." : null);
 
 // Q8/Q16: depois da chegada, o item que continua Urgente ou Precisa sem quantidade pede ao gestor para conferir.
 export function avisoChegada(p, item) {

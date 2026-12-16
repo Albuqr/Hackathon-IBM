@@ -47,14 +47,14 @@ SQL_DO_ABRIGO = ("SELECT id, abrigo_id, familia_id, nome, nome_mae, cpf, entrada
 # duas consultas, cada uma com seu limite: gente de outros abrigos nunca empurra a própria gente para fora da lista
 _SQL_BUSCA_PROPRIOS = (
     "SELECT p.nome, p.nome_mae, p.cpf, p.entrada_em, p.saida_em, a.id AS abrigo_id, a.nome AS abrigo_nome, "
-    "a.municipio_ibge FROM abrigados p JOIN abrigos a ON a.id=p.abrigo_id "
+    "a.municipio_ibge FROM abrigados p JOIN vista_abrigos a ON a.id=p.abrigo_id "
     "WHERE p.nome_busca LIKE ? ESCAPE '\\' AND {filtro} "
     "ORDER BY p.saida_em IS NOT NULL, p.nome_busca, p.id LIMIT ?"
 )
 SQL_BUSCA_MEUS = _SQL_BUSCA_PROPRIOS.format(filtro="a.gestor_id = ?")  # origem verificada: todos os abrigos do gestor
 SQL_BUSCA_ESTE = _SQL_BUSCA_PROPRIOS.format(filtro="a.id = ?")  # origem não verificada: só ela (ADR 0009)
 SQL_BUSCA_OUTROS = (
-    "SELECT p.nome FROM abrigados p JOIN abrigos a ON a.id=p.abrigo_id "
+    "SELECT p.nome FROM abrigados p JOIN vista_abrigos a ON a.id=p.abrigo_id "
     "WHERE p.nome_busca LIKE ? ESCAPE '\\' AND a.gestor_id != ? AND a.sensivel = 0 AND p.saida_em IS NULL "
     "ORDER BY p.nome_busca, p.id LIMIT ?"
 )

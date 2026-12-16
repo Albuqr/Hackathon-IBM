@@ -2,6 +2,7 @@
 {% block titulo %}Rotina · Crisis Monitor Brasil{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
+  {% if request.args.get('centro') %}<p class="aviso ok" role="status">{{ 'Centro criado.' if request.args.get('centro') == 'criado' else 'Centro salvo.' }}</p>{% endif %}
   <p class="aviso" id="msg" role="alert" hidden></p>
   <div id="etapas"></div>
   <div class="pilha" style="margin-top:12px">
@@ -9,6 +10,14 @@
       <summary>Abrigos de proteção</summary>
       <div class="recolhe-corpo" id="sensiveis-corpo">
         <p class="dica">Quem vê cada abrigo de proteção. Aprove, mantenha ou revogue a qualquer momento.</p>
+      </div>
+    </details>
+    <details class="recolhe secao-d" id="centros-caixa"{{ ' open' if request.args.get('centro') }}>
+      <summary>Centros de distribuição</summary>
+      <div class="recolhe-corpo">
+        <p class="dica">Estoque para redistribuir entre os abrigos. O centro criado aqui aparece para os Regionais que cobrem o município, até um assumir.</p>
+        <div class="regional-abrigos" id="centros-corpo"></div>
+        <div class="acoes regional-acoes" style="margin-top:12px"><a class="botao botao-secundario" href="{{ url_for('brasil.centro_novo') }}">Novo centro</a></div>
       </div>
     </details>
     <details class="recolhe secao-d" id="fontes">
@@ -33,6 +42,7 @@
 import { el, acao, avisar, data as fmt, rotulo, TIPOS, FONTES, linkSeguro, toast, textoItem, NOME_STATUS, comConfirmacao } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
 import { pedeAtencao } from "{{ url_for('brasil.static', filename='sensiveis.js') }}";
+import { desenharCentros } from "{{ url_for('brasil.static', filename='regional.js') }}";
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f.filter(Boolean));
@@ -267,6 +277,8 @@ const [sc, , d, f, rg, se] = await Promise.all([acao("status_coleta"), carregarN
 coleta = sc.ok ? sc.dados : []; dist = d.ok ? d.dados : null; fila = f.ok ? f.dados : []; regionais = rg.ok ? rg.dados : [];
 sensiveis = se.ok ? se.dados : sensiveis;
 pintarFontes(); pintarFila();
+acao("centros").then((r) => (r.ok ? desenharCentros($("centros-corpo"), r.dados)
+  : $("centros-corpo").replaceChildren(el("p", { class: "aviso", texto: "Não deu para carregar os centros. Recarregue a página." }))));
 if (se.ok) { $("sensiveis-caixa").hidden = false; montarSensiveis($("sensiveis-corpo"), $("sensiveis-caixa").querySelector("summary")); }
 // coleta de menos de 6 h conta como feita: a rotina começa nas notícias
 const ultima = coleta.map((s) => s.tentativa_em).filter(Boolean).sort().pop();

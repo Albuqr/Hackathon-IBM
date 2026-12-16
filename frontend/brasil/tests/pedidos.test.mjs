@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoChegada, avisoPedidosIndisponiveis, avisoMudou,
-  avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio } from "../static/pedidos.js";
+  avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio, fonteDe, textoSaida, avisoSaidasIndisponiveis } from "../static/pedidos.js";
 
 const pedido = (extra = {}) => ({ id: 1, abrigo_id: 10, abrigo_nome: "Ginásio Fictício", item_id: 3, item_nome: "Água", unidade: "litros",
   so_necessidade: false, prioridade: "urgente", quantidade: 200, estado: "aberto", fonte: null, ...extra });
@@ -184,4 +184,78 @@ test("confirmar o Mandar de 1 usa a unidade no singular", () => {
 test("confirmar o Mandar de quantidade decimal usa o formato do Brasil e o plural", () => {
   assert.equal(textoConfirmarEnvio(pedido({ abrigo_nome: "Abrigo Eldorado Fictício" }), 0.5, "Escola Estadual Fictícia"),
     "Mandar 0,5 litros de Água de Escola Estadual Fictícia para Abrigo Eldorado Fictício?");
+});
+
+// ── centros de distribuição (ADR 0013): origem do Mandar e "O que saiu" ──
+const centro = (id, nome, sobras = []) => ({ id, nome, necessidades: [], sobras, visao: null });
+const origem = (o) => ({ nome: o.nome, sobra: o.sobra, limite: o.limite, fonte: fonteDe(o) });
+
+test("origem de centro: o nome com o prefixo, o limite e a fonte pronta para o envio", () => {
+  const origens = origensPossiveis(pedido({ quantidade: 200 }), [], [centro(30, "Norte", [sobra(3, 500)])]);
+  assert.deepEqual(origens.map(origem), [
+    { nome: "Centro: Norte", sobra: 500, limite: 200, fonte: { tipo: "centro", centro_id: 30 } },
+  ]);
+});
+
+test("origem de abrigo traz a fonte pronta para o envio", () => {
+  const origens = origensPossiveis(pedido({ quantidade: 200 }), [abrigo(20, "Origem", [sobra(3, 80)])], []);
+  assert.deepEqual(origens.map(origem), [{ nome: "Origem", sobra: 80, limite: 80, fonte: { tipo: "abrigo", abrigo_id: 20 } }]);
+});
+
+test("origens possíveis juntam abrigos e centros, cada um com a sua fonte, em ordem de nome", () => {
+  const abrigos = [abrigo(22, "Zona", [sobra(3, 10)]), abrigo(21, "Ábaco", [sobra(3, 10)])];
+  const origens = origensPossiveis(pedido(), abrigos, [centro(30, "Norte", [sobra(3, 10)])]);
+  assert.deepEqual(origens.map((o) => [o.nome, fonteDe(o)]), [
+    ["Ábaco", { tipo: "abrigo", abrigo_id: 21 }],
+    ["Centro: Norte", { tipo: "centro", centro_id: 30 }],
+    ["Zona", { tipo: "abrigo", abrigo_id: 22 }],
+  ]);
+});
+
+test("origem de centro: só com Sobrando deste item e com quantidade", () => {
+  const centros = [
+    centro(30, "Sobra de outro item", [sobra(4, 900)]),
+    centro(31, "Sobra sem quantidade", [sobra(3, null)]),
+    centro(32, "Nada sobrando"),
+    centro(33, "Origem", [sobra(4, 10), sobra(3, 50)]),
+  ];
+  assert.deepEqual(origensPossiveis(pedido({ quantidade: 200 }), [], centros).map(origem), [
+    { nome: "Centro: Origem", sobra: 50, limite: 50, fonte: { tipo: "centro", centro_id: 33 } },
+  ]);
+});
+
+test("um centro que pede nunca é origem do próprio pedido", () => {
+  const doCentro = pedido({ abrigo_id: 30, quantidade: 200 });
+  const centros = [centro(30, "Próprio", [sobra(3, 900)]), centro(31, "Outro", [sobra(3, 900)])];
+  assert.deepEqual(origensPossiveis(doCentro, [], centros).map((o) => o.nome), ["Centro: Outro"]);
+});
+
+test("centro inativo não é origem, e o ativo com a mesma sobra continua sendo", () => {
+  const centros = [{ ...centro(30, "Ativo", [sobra(3, 500)]), ativo: true }, { ...centro(31, "Inativo", [sobra(3, 500)]), ativo: false }];
+  assert.deepEqual(origensPossiveis(pedido({ quantidade: 200 }), [], centros).map(origem), [
+    { nome: "Centro: Ativo", sobra: 500, limite: 200, fonte: { tipo: "centro", centro_id: 30 } },
+  ]);
+});
+
+test("profissional ou veículo não tem origem de centro (só doador ou órgão)", () => {
+  assert.deepEqual(origensPossiveis(pedido({ so_necessidade: true, quantidade: 1 }), [], [centro(30, "Norte", [sobra(3, 500)])]), []);
+});
+
+const saida = (extra = {}) => ({ item_nome: "Água", unidade: "litros", quantidade: 200, enviado_em: "2026-12-15T10:00:00+00:00",
+  destino: "Outro abrigo da região", ...extra });
+
+test("texto da saída: quantidade com unidade, item e o destino sem nome", () => {
+  assert.equal(textoSaida(saida()), "200 litros de Água · Outro abrigo da região");
+});
+
+test("texto da saída usa o singular só para 1 e o formato de número do Brasil", () => {
+  assert.equal(textoSaida(saida({ quantidade: 1, unidade: "veículos", item_nome: "Ambulância" })),
+    "1 veículo de Ambulância · Outro abrigo da região");
+  assert.equal(textoSaida(saida({ quantidade: 2.5 })), "2,5 litros de Água · Outro abrigo da região");
+});
+
+test("aviso de que o que saiu não carregou só quando a lista é null, não quando está vazia", () => {
+  assert.equal(avisoSaidasIndisponiveis(null), "Não deu para carregar o que saiu. Recarregue a página.");
+  assert.equal(avisoSaidasIndisponiveis([]), null);
+  assert.equal(avisoSaidasIndisponiveis([saida()]), null);
 });

@@ -5,6 +5,10 @@ abrigo de outro gestor responde 404 (não revela que existe). A verificação de
 `POST /dev/abrigos/{id}/verificar` só existe com BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1; em produção, 404.
 
 `abrigo_do_gestor` é reusado pelos módulos de abrigados e estoque.
+
+Um centro de distribuição é uma linha de `abrigos` marcada em `centros` (ADR 0013). O filtro mora no esquema (db.py): toda
+leitura passa por `vista_abrigos` (sem os centros, o padrão) ou por `vista_lugares` (com eles), menos a do merge, que copia
+a tabela inteira; gravar é na tabela.
 """
 import math
 from datetime import datetime, timezone
@@ -26,12 +30,18 @@ CAMPOS_CRISE_MAPA = ("id", "title", "lat", "lon", "severity", "crisis_type", "so
 
 SQL_ABRIGO = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
-    "verificado, verificado_em, criado_em FROM abrigos WHERE id=?"
+    "verificado, verificado_em, criado_em FROM vista_abrigos WHERE id=?"
 )
 SQL_MEUS = (
     "SELECT id, gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel, "
-    "verificado, verificado_em, criado_em FROM abrigos WHERE gestor_id=? ORDER BY id"
+    "verificado, verificado_em, criado_em FROM vista_abrigos WHERE gestor_id=? ORDER BY id"
 )
+SQL_LUGAR = "SELECT * FROM vista_lugares WHERE id=?"
+SQL_LUGARES = "SELECT * FROM vista_lugares ORDER BY nome, id"
+SQL_CENTROS = "SELECT * FROM vista_lugares WHERE centro ORDER BY nome, id"
+SQL_CENTRO_INATIVO = "SELECT 1 FROM vista_lugares WHERE id=? AND centro AND NOT ativo"
+SQL_SENSIVEIS = "SELECT id, nome, municipio_ibge, uf, ativo FROM vista_abrigos WHERE sensivel = 1"
+SQL_MUNICIPIO_SENSIVEL = "SELECT municipio_ibge FROM vista_abrigos WHERE id=? AND sensivel=1"
 
 
 class DadosAbrigo(BaseModel):
@@ -47,7 +57,7 @@ class DadosAbrigo(BaseModel):
 
 
 def abrigo_do_gestor(conn, abrigo_id: int, u: dict) -> dict:
-    """O abrigo, se for deste gestor. Inexistente ou de outro gestor → 404 (mesma resposta, não revela)."""
+    """O abrigo, se for deste gestor. Inexistente, de outro gestor ou centro → 404 (mesma resposta, não revela)."""
     r = conn.execute(SQL_ABRIGO, (abrigo_id,)).fetchone()
     if not r or r["gestor_id"] != u["id"]:
         raise HTTPException(404, "Abrigo não encontrado")

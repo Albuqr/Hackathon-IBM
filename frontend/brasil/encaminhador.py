@@ -13,6 +13,9 @@ from urllib.parse import quote
 TODOS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
 # Quem confirma um Gestor Regional: igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
 QUEM_CONFIRMA_REGIONAL = ("admin",)
+GEREM_CENTROS = ("gestor_regional", "admin")  # centros de distribuição (ADR 0013)
+# estoque e recebimento: o gestor no próprio abrigo, Regional e admin só em centros; a API confere o lugar
+GEREM_LUGAR = ("gestor_abrigo", *GEREM_CENTROS)
 
 
 class Regra(NamedTuple):
@@ -63,13 +66,13 @@ POLITICA: dict[str, Regra] = {
     "editar_abrigo": Regra("PUT", "/abrigos/{abrigo_id}", ("gestor_abrigo",)),
     "mapa_abrigo": Regra("GET", "/abrigos/{abrigo_id}/mapa", ("gestor_abrigo",)),
     "dev_verificar_abrigo": Regra("POST", "/dev/abrigos/{abrigo_id}/verificar", ("gestor_abrigo",)),
-    # estoque e necessidades do abrigo (ADR 0007)
-    "sugerir_itens": Regra("GET", "/itens/sugestoes", ("gestor_abrigo",)),
-    "grupos_itens": Regra("GET", "/itens/grupos", ("gestor_abrigo",)),
-    "criar_item": Regra("POST", "/itens", ("gestor_abrigo",)),
-    "estoque_abrigo": Regra("GET", "/abrigos/{abrigo_id}/estoque", ("gestor_abrigo",)),
-    "atualizar_estoque": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}", ("gestor_abrigo",)),
-    "remover_estoque": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}", ("gestor_abrigo",)),
+    # estoque e necessidades do abrigo (ADR 0007) e do centro (ADR 0013)
+    "sugerir_itens": Regra("GET", "/itens/sugestoes", GEREM_LUGAR),
+    "grupos_itens": Regra("GET", "/itens/grupos", GEREM_LUGAR),
+    "criar_item": Regra("POST", "/itens", GEREM_LUGAR),
+    "estoque_abrigo": Regra("GET", "/abrigos/{abrigo_id}/estoque", GEREM_LUGAR),
+    "atualizar_estoque": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}", GEREM_LUGAR),
+    "remover_estoque": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}", GEREM_LUGAR),
     # abrigados (ADR 0006): só o gestor de abrigo; a API confere o dono
     "registrar_chegada": Regra("POST", "/abrigos/{abrigo_id}/chegadas", ("gestor_abrigo",)),
     "pessoas_abrigo": Regra("GET", "/abrigos/{abrigo_id}/pessoas", ("gestor_abrigo",)),
@@ -92,7 +95,12 @@ POLITICA: dict[str, Regra] = {
     "pedidos_regional": Regra("GET", "/regional/pedidos", ("gestor_regional",)),
     "pedido_enviar": Regra("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
     "pedido_escalar": Regra("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
-    "pedido_receber": Regra("POST", "/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber", ("gestor_abrigo",)),
+    "pedido_receber": Regra("POST", "/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber", GEREM_LUGAR),
+    # centros de distribuição (ADR 0013): o Regional recebe os dele no painel; a lista inteira é do admin
+    "centros": Regra("GET", "/centros", ("admin",)),
+    "criar_centro": Regra("POST", "/centros", GEREM_CENTROS),
+    "municipio_centro": Regra("GET", "/centros/municipio", GEREM_CENTROS),
+    "editar_centro": Regra("PUT", "/centros/{centro_id}", GEREM_CENTROS),
     # abrigo sensível só com aprovação do par Regional + abrigo (ADR 0011), por QUEM_CONFIRMA_REGIONAL
     "sensiveis_pendentes": Regra("GET", "/admin/sensiveis", QUEM_CONFIRMA_REGIONAL),
     "aprovar_sensivel": Regra("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar", QUEM_CONFIRMA_REGIONAL),
