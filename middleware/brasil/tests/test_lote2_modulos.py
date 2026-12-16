@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-from middleware.brasil import busca_regional, db, ong, ong_pedidos, ong_visao, rotas
+from middleware.brasil import busca_regional, db, ong, ong_pedidos, ong_visao
 
 
 @pytest.fixture
@@ -61,9 +61,10 @@ def test_abrigo_da_ong_devolve_o_abrigo_com_a_relacao(conn):
     assert (a["id"], a["nome"], a["relacao"]) == (2, "Abrigo 2", "trazido")
 
 
-def test_modulos_novos_ja_estao_na_api_sem_rotas():
+def test_modulos_novos_ja_estao_na_api_sem_rotas(api):
+    _, rotas = api  # a fixture `api` dá o ambiente que a importação de rotas exige
     for modulo in (busca_regional, ong, ong_visao, ong_pedidos):
         assert modulo.criar_router(rotas.CFG, rotas.ACESSO).routes == []
-    fonte = (Path(rotas.__file__)).read_text(encoding="utf-8")
+    fonte = Path(rotas.__file__).read_text(encoding="utf-8")
     for nome in ("busca_regional", "ong", "ong_visao", "ong_pedidos"):
         assert re.search(rf"include_router\({nome}\.criar_router\(CFG, ACESSO\)\)", fonte), nome
