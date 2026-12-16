@@ -45,7 +45,7 @@ def test_semente_cria_abrigos_pessoas_e_estoque_ficticios_e_e_idempotente(ambien
     primeira = contagens(rotas)
     assert primeira == {"abrigos_gestor": 1, "abrigos_gestor2": 3, "verificados": 0, "sensiveis": 1,
                         "pessoas": 10, "presentes": 9, "familias": 2, "familia_de_3": 1, "com_cpf": 0,
-                        "com_necessidade": 5, "estoque": 9, "vinculo_poa4": 1, "itens": primeira["itens"],
+                        "com_necessidade": 5, "estoque": 12, "vinculo_poa4": 1, "itens": primeira["itens"],
                         "pessoas_em_inativo": 0}
     saida = capsys.readouterr().out
     assert "abrigos: 4" in saida and "pessoas: 10 (9 presentes)" in saida
@@ -257,3 +257,132 @@ def test_semente_repetida_nao_duplica_pedidos(ambiente):
     assert set(primeira) >= ESTADOS
     assert por_estado(semear()) == primeira
 
+
+
+# ── centro de distribuição da semente (ADR 0013) ──
+CENTRO = "Centro de Distribuição de Teste"
+OUTRO_ABRIGO = "Outro abrigo da região"
+
+
+def api(rotas):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(rotas.router)
+    return TestClient(app)
+
+
+def ler(cli, rotas, perfil, caminho):
+    r = cli.get(f"/brasil/{caminho}", headers=identidade(rotas.dev_usuario(perfil)["id"]))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def centro_do_regional(cli, rotas) -> dict:
+    centros = ler(cli, rotas, "regional", "centros")
+    assert [c["nome"] for c in centros] == [CENTRO]
+    return centros[0]
+
+
+def test_semente_traz_o_centro_de_canoas_criado_e_assumido_pelo_regional(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    centro = centro_do_regional(cli, rotas)
+    assert (centro["municipio"], centro["visao"]["dono"]) == ("Canoas", "voce")
+    assert [c["id"] for c in ler(cli, rotas, "regional", "regional/painel")["centros"]] == [centro["id"]]
+    conn = db.conectar(rotas.CFG)
+    try:
+        criador = conn.execute("SELECT gestor_id FROM abrigos WHERE id=?", (centro["id"],)).fetchone()
+    finally:
+        conn.close()
+    assert criador["gestor_id"] == rotas.dev_usuario("regional")["id"]
+
+
+def test_semente_centro_assumido_nao_aparece_para_regional2_que_tambem_cobre_canoas(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    centro_do_regional(cli, rotas)  # existe, e só `regional` o vê
+    assert ler(cli, rotas, "regional2", "regional/painel")["centros"] == []
+
+
+def test_semente_deixa_o_estoque_do_centro_com_agua_roupas_e_cesta_basica(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    estoque = ler(cli, rotas, "regional", f"abrigos/{centro_do_regional(cli, rotas)['id']}/estoque")
+    assert {x["nome"]: (x["status"], x["quantidade"]) for x in estoque} == {
+        "Água": ("sobrando", 800), "Roupas": ("sobrando", 50), "Cesta básica": ("precisa", 40)}
+
+
+def test_semente_centro_pede_cesta_basica_e_o_pedido_aberto_aparece_para_o_regional(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    cid = centro_do_regional(cli, rotas)["id"]
+    do_centro = ler(cli, rotas, "regional", f"abrigos/{cid}/pedidos")
+    assert [(p["item_nome"], p["estado"], p["quantidade"]) for p in do_centro] == [("Cesta básica", "aberto", 40)]
+    abertos = [(p["item_nome"], p["quantidade"]) for p in ler(cli, rotas, "regional", "regional/pedidos")
+               if p["abrigo_id"] == cid and p["estado"] == "aberto"]
+    assert abertos == [("Cesta básica", 40)]
+
+
+def test_semente_tem_envio_a_caminho_de_10_roupas_do_centro_para_a_casa_de_acolhimento(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    casa = next(a for a in ler(cli, rotas, "gestor2", "abrigos") if a["nome"] == "Casa de Acolhimento de Teste")
+    roupas = [p for p in ler(cli, rotas, "gestor2", f"abrigos/{casa['id']}/pedidos") if p["item_nome"] == "Roupas"]
+    assert sorted((p["estado"], p["quantidade"]) for p in roupas) == [("a_caminho", 10), ("aberto", 20)]
+    assert [p["fonte"] for p in roupas if p["estado"] == "a_caminho"] == [f"Centro de distribuição: {CENTRO}"]
+
+
+def test_semente_mostra_a_saida_de_10_roupas_do_centro_sem_dizer_para_onde(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    saidas = ler(cli, rotas, "regional", f"abrigos/{centro_do_regional(cli, rotas)['id']}/saidas")
+    assert [(s["item_nome"], s["quantidade"], s["destino"]) for s in saidas] == [("Roupas", 10, OUTRO_ABRIGO)]
+
+
+def test_semente_grava_o_envio_do_centro_como_as_rotas_gravam(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    cid = centro_do_regional(cli, rotas)["id"]
+    conn = db.conectar(rotas.CFG)
+    try:
+        envios = [dict(r) for r in conn.execute("SELECT * FROM pedidos WHERE fonte_tipo='centro'")]
+    finally:
+        conn.close()
+    assert [(e["estado"], e["fonte_abrigo_id"], e["fonte_nome"], e["enviado_por"]) for e in envios] == [
+        ("a_caminho", cid, CENTRO, rotas.dev_usuario("regional")["id"])]
+    assert envios[0]["enviado_em"]
+
+
+def test_semente_repetida_nao_duplica_o_centro_nem_o_que_sai_dele(ambiente):
+    def retrato(rotas):
+        cli = api(rotas)
+        cid = centro_do_regional(cli, rotas)["id"]  # um só, com este nome
+        return {"estoque": [(x["nome"], x["status"], x["quantidade"])
+                            for x in ler(cli, rotas, "regional", f"abrigos/{cid}/estoque")],
+                "pedidos": [(p["item_nome"], p["estado"], p["quantidade"])
+                            for p in ler(cli, rotas, "regional", "regional/pedidos") if p["abrigo_id"] == cid],
+                "saidas": len(ler(cli, rotas, "regional", f"abrigos/{cid}/saidas"))}
+
+    primeira = retrato(semear())
+    assert primeira["saidas"] == 1
+    assert retrato(semear()) == primeira
+
+
+def test_semente_repetida_deixa_intacto_o_centro_de_outra_pessoa_que_vem_antes_pelo_nome_e_refaz_o_dela(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    admin = identidade(rotas.dev_usuario("admin")["id"])
+    corpo = {"nome": "Armazém Fictício", "endereco": "Rua Fictícia, 1", "lat": -29.93, "lon": -51.18, "ativo": True}
+    criado = cli.post("/brasil/centros", json=corpo, headers=admin)
+    assert criado.status_code == 200, criado.text
+
+    rotas = semear()
+    cli = api(rotas)
+    centros = ler(cli, rotas, "admin", "centros")
+    assert [(c["nome"], c["id"]) for c in centros if c["nome"] == "Armazém Fictício"] == [("Armazém Fictício", criado.json()["id"])]
+    [do_regional] = [c for c in centros if c["nome"] == CENTRO]
+    estoque = ler(cli, rotas, "admin", f"abrigos/{do_regional['id']}/estoque")
+    assert {x["nome"]: (x["status"], x["quantidade"]) for x in estoque} == {
+        "Água": ("sobrando", 800), "Roupas": ("sobrando", 50), "Cesta básica": ("precisa", 40)}
+    assert len(ler(cli, rotas, "admin", f"abrigos/{do_regional['id']}/saidas")) == 1
