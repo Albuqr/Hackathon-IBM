@@ -121,6 +121,67 @@ def test_regional_confirmado_ve_o_painel_com_os_abrigos(front, logar):
     assert [c[1] for c in api.chamadas] == ["/regional/eu", "/regional/painel"]
 
 
+VAZIOS = {"area", "base", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"}
+
+
+def elementos(html: str):
+    """Cada elemento da página como (tag, atributos, texto, atributos dos ancestrais), para olhar o que o leitor de tela anuncia."""
+    from html.parser import HTMLParser
+
+    class Lista(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.pilha, self.achados = [], []
+
+        def handle_starttag(self, tag, attrs):
+            item = {"tag": tag, "attrs": dict(attrs), "texto": "", "ancestrais": [i["attrs"] for i in self.pilha]}
+            self.achados.append(item)
+            if tag not in VAZIOS:
+                self.pilha.append(item)
+
+        def handle_endtag(self, tag):
+            if self.pilha and self.pilha[-1]["tag"] == tag:
+                self.pilha.pop()
+
+        def handle_data(self, dado):
+            for item in self.pilha:
+                item["texto"] += dado
+
+    lista = Lista()
+    lista.feed(html)
+    return lista.achados
+
+
+def painel_html(front, logar):
+    cli, api = front
+    confirmado(cli, api, logar)
+    api.respostas[("GET", "/regional/painel")] = (200, PAINEL)
+    return elementos(cli.get("/brasil/regional").get_data(as_text=True))
+
+
+def por_id(achados, id_):
+    encontrados = [e for e in achados if e["attrs"].get("id") == id_]
+    assert len(encontrados) == 1, f"esperava um elemento com id={id_!r} na página, achei {len(encontrados)}"
+    return encontrados[0]
+
+
+def test_painel_mostra_ha_quanto_tempo_atualizou_sem_anunciar_a_cada_minuto(front, logar):
+    texto = por_id(painel_html(front, logar), "atualizado")
+    assert "Atualizado" in texto["texto"]
+    for atributos in [texto["attrs"], *texto["ancestrais"]]:
+        assert "aria-live" not in atributos and atributos.get("role") not in {"status", "alert", "log"}
+
+
+def test_painel_anuncia_quando_nao_deu_para_atualizar(front, logar):
+    aviso = por_id(painel_html(front, logar), "atualizacao-aviso")
+    assert aviso["attrs"].get("role") in {"status", "alert"} or aviso["attrs"].get("aria-live") in {"polite", "assertive"}
+
+
+def test_painel_tem_o_botao_atualizar(front, logar):
+    botoes = [e for e in painel_html(front, logar) if e["tag"] == "button" and e["texto"].strip() == "Atualizar"]
+    assert [b["attrs"].get("type") for b in botoes] == ["button"]
+
+
 def test_painel_que_nao_carrega_avisa(front, logar):
     cli, api = front
     confirmado(cli, api, logar)

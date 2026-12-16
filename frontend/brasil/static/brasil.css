@@ -95,6 +95,8 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.025em; text-wrap: balance; }
 a { color: var(--link); }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 [hidden] { display: none !important; }
+/* só o leitor de tela lê */
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :focus-visible { outline: 2px solid var(--verde); outline-offset: 3px; border-radius: 6px; }
 ::selection { background: color-mix(in srgb, var(--verde) 25%, transparent); }
 .skip { position: absolute; left: -999px; top: 8px; z-index: 3000; background: var(--cartao); padding: 8px 12px; border-radius: var(--r-pequeno); }
@@ -457,6 +459,10 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 
 /* ---------- gestor regional (ADR 0011): mapa em cima no celular, ao lado da lista no desktop ---------- */
 .regional-cobre { color: var(--tinta-2); margin-bottom: 12px; overflow-wrap: anywhere; }
+.regional-atualizacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px; }
+.regional-atualizacao .botao { min-height: 44px; }
+/* sem atualizar, a linha acompanha a rolagem: quem está lendo embaixo precisa saber que os dados são de antes */
+.regional-atualizacao.presa { position: sticky; top: 0; z-index: 1000; padding: 8px 0; background: var(--papel); border-bottom: 1px solid var(--linha); }
 .regional-painel { display: grid; gap: 12px; }
 .regional-mapa { height: 260px; }
 .regional-lista { display: grid; gap: 12px; align-content: start; min-width: 0; }

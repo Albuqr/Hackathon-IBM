@@ -19,6 +19,12 @@
   <p class="aviso" id="msg" role="alert" hidden></p>
   {% if painel %}
   <p class="regional-cobre">{% if painel.municipios %}Você cobre: {{ painel.municipios|map(attribute='nome')|join(', ') }}.{% else %}Você ainda não escolheu municípios.{% endif %}</p>
+  <div class="regional-atualizacao" id="atualizacao">
+    <span class="dica" id="atualizado">Atualizado agora</span>
+    <button type="button" class="botao botao-secundario" id="atualizar">Atualizar</button>
+    <a class="botao botao-secundario" id="entrar-de-novo" href="{{ url_for('brasil.entrar') }}" hidden>Entrar</a>
+    <span class="so-leitor" id="atualizacao-aviso" role="status"></span>
+  </div>
   <div class="regional-painel">
     <div class="abrigo-mapa regional-mapa" id="mapa-regional" role="region" aria-label="Mapa dos seus municípios e dos abrigos e centros que você vê"><p class="dica">Carregando o mapa…</p></div>
     <div class="regional-coluna">
@@ -49,7 +55,9 @@ import { iniciarPainel } from "{{ url_for('brasil.static', filename='regional.js
 iniciarPainel(document.getElementById("abrigos-regional"), { msg: document.getElementById("msg"),
   painel: JSON.parse(document.getElementById("br-painel").textContent), mapa: document.getElementById("mapa-regional"),
   pedidos: document.getElementById("pedidos-regional"), tituloPedidos: document.getElementById("t-pedidos"),
-  centros: document.getElementById("centros-regional") });
+  centros: document.getElementById("centros-regional"),
+  atualizacao: { linha: document.getElementById("atualizacao"), texto: document.getElementById("atualizado"), aviso: document.getElementById("atualizacao-aviso"),
+    botao: document.getElementById("atualizar"), entrar: document.getElementById("entrar-de-novo") } });
 </script>
 {% endif %}
 {% endblock %}
