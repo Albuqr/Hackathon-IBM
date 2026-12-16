@@ -24,6 +24,14 @@ class ApiHttp:
         except ValueError:
             return r.status_code, {"detail": f"Resposta inválida da API ({r.status_code})"}
 
+    def arquivo(self, caminho: str, usuario: int, timeout=60, **kw) -> tuple[int, bytes, dict]:
+        """Arquivo da API com a identidade de quem pede: (status, corpo, cabeçalhos). Falha de rede vira 503 sem corpo."""
+        try:
+            r = requests.get(f"{self.base}/brasil{caminho}", headers=cabecalhos() | identidade(usuario), timeout=timeout, **kw)
+        except requests.RequestException:
+            return 503, b"", {}
+        return r.status_code, r.content, r.headers
+
     def bruto(self, caminho: str, timeout=60) -> bytes | None:
         """Conteúdo cru (malha); None se falhar."""
         try:

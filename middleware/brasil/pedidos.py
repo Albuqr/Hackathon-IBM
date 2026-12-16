@@ -3,7 +3,7 @@
 Marcar um item Urgente/Precisa com quantidade é o pedido. O que fica aberto é sempre "precisa de" menos o que já está
 a caminho (`_sincronizar`, a única conta). O Regional escolhe a fonte (sobra de outro abrigo, centro ou doador), escala ou
 manda; o abrigo de destino confirma a chegada. O estoque muda sozinho: a origem perde ao enviar, o destino ganha ao
-receber, o doador não conta. O centro de distribuição (ADR 0013) pede e manda como um
+receber, o doador não conta; um envio a caminho cancelado volta para a origem e o pedido reabre (ADR 0014). O centro de distribuição (ADR 0013) pede e manda como um
 abrigo, com duas diferenças: o que chega entra como Sobrando, e o inativo não manda nem abre pedido.
 
 Este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`; a semente de teste também
@@ -40,6 +40,7 @@ SQL_A_CAMINHO = "SELECT COALESCE(SUM(quantidade), 0) FROM pedidos WHERE abrigo_i
 SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
 SQL_TIRAR = "DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
 SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
+SQL_ORIGEM = "SELECT p.fonte_abrigo_id AS id, l.centro FROM pedidos p JOIN vista_lugares l ON l.id = p.fonte_abrigo_id WHERE p.id=?"
 SQL_LISTA = (
     "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
     "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
@@ -75,6 +76,10 @@ class FonteDoador(BaseModel):
 class Envio(BaseModel):
     quantidade: float = Field(gt=0, le=1_000_000_000, allow_inf_nan=False)
     fonte: Annotated[FonteAbrigo | FonteCentro | FonteDoador, Field(discriminator="tipo")]
+
+
+class Cancelamento(BaseModel):
+    motivo: str = Field(max_length=5000)  # o limite de verdade vale depois de juntar os espaços
 
 
 def _agora() -> str:
@@ -151,22 +156,36 @@ def tirar(conn, abrigo_id: int, item_id: int) -> bool:
     return bool(n)
 
 
-def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool):
-    """O destino ganha a quantidade: Urgente/Precisa cai (regra do Q1 em `_mover`); OK/Sobrando soma, e sem quantidade
-    continua sem; item fora da lista volta como OK com a quantidade (profissional ou veículo: nada).
-    No centro, que existe para redistribuir, o que não cobre uma falta entra como Sobrando, e o OK vira Sobrando com a
-    soma (ADR 0013)."""
-    entra = "sobrando" if centro else "ok"
+def _entrar(conn, abrigo_id: int, item_id: int, quantidade: float, entra: str, ok_muda: bool):
+    """O lugar ganha a quantidade: Urgente/Precisa cai (regra do Q1 em `_mover`); OK/Sobrando soma, e sem quantidade
+    continua sem; item fora da lista volta com a quantidade (profissional ou veículo: nada). O que não cobre uma falta
+    entra no status `entra`; com `ok_muda`, o item OK também passa a ele, com a soma."""
     situacao = conn.execute(SQL_SITUACAO, (abrigo_id, item_id)).fetchone()
     if situacao is None:
         if not _so_necessidade(conn, item_id):
             _mover(conn, abrigo_id, item_id, entra, quantidade)
-    elif centro and situacao["status"] == "ok":
+    elif ok_muda and situacao["status"] == "ok":
         _mover(conn, abrigo_id, item_id, entra, (situacao["quantidade"] or 0) + quantidade)
     elif situacao["quantidade"] is not None:
         sinal = -1 if situacao["status"] in PRECISA else 1
         _mover(conn, abrigo_id, item_id, situacao["status"], situacao["quantidade"] + sinal * quantidade, entra)
     _sincronizar(conn, abrigo_id, item_id)
+
+
+def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool):
+    """A chegada: no abrigo entra como OK; no centro, que existe para redistribuir, como Sobrando (ADR 0013)."""
+    _entrar(conn, abrigo_id, item_id, quantidade, "sobrando" if centro else "ok", ok_muda=centro)
+
+
+def _devolver_a_origem(conn, pedido_id: int, item_id: int, quantidade: float):
+    """O envio cancelado volta à origem como Sobrando. O abrigo que marcou OK com quantidade depois do envio fica OK com a
+    soma: num status só, marcar Sobrando ofereceria também o que ele separou para si (ADR 0014). Doador: nada volta."""
+    origem = conn.execute(SQL_ORIGEM, (pedido_id,)).fetchone()
+    if not origem:
+        return
+    agora = conn.execute(SQL_SITUACAO, (origem["id"], item_id)).fetchone()
+    separou = not origem["centro"] and agora is not None and agora["quantidade"] is not None
+    _entrar(conn, origem["id"], item_id, quantidade, "sobrando", ok_muda=not separou)
 
 
 # ── leitura ───────────────────────────────────────────────────────────
@@ -287,6 +306,24 @@ def escalar(conn, pedido_id: int, u: dict) -> dict:
     return _para_regional(_um(conn, p["id"]), set())  # só um aberto escala, e o aberto não tem origem
 
 
+def cancelar(conn, pedido_id: int, d: Cancelamento, u: dict) -> dict:
+    """Cancela um envio a caminho, com motivo: a quantidade volta à origem, e o que o destino ainda precisa reabre. Receber e
+    cancelar ao mesmo tempo: a transação deixa valer só o primeiro."""
+    motivo = " ".join(d.motivo.split())
+    if not 3 <= len(motivo) <= 500:
+        raise HTTPException(422, "Escreva o motivo, com 3 a 500 caracteres")
+    conn.execute("BEGIN IMMEDIATE")
+    p = _pedido_do_regional(conn, pedido_id, u)
+    if conn.execute("UPDATE pedidos SET estado='cancelado' WHERE id=? AND estado='a_caminho'", (p["id"],)).rowcount != 1:
+        raise HTTPException(409, "Só um envio a caminho pode ser cancelado")
+    conn.execute("INSERT INTO pedido_cancelamentos (pedido_id, motivo, cancelado_por, cancelado_em) VALUES (?,?,?,?)",
+                 (p["id"], motivo, u["id"], _agora()))
+    _devolver_a_origem(conn, p["id"], p["item_id"], p["quantidade"])
+    _sincronizar(conn, p["abrigo_id"], p["item_id"])
+    conn.commit()
+    return _para_regional(_um(conn, p["id"]), {a["id"] for a, _ in lugares_visiveis(conn, u["id"])})
+
+
 def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
     """O gestor do destino confirma a chegada: o pedido a caminho vira recebido e o estoque do destino muda.
     Devolve o pedido e o item como ficou (`item_agora`, lido na mesma transação; None quando saiu da lista)."""
@@ -333,6 +370,14 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             return escalar(conn, pedido_id, u)
+        finally:
+            conn.close()
+
+    @r.post("/regional/pedidos/{pedido_id}/cancelar")
+    def rota_cancelar(pedido_id: int, d: Cancelamento, u: dict = Depends(regional)):
+        conn = db.conectar(cfg)
+        try:
+            return cancelar(conn, pedido_id, d, u)
         finally:
             conn.close()
 

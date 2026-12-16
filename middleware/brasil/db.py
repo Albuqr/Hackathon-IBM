@@ -327,6 +327,30 @@ CREATE TABLE IF NOT EXISTS pedidos (
     fechado_em TEXT,
     origem TEXT DEFAULT 'brasil'
 );
+-- cancelamento de um envio a caminho (ADR 0014): quem, quando e por quê; o motivo não vai para gestor de abrigo
+CREATE TABLE IF NOT EXISTS pedido_cancelamentos (
+    pedido_id INTEGER PRIMARY KEY REFERENCES pedidos(id),
+    motivo TEXT NOT NULL,
+    cancelado_por INTEGER NOT NULL REFERENCES users(id),
+    cancelado_em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- índices medidos (ADR 0016): cada um serve as consultas da linha de cima dele. O merge só copia tabelas; o banco unido os
+-- ganha quando a API o abre
+-- o pedido aberto e o que está a caminho de um item (pedidos._sincronizar)
+CREATE INDEX IF NOT EXISTS pedidos_abrigo_item ON pedidos (abrigo_id, item_id);
+-- o relatório do Regional: pedidos ativos e recebidos num período
+CREATE INDEX IF NOT EXISTS pedidos_estado_recebido ON pedidos (estado, recebido_em, abrigo_id);
+-- "O que saiu" de um abrigo ou centro
+CREATE INDEX IF NOT EXISTS pedidos_fonte ON pedidos (fonte_abrigo_id, enviado_em) WHERE fonte_abrigo_id IS NOT NULL;
+-- endereço alterado depois da aprovação de abrigo sensível
+CREATE INDEX IF NOT EXISTS abrigo_aprovacoes_log_regional_abrigo ON abrigo_aprovacoes_log (regional_id, abrigo_id);
+-- os abrigos de um gestor, e a busca de pessoas neles
+CREATE INDEX IF NOT EXISTS abrigos_gestor ON abrigos (gestor_id);
+-- buscas da última hora, para o limite
+CREATE INDEX IF NOT EXISTS buscas_abrigados_log_user ON buscas_abrigados_log (user_id, buscado_em);
+-- o histórico de uma crise na ingestão
+CREATE INDEX IF NOT EXISTS classifications_log_crisis ON classifications_log (crisis_id, classified_at);
 """
 
 _prontos: set[str] = set()

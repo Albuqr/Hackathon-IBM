@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoChegada, avisoPedidosIndisponiveis, avisoMudou,
-  avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio, fonteDe, textoSaida, avisoSaidasIndisponiveis } from "../static/pedidos.js";
+  avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio, fonteDe, textoSaida, avisoSaidasIndisponiveis, textoConfirmarCancelamento,
+  faltaParaCancelar } from "../static/pedidos.js";
 
 const pedido = (extra = {}) => ({ id: 1, abrigo_id: 10, abrigo_nome: "Ginásio Fictício", item_id: 3, item_nome: "Água", unidade: "litros",
   so_necessidade: false, prioridade: "urgente", quantidade: 200, estado: "aberto", fonte: null, ...extra });
@@ -258,4 +259,33 @@ test("aviso de que o que saiu não carregou só quando a lista é null, não qua
   assert.equal(avisoSaidasIndisponiveis(null), "Não deu para carregar o que saiu. Recarregue a página.");
   assert.equal(avisoSaidasIndisponiveis([]), null);
   assert.equal(avisoSaidasIndisponiveis([saida()]), null);
+});
+
+// ── cancelar o envio (Contrato A da sprint regional-lote-1) ──
+test("confirmar o cancelamento repete a quantidade com unidade, o item e o destino", () => {
+  assert.equal(textoConfirmarCancelamento(pedido({ estado: "a_caminho", quantidade: 10, unidade: "peças", item_nome: "Roupas",
+    abrigo_nome: "Abrigo Eldorado Fictício" })), "Cancelar o envio de 10 peças de Roupas para Abrigo Eldorado Fictício?");
+});
+
+test("confirmar o cancelamento de 1 usa a unidade no singular, e de quantidade decimal o formato do Brasil", () => {
+  assert.equal(textoConfirmarCancelamento(pedido({ quantidade: 1, unidade: "peças", item_nome: "Roupas", abrigo_nome: "Abrigo Eldorado Fictício" })),
+    "Cancelar o envio de 1 peça de Roupas para Abrigo Eldorado Fictício?");
+  assert.equal(textoConfirmarCancelamento(pedido({ quantidade: 2.5, abrigo_nome: "Abrigo Eldorado Fictício" })),
+    "Cancelar o envio de 2,5 litros de Água para Abrigo Eldorado Fictício?");
+});
+
+test("motivo de 3 a 500 caracteres depois de tirar os espaços das pontas não falta nada", () => {
+  for (const motivo of ["abc", "  abc  ", "Carga errada, volta para o estoque", "x".repeat(500), ` ${"x".repeat(500)} `]) {
+    assert.equal(faltaParaCancelar(motivo), null, JSON.stringify(motivo));
+  }
+});
+
+test("motivo vazio, só de espaços ou com menos de 3 caracteres diz que faltam 3 caracteres", () => {
+  for (const motivo of ["", "   ", "ab", "  ab  "]) {
+    assert.match(faltaParaCancelar(motivo), /3/, JSON.stringify(motivo));
+  }
+});
+
+test("motivo com mais de 500 caracteres diz que o máximo é 500", () => {
+  assert.match(faltaParaCancelar("x".repeat(501)), /500/);
 });

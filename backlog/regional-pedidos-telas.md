@@ -37,6 +37,3 @@ Em `frontend/brasil/static/regional.js`, a dica do Mandar ("O máximo é …", "
 
 **Frase do 409 do Mandar sem ponto e genérica**
 `avisoMudou` (`frontend/brasil/static/pedidos.js`) junta a frase da API sem ponto final, e o 409 "O abrigo de origem não tem essa sobra" aparece como "o pedido mudou", quando o que mudou foi a sobra da origem; mapear as frases da API para frases completas.
-
-**Recarga do painel não traz abrigo novo na visão**
-Depois de mandar ou escalar, `recarregar` (`frontend/brasil/static/regional.js`) troca só os cartões que já estavam na página e tira os que saíram da visão; um abrigo que entrou na visão nesse meio-tempo só aparece ao recarregar a página, e a contagem "Abrigos (N)" do título (desenhada pelo servidor) não muda.

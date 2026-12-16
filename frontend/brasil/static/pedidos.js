@@ -54,7 +54,7 @@ export const avisoMudou = (p, erro) => [`${p.item_nome} de ${p.abrigo_nome}: o p
 // 409 no abrigo: outra tela já recebeu este pedido.
 export const avisoJaRecebido = (p) => `${p.item_nome}: esse pedido já foi recebido em outra tela.`;
 
-// Confirmação do "Mandar" (a sobra da origem cai na hora e ainda não há como cancelar): repete o envio inteiro.
+// Confirmação do "Mandar" (a sobra da origem cai na hora): repete o envio inteiro.
 export const textoConfirmarEnvio = (p, quantidade, origemNome) =>
   `Mandar ${quantoDe({ ...p, quantidade })} de ${origemNome} para ${p.abrigo_nome}?`;
 
@@ -65,4 +65,12 @@ export function faltaParaMandar({ quantidade, limite, unidade, doador, nome }) {
   if (Number(quantidade) > limite) return { campo: "quantidade", texto: `O máximo é ${comUnidade(limite, unidade)}.` };
   if (doador && !nome.trim()) return { campo: "nome", texto: "Informe o nome do doador ou órgão." };
   return null;
+}
+
+// Confirmação do "Cancelar envio" (ADR 0014), e o que falta no motivo (null quando nada falta).
+export const textoConfirmarCancelamento = (p) => `Cancelar o envio de ${quantoDe(p)} para ${p.abrigo_nome}?`;
+export function faltaParaCancelar(motivo) {
+  const n = motivo.trim().length;
+  if (n < 3) return "Escreva o motivo, com pelo menos 3 caracteres.";
+  return n > 500 ? "O motivo pode ter até 500 caracteres." : null;
 }
