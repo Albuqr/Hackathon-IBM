@@ -477,6 +477,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .endereco-alterado { font-size: 14px; font-weight: 500; color: var(--erro); overflow-wrap: anywhere; }
 .sensiveis-grupo { display: grid; gap: 8px; }
 .sensiveis-grupo h3 { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--tinta-2); }
+.marca-centro { background: var(--info); border: 3px solid var(--anel); border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .marca-abrigo.nv { background: var(--cartao); border-color: var(--verde); border-style: dashed; }
 .regional-municipios { display: grid; gap: 12px; }
 .regional-municipios .cartao { display: grid; gap: 12px; align-content: start; }

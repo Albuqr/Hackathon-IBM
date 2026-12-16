@@ -4,8 +4,10 @@
 // um item que existe aparece como "Possível duplicado de: …", com o botão para usar o existente (nunca une sozinho).
 // Embaixo, a lista do abrigo por grupo. Leve para sinal fraco: uma chamada pequena por pausa na digitação.
 // "A caminho" (ADR 0012): o que o Regional mandou, com "Chegou"; a chegada muda a linha do item na hora.
+// O centro de distribuição usa esta mesma tela, e os dois mostram "O que saiu" (ADR 0013).
 import { el, acao, avisar, toast, data, comUnidade, seloEstado, NOME_STATUS } from "./cliente.js";
-import { PRIORIDADE, textoPedido, avisoChegada, avisoPedidosIndisponiveis, avisoJaRecebido } from "./pedidos.js";
+import { PRIORIDADE, textoPedido, avisoChegada, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida,
+  avisoSaidasIndisponiveis } from "./pedidos.js";
 
 const ORDEM = ["urgente", "precisa", "ok", "sobrando"];
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
@@ -32,7 +34,8 @@ export function sinalDuplicado(q, { itens = [], exato = null, possiveis_duplicad
   return { duplicados: dup.filter((d) => !itens.some((i) => i.id === d.id)), criar: texto.length >= 2 };
 }
 
-export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos }) {
+// centro: true quando o lugar é um centro de distribuição.
+export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, saidas, centro = false }) {
   const S = { estoque: [...estoque], pedidos };
   const nomeGrupo = (g) => grupos.find((x) => x.id === g)?.nome || g;
   const daLista = (id) => S.estoque.find((x) => x.id === id);
@@ -48,7 +51,18 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos }) 
     el("label", { class: "rotulo" }, ["Que item?", busca]), sugestoes, editor,
   ]);
   const lista = el("section", { class: "secao", "aria-labelledby": "lista-t" });
-  raiz.replaceChildren(agora, aCaminho, atualizar, lista);
+  raiz.replaceChildren(agora, aCaminho, atualizar, lista, oQueSaiu());
+
+  // ---------- o que saiu (ADR 0013) ----------
+  // Sem nenhuma saída, a seção some; se a página não conseguiu carregar, avisa. Não muda enquanto a página está aberta.
+  function oQueSaiu() {
+    const falhou = avisoSaidasIndisponiveis(saidas);
+    return el("section", { class: "secao", "aria-labelledby": "saiu-t", hidden: !falhou && !saidas.length }, [
+      el("h2", { id: "saiu-t", texto: "O que saiu" }),
+      falhou ? el("p", { class: "aviso", texto: falhou }) : el("ul", { class: "lista" }, saidas.map((s) => el("li", {}, [
+        el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: textoSaida(s) }),
+          el("span", { class: "item-meta", texto: `enviado ${data(s.enviado_em)}` })])])))]);
+  }
 
   // ---------- o que precisa agora ----------
   function linha(x) {
@@ -69,7 +83,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos }) 
 
   // ---------- lista do abrigo, por grupo ----------
   function renderLista() {
-    const partes = [el("h2", { id: "lista-t", texto: "Lista do abrigo" })];
+    const partes = [el("h2", { id: "lista-t", texto: centro ? "Lista do centro" : "Lista do abrigo" })];
     for (const g of grupos) {
       const doGrupo = S.estoque.filter((x) => x.grupo === g.id)
         .sort((a, b) => ORDEM.indexOf(a.status) - ORDEM.indexOf(b.status) || a.nome.localeCompare(b.nome, "pt-BR"));

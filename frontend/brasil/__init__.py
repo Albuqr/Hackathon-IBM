@@ -268,6 +268,16 @@ def abrigo_editar(aid):
     return render_template("brasil/abrigo.html", abrigos=[a], criar=True, editar=a, erro=None, dev_login=dev_login_ligado())
 
 
+VOLTAR = {"gestor_abrigo": ("brasil.abrigo", "Meus abrigos"), "gestor_regional": ("brasil.regional", "Minha região"),
+          "admin": ("brasil.admin", "Rotina")}
+
+
+def _volta() -> dict:
+    """O link de volta das páginas que mais de um papel abre."""
+    rota, nome = VOLTAR[session["br_role"]]
+    return {"url": url_for(rota), "nome": nome}
+
+
 def _a_caminho(aid: int) -> list | None:
     """Os pedidos a caminho do abrigo, embutidos na página como o estoque (ADR 0012). None diz "não deu para
     carregar", e a tela avisa; [] diz que não há nenhum."""
@@ -277,6 +287,23 @@ def _a_caminho(aid: int) -> list | None:
     return [p for p in lista if p.get("estado") == "a_caminho"]
 
 
+def _saidas(aid: int) -> list | None:
+    """O que saiu do abrigo ou centro (ADR 0013); None diz "não deu para carregar", como em _a_caminho."""
+    st, lista = como_eu("GET", f"/abrigos/{aid}/saidas")
+    return lista if st == 200 and isinstance(lista, list) else None
+
+
+def _pagina_do_estoque(lugar: dict, **extra):
+    """A mesma tela para o abrigo e para o centro."""
+    aid = lugar["id"]
+    st_e, estoque = como_eu("GET", f"/abrigos/{aid}/estoque")
+    st_g, grupos = como_eu("GET", "/itens/grupos")
+    erro = None if st_e == 200 and st_g == 200 else "Não foi possível carregar o estoque agora. Tente de novo."
+    dados = {"abrigo": {"id": aid, "nome": lugar["nome"]}, "estoque": estoque if st_e == 200 else [],
+             "grupos": grupos if st_g == 200 else [], "pedidos": _a_caminho(aid), "saidas": _saidas(aid), **extra}
+    return render_template("brasil/estoque.html", a=lugar, dados=dados, erro=erro, volta=_volta())
+
+
 @bp.route("/abrigo/<int:aid>/estoque")
 @exige_login("gestor_abrigo")
 def abrigo_estoque(aid):
@@ -284,12 +311,7 @@ def abrigo_estoque(aid):
     st, a = como_eu("GET", f"/abrigos/{aid}")
     if st != 200:
         abort(404)
-    st_e, estoque = como_eu("GET", f"/abrigos/{aid}/estoque")
-    st_g, grupos = como_eu("GET", "/itens/grupos")
-    erro = None if st_e == 200 and st_g == 200 else "Não foi possível carregar o estoque agora. Tente de novo."
-    dados = {"abrigo": {"id": a["id"], "nome": a["nome"]}, "estoque": estoque if st_e == 200 else [],
-             "grupos": grupos if st_g == 200 else [], "pedidos": _a_caminho(aid)}
-    return render_template("brasil/estoque.html", a=a, dados=dados, erro=erro)
+    return _pagina_do_estoque(a)
 
 
 @bp.route("/abrigo/<int:aid>/pessoas")
@@ -342,6 +364,43 @@ def regional_municipios():
     st, cobertos = como_eu("GET", "/regional/municipios")
     erro = None if st == 200 else "Não foi possível carregar seus municípios agora. Tente de novo."
     return render_template("brasil/regional_municipios.html", cobertos=cobertos if st == 200 else [], erro=erro)
+
+
+# ── centros de distribuição (ADR 0013) ────────────────────────────────
+def gere_centros(f):
+    """Páginas de centro: admin e Regional confirmado. O pendente volta para o próprio status."""
+    @wraps(f)
+    @exige_login("gestor_regional", "admin")
+    def w(*a, **kw):
+        if session["br_role"] == "gestor_regional" and not _regional_confirmado():
+            return redirect(url_for("brasil.regional"))
+        return f(*a, **kw)
+    return w
+
+
+def _centro(cid: int) -> dict:
+    st, c = como_eu("GET", f"/centros/{cid}")
+    if st != 200:
+        abort(404)
+    return c
+
+
+@bp.route("/centros/novo")
+@gere_centros
+def centro_novo():
+    return render_template("brasil/centro.html", editar=None, volta=_volta())
+
+
+@bp.route("/centros/<int:cid>/editar")
+@gere_centros
+def centro_editar(cid):
+    return render_template("brasil/centro.html", editar=_centro(cid), volta=_volta())
+
+
+@bp.route("/centros/<int:cid>/estoque")
+@gere_centros
+def centro_estoque(cid):
+    return _pagina_do_estoque(_centro(cid), centro=True)
 
 
 @bp.route("/admin")

@@ -442,6 +442,7 @@ def test_estoque_do_abrigo_renderiza_leve_com_a_lista_e_os_grupos(front, logar):
     agua = {"id": 3, "nome": "Água", "grupo": "sustento", "grupo_nome": "Sustento", "unidade": "litros", "so_necessidade": False,
             "status": "urgente", "status_nome": "Urgente", "quantidade": 500, "atualizado_em": "2026-11-18T10:00:00+00:00"}
     api.respostas[("GET", "/abrigos/4/pedidos")] = (200, [])  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4/saidas")] = (200, [])
     api.respostas[("GET", "/abrigos/4/estoque")] = (200, [agua])
     api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
     api.respostas[("GET", "/itens/grupos")] = (200, GRUPOS)
@@ -449,10 +450,11 @@ def test_estoque_do_abrigo_renderiza_leve_com_a_lista_e_os_grupos(front, logar):
     assert "estoque.js" in html and "leaflet" not in html.lower() and "Ginásio Fictício" in html
     import json, re
     dados = json.loads(re.search(r'<script id="br-estoque" type="application/json">(.*?)</script>', html, re.S).group(1))
-    assert dados == {"abrigo": {"id": 4, "nome": "Ginásio Fictício"}, "estoque": [agua], "grupos": GRUPOS, "pedidos": []}
+    assert dados == {"abrigo": {"id": 4, "nome": "Ginásio Fictício"}, "estoque": [agua], "grupos": GRUPOS, "pedidos": [],
+                     "saidas": []}
     assert 'href="/brasil/abrigo"' in html
     assert [c[:3] for c in api.chamadas] == [("GET", "/abrigos/4", 9), ("GET", "/abrigos/4/estoque", 9), ("GET", "/itens/grupos", 9),
-                                             ("GET", "/abrigos/4/pedidos", 9)]
+                                             ("GET", "/abrigos/4/pedidos", 9), ("GET", "/abrigos/4/saidas", 9)]
     assert 'aria-current=page' in html and ">Meu abrigo<" in html
 
 
@@ -514,11 +516,11 @@ def test_estoque_com_api_fora_mostra_aviso(front, logar):
     assert "Não foi possível carregar o estoque agora" in cli.get("/brasil/abrigo/4/estoque").get_data(as_text=True)
 
 
-def test_politica_do_estoque_so_para_gestor():
+def test_politica_do_estoque_para_gestor_de_abrigo_regional_e_admin():
     from importlib import import_module
     pol = import_module("brasil.encaminhador").POLITICA
     for nome in ("sugerir_itens", "grupos_itens", "criar_item", "estoque_abrigo", "atualizar_estoque", "remover_estoque"):
-        assert pol[nome].papeis == ("gestor_abrigo",), nome
+        assert set(pol[nome].papeis) == {"gestor_abrigo", "gestor_regional", "admin"}, nome
     assert (pol["atualizar_estoque"].metodo, pol["atualizar_estoque"].caminho) == ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}")
     assert pol["remover_estoque"].metodo == "DELETE"
 # ── pessoas do abrigo (ADR 0006) ─────────────────────────────────────
@@ -738,3 +740,133 @@ def test_todo_molde_de_pagina_inclui_a_faixa():
     soltos = [n for n, t in textos.items() if "<body" in t and "{% extends" not in t]
     assert len(soltos) >= 8
     assert not [n for n in soltos if '{% include "_modo_dev.html" %}' not in textos[n]]
+
+
+# ── centros de distribuição (ADR 0013) ───────────────────────────────
+def test_politica_dos_centros_e_do_recebimento_para_regional_e_admin():
+    from brasil.encaminhador import POLITICA
+    for nome, metodo, caminho in (("criar_centro", "POST", "/centros"), ("editar_centro", "PUT", "/centros/{centro_id}"),
+                                  ("municipio_centro", "GET", "/centros/municipio")):
+        assert (POLITICA[nome].metodo, POLITICA[nome].caminho) == (metodo, caminho), nome
+        assert set(POLITICA[nome].papeis) == {"gestor_regional", "admin"}, nome
+    assert (POLITICA["centros"].metodo, POLITICA["centros"].caminho, POLITICA["centros"].papeis) == ("GET", "/centros", ("admin",))
+    assert set(POLITICA["pedido_receber"].papeis) == {"gestor_abrigo", "gestor_regional", "admin"}
+    assert POLITICA["municipio_abrigo"].papeis == ("gestor_abrigo",)  # a busca do abrigo segue só do gestor
+
+
+CENTRO = {"id": 8, "nome": "Centro Fictício Norte", "endereco": "Rua do Centro, 10", "lat": -30.03, "lon": -51.22,
+          "municipio_ibge": 4314902, "municipio": "Porto Alegre", "uf": "RS", "ativo": True, "necessidades": [], "sobras": [],
+          "visao": None}
+SAIDAS = [{"item_nome": "Água", "unidade": "litros", "quantidade": 200, "enviado_em": "2026-12-15T10:00:00+00:00",
+           "destino": "Outro abrigo da região"}]
+PAGINAS_DO_CENTRO = ("/brasil/centros/novo", "/brasil/centros/8/editar", "/brasil/centros/8/estoque")
+VOLTAR = r'class="voltar" href="([^"]+)">‹ ([^<]+)<'
+
+
+def api_do_centro(api, saidas=(200, SAIDAS)):
+    """O que a API entrega ao centro 8 (a ApiFalsa casa por prefixo: o caminho mais longo vai primeiro)."""
+    api.respostas[("GET", "/abrigos/8/pedidos")] = (200, [pedido_do_abrigo(11, "a_caminho", "Doador: Doador Fictício"),
+                                                          pedido_do_abrigo(10, "aberto", None)])
+    api.respostas[("GET", "/abrigos/8/saidas")] = saidas
+    api.respostas[("GET", "/abrigos/8/estoque")] = (200, [])
+    api.respostas[("GET", "/centros/8")] = (200, CENTRO)
+    api.respostas[("GET", "/itens/grupos")] = (200, GRUPOS)
+
+
+def entrar_no_centro(cli, api, logar, papel):
+    logar(cli, papel, uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
+    api_do_centro(api)
+
+
+def dados_do_estoque(html: str) -> dict:
+    import json, re
+    return json.loads(re.search(r'<script id="br-estoque" type="application/json">(.*?)</script>', html, re.S).group(1))
+
+
+@pytest.mark.parametrize("url", PAGINAS_DO_CENTRO)
+@pytest.mark.parametrize("papel", ["gestor_regional", "admin"])
+def test_paginas_do_centro_abrem_para_regional_confirmado_e_admin(front, logar, papel, url):
+    cli, api = front
+    entrar_no_centro(cli, api, logar, papel)
+    assert cli.get(url).status_code == 200
+
+
+@pytest.mark.parametrize("url", PAGINAS_DO_CENTRO)
+@pytest.mark.parametrize("papel", ["volunteer", "org", "gestor_abrigo"])
+def test_paginas_do_centro_fecham_para_os_outros_perfis_sem_chamar_a_api(front, logar, papel, url):
+    cli, api = front
+    logar(cli, papel)
+    assert cli.get(url).status_code == 403
+    assert api.chamadas == []
+
+
+@pytest.mark.parametrize("url", PAGINAS_DO_CENTRO)
+def test_paginas_do_centro_exigem_login(front, url):
+    cli, _ = front
+    assert cli.get(url).headers["Location"].endswith("/brasil/entrar")
+
+
+@pytest.mark.parametrize("url", ("/brasil/centros/77/editar", "/brasil/centros/77/estoque"))
+@pytest.mark.parametrize("papel", ["gestor_regional", "admin"])
+def test_centro_que_a_api_recusa_da_404(front, logar, papel, url):
+    cli, api = front
+    entrar_no_centro(cli, api, logar, papel)
+    assert cli.get(url.replace("77", "8")).status_code == 200  # a página existe: o 404 abaixo é do id
+    assert cli.get(url).status_code == 404  # a API respondeu 404 ao id 77
+
+
+@pytest.mark.parametrize("papel", ["gestor_regional", "admin"])
+def test_estoque_do_centro_traz_embutidos_o_estoque_os_a_caminho_e_as_saidas(front, logar, papel):
+    cli, api = front
+    entrar_no_centro(cli, api, logar, papel)
+    html = cli.get("/brasil/centros/8/estoque").get_data(as_text=True)
+    dados = dados_do_estoque(html)
+    assert dados["abrigo"] == {"id": 8, "nome": "Centro Fictício Norte"} and dados["estoque"] == []
+    assert [p["id"] for p in dados["pedidos"]] == [11]  # só o a caminho
+    assert dados["saidas"] == SAIDAS
+    assert ("GET", "/abrigos/8/saidas", 21) in [c[:3] for c in api.chamadas]
+    assert "estoque.js" in html
+
+
+def test_estoque_do_centro_com_as_saidas_fora_do_ar_ainda_mostra_o_estoque_e_marca_a_falha_com_null(front, logar):
+    """`saidas: null` diz "não deu para carregar"; `[]` diz "nada saiu"."""
+    cli, api = front
+    entrar_no_centro(cli, api, logar, "gestor_regional")
+    api.respostas[("GET", "/abrigos/8/saidas")] = (503, {"detail": "fora"})
+    r = cli.get("/brasil/centros/8/estoque")
+    dados = dados_do_estoque(r.get_data(as_text=True))
+    assert r.status_code == 200 and dados["estoque"] == []
+    assert "saidas" in dados and dados["saidas"] is None
+
+
+def api_do_abrigo_4(api, saidas):
+    api.respostas[("GET", "/abrigos/4/saidas")] = saidas  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4/pedidos")] = (200, [])
+    api.respostas[("GET", "/abrigos/4/estoque")] = (200, [])
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    api.respostas[("GET", "/itens/grupos")] = (200, GRUPOS)
+
+
+def test_estoque_do_abrigo_traz_embutidas_as_saidas_e_o_null_quando_a_api_falha(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api_do_abrigo_4(api, (200, SAIDAS))
+    assert dados_do_estoque(cli.get("/brasil/abrigo/4/estoque").get_data(as_text=True))["saidas"] == SAIDAS
+    assert ("GET", "/abrigos/4/saidas", 9) in [c[:3] for c in api.chamadas]
+    api_do_abrigo_4(api, (503, {"detail": "fora"}))
+    dados = dados_do_estoque(cli.get("/brasil/abrigo/4/estoque").get_data(as_text=True))
+    assert "saidas" in dados and dados["saidas"] is None
+
+
+@pytest.mark.parametrize("papel,url,destino,texto", [
+    ("gestor_abrigo", "/brasil/abrigo/4/estoque", "/brasil/abrigo", "Meus abrigos"),
+    ("gestor_regional", "/brasil/centros/8/estoque", "/brasil/regional", "Minha região"),
+    ("admin", "/brasil/centros/8/estoque", "/brasil/admin", "Rotina")])
+def test_o_link_de_volta_do_estoque_leva_cada_perfil_para_a_sua_tela(front, logar, papel, url, destino, texto):
+    import re
+    cli, api = front
+    entrar_no_centro(cli, api, logar, papel)
+    api_do_abrigo_4(api, (200, SAIDAS))
+    html = cli.get(url).get_data(as_text=True)
+    assert re.search(VOLTAR, html).groups() == (destino, texto)

@@ -3,12 +3,13 @@
 {% block leaflet %}{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
-  <p style="margin-bottom:16px"><a class="voltar" href="{{ url_for('brasil.abrigo') }}">‹ Meus abrigos</a></p>
+  <p style="margin-bottom:16px"><a class="voltar" href="{{ volta.url }}">‹ {{ volta.nome }}</a></p>
   <div class="pagina-cabeca">
     <h1>Estoque</h1>
     <p>{{ a.nome }}. Marque o que falta e o que sobra, com a quantidade aproximada.</p>
   </div>
   {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
+  {% if dados.centro and not a.ativo %}<p class="aviso info" style="margin-bottom:12px">Centro inativo: ele não manda e não abre pedido. O que já está a caminho chega normalmente.</p>{% endif %}
   <p class="aviso" id="msg" role="alert" hidden></p>
   <div class="estoque" id="estoque"><p class="dica">Carregando…</p></div>
 </div></div>

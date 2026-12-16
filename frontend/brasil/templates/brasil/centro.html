@@ -1,0 +1,18 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}{{ 'Editar centro' if editar else 'Novo centro' }} · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p style="margin-bottom:16px"><a class="voltar" href="{{ volta.url }}">‹ {{ volta.nome }}</a></p>
+  <div id="etapas"></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script id="br-centro" type="application/json">{{ editar|tojson }}</script>
+<script type="module">
+import { iniciarCentro } from "{{ url_for('brasil.static', filename='centro.js') }}";
+iniciarCentro(document.getElementById("etapas"), { volta: "{{ volta.url }}",
+  editar: JSON.parse(document.getElementById("br-centro").textContent) });
+</script>
+{% endblock %}

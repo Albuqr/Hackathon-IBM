@@ -36,6 +36,12 @@ PEDIDO_A_CAMINHO = {"id": 11, "abrigo_id": 1, "abrigo_nome": "Ginásio Fictício
 PEDIDO_DO_REGIONAL = {**PEDIDO_A_CAMINHO, "fonte_tipo": "doador", "fonte_abrigo_id": None, "fonte_nome": "Doador Ficticio",
                       "fonte": "Doador: Doador Ficticio"}
 PEDIDO_DO_GESTOR = {**PEDIDO_A_CAMINHO, "fonte": "Doador: Doador Ficticio"}
+# Centros de distribuição (ADR 0013): o resumo do centro e as saídas (em ASCII: o tojson escapa o resto)
+CENTRO = {"id": 1, "nome": "Centro Ficticio Norte", "endereco": "Rua do Centro, 10", "lat": -30.03, "lon": -51.22,
+          "municipio_ibge": 4314902, "municipio": "Porto Alegre", "uf": "RS", "ativo": True, "necessidades": [], "sobras": [],
+          "visao": None}
+SAIDA = {"item_nome": "Agua Ficticia", "unidade": "litros", "quantidade": 200, "enviado_em": "2026-12-15T10:00:00+00:00",
+         "destino": "Outro abrigo da região"}
 RECEBIDO = {"pedido": {**PEDIDO_DO_GESTOR, "estado": "recebido"}, "item_agora": {"status": "ok", "quantidade": None}}
 
 
@@ -75,6 +81,8 @@ def navegador(front, logar, monkeypatch, tmp_path):
     api.respostas[("GET", "/regional/pedidos")] = (200, [PEDIDO_DO_REGIONAL])
     # a ApiFalsa casa por prefixo: o mais específico primeiro; "/abrigos/1" é o que a varredura abre (<int:aid> vira 1)
     api.respostas[("POST", "/abrigos/x1/pedidos/x1/receber")] = (200, RECEBIDO)
+    api.respostas[("GET", "/abrigos/1/saidas")] = (200, [SAIDA])
+    api.respostas[("GET", "/centros/1")] = (200, CENTRO)
     api.respostas[("GET", "/abrigos/1/pedidos")] = (200, [PEDIDO_DO_GESTOR])
     api.respostas[("GET", "/abrigos/1/estoque")] = (200, [])
     api.respostas[("GET", "/abrigos/1")] = (200, {"id": 1, "nome": "Ginásio Fictício"})
@@ -147,6 +155,29 @@ def test_a_varredura_viu_os_pedidos_nas_duas_telas(navegador):
     assert 'id="br-painel"' in textos["GET /brasil/regional como gestor_regional"]
     assert "Doador: Doador Ficticio" in textos.get("GET /brasil/abrigo/<int:aid>/estoque como gestor_abrigo", "")
     assert "item_agora" in textos.get("POST /brasil/acao/pedido_receber", "")
+
+
+@pytest.mark.parametrize("papel", ["gestor_regional", "admin"])
+def test_a_varredura_viu_as_tres_paginas_do_centro_e_as_saidas(navegador, papel):
+    """Sem isto a varredura passaria pelas páginas novas só como 404, e não pelo estoque e as saídas do centro."""
+    respostas, _ = navegador
+
+    def pagina(modelo: str) -> str:
+        # há também um admin do Crisis, sem sessão do Brasil, que só recebe o redirecionamento para entrar
+        achadas = [t for d, t in respostas if re.fullmatch(rf"GET /brasil/centros/{modelo} como {papel}", d)
+                   and "Redirecting..." not in t]
+        assert len(achadas) == 1, modelo
+        return achadas[0]
+
+    pagina("novo")  # a página do formulário entra na varredura
+    assert "Centro Ficticio Norte" in pagina(r"<int:\w+>/editar")
+    estoque = pagina(r"<int:\w+>/estoque")
+    assert 'id="br-estoque"' in estoque and "Agua Ficticia" in estoque
+
+
+def test_a_varredura_viu_as_saidas_no_estoque_do_gestor_do_abrigo(navegador):
+    respostas, _ = navegador
+    assert "Agua Ficticia" in dict(respostas).get("GET /brasil/abrigo/<int:aid>/estoque como gestor_abrigo", "")
 
 
 def test_nenhuma_resposta_ao_navegador_tem_chave_ou_token(navegador):
