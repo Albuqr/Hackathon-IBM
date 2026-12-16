@@ -28,7 +28,7 @@ export function iniciarCentro(raiz, { editar = null, volta }) {
     ajuda: "Use a sua localização estando no centro, ou digite latitude e longitude." });
   const etapaSituacao = {
     nome: "Situação", pergunta: "O centro está funcionando?", ajuda: "Dá para mudar depois, a qualquer momento.",
-    resumo: () => (C.ativo ? "Ativo" : "Inativo"),
+    resumo: () => (C.ativo ? "Ativo" : "Inativo: não manda e não pede"),
     corpo(c, ok) {
       const ativo = el("input", { type: "checkbox", checked: C.ativo, onchange: (e) => { C.ativo = e.target.checked; } });
       const b = continuar();

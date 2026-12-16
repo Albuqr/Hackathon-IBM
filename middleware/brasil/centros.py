@@ -16,7 +16,7 @@ from .cobertura import atribuir, centro_de, coberturas, lugares_visiveis, resumo
 from .config import Config
 
 FORA_DA_COBERTURA = "O centro precisa ficar num município que você cobre. Mude o local ou inclua o município na sua cobertura."
-ASSUMA_ANTES = "Outro Regional também vê este centro. Assuma o centro antes de mudá-lo de município."
+ASSUMA_ANTES = "Outro Regional também vê este centro. Para mudá-lo de município, assuma o centro antes, em Minha região."
 
 SQL_CENTROS = f"SELECT * FROM {LUGARES} WHERE centro ORDER BY nome, id"
 
