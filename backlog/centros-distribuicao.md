@@ -19,3 +19,6 @@ A criação do abrigo mora dentro da rota (`middleware/brasil/abrigos.py`), e a 
 
 **Centro "mais próximo" que troca de Regional ao ser editado**
 Num município que ninguém cobre, o centro aparece para o Regional mais próximo. Se ele muda o ponto dentro do mesmo município, outro Regional pode passar a ser o mais próximo: a edição salva, e a resposta é 404 "Centro não encontrado" (`middleware/brasil/centros.py`, `editar_centro`). Raro, e nada se perde. Decidir se quem editou fica com o centro, como na mudança de município, ou se a tela só avisa que ele mudou de mãos.
+
+**Sobra cortada na lista "De onde vem"**
+A 390 px, um nome comprido corta o fim da opção, que é justamente a sobra ("Centro: Centro de Distribuição … (sobram 50 peças)"); com abrigos de nome comprido acontece igual. Pôr a quantidade na frente ("50 peças · Centro: …") resolve nos dois (`frontend/brasil/static/regional.js`, `formMandar`).
