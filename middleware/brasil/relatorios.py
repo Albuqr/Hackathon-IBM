@@ -24,9 +24,10 @@ PRIORIDADES = ("urgente", "precisa")
 PEDIDOS = ("abertos", "a_caminho", "recebidos")
 FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n")  # começo que uma planilha leria como fórmula
 
+# o "+" tira o índice da chave do agrupamento: com ele o SQLite buscaria cada linha fora de ordem (48 → 23 ms, ADR 0016)
 SQL_NECESSIDADES = (
     "SELECT ai.abrigo_id, i.grupo, ai.status, COUNT(*) FROM abrigo_itens ai JOIN itens i ON i.id = ai.item_id "
-    "WHERE ai.status IN ('urgente','precisa') GROUP BY ai.abrigo_id, i.grupo, ai.status"
+    "WHERE ai.status IN ('urgente','precisa') GROUP BY +ai.abrigo_id, i.grupo, ai.status"
 )
 SQL_PEDIDOS = (
     "SELECT abrigo_id, SUM(estado IN ('aberto','escalado')), SUM(estado = 'a_caminho'), SUM(estado = 'recebido') FROM pedidos "
