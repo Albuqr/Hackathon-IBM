@@ -335,6 +335,63 @@ CREATE TABLE IF NOT EXISTS pedido_cancelamentos (
     cancelado_em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- quais abrigos apareceram numa busca do Regional (ADR 0017); nenhuma rota lê. Uma linha por abrigo distinto
+CREATE TABLE IF NOT EXISTS buscas_abrigados_resultados (
+    busca_id INTEGER NOT NULL REFERENCES buscas_abrigados_log(id),
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    origem TEXT DEFAULT 'brasil',
+    PRIMARY KEY (busca_id, abrigo_id)
+);
+-- a ONG e o abrigo dela (ADR 0018): criado pela ONG, ou trazido com o aceite do gestor. Vínculo atual = encerrado_em nulo;
+-- a linha nunca é apagada. Só ong.abrigos_da_ong e ong.abrigo_da_ong a leem para a ONG
+CREATE TABLE IF NOT EXISTS ong_abrigos (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    relacao TEXT NOT NULL CHECK(relacao IN ('criado','trazido')),
+    desde TEXT NOT NULL,
+    encerrado_em TEXT,
+    origem TEXT DEFAULT 'brasil',
+    CHECK(encerrado_em IS NULL OR relacao = 'trazido')
+);
+-- convites da ONG e, ao mesmo tempo, o registro de quem geriu o quê (ADR 0018); nunca se apaga linha. O código só em hash
+CREATE TABLE IF NOT EXISTS ong_convites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    tipo TEXT NOT NULL CHECK(tipo IN ('gestao','entrada')),
+    abrigo_id INTEGER REFERENCES abrigos(id),
+    email TEXT NOT NULL,
+    codigo_hash TEXT NOT NULL UNIQUE,
+    estado TEXT NOT NULL DEFAULT 'pendente'
+        CHECK(estado IN ('pendente','aceito','recusado','expirado','cancelado','encerrado')),
+    tentativas INTEGER NOT NULL DEFAULT 0 CHECK(tentativas >= 0),
+    criado_em TEXT NOT NULL,
+    expira_em TEXT NOT NULL,
+    resolvido_em TEXT,
+    gestor_id INTEGER REFERENCES users(id),
+    encerrado_em TEXT,
+    encerrado_motivo TEXT CHECK(encerrado_motivo IS NULL OR encerrado_motivo IN ('saiu','trocado_pela_ong')),
+    origem TEXT DEFAULT 'brasil',
+    CHECK(tipo = 'entrada' OR abrigo_id IS NOT NULL)
+);
+-- um pedido da ONG a vários abrigos, de um item (ADR 0018)
+CREATE TABLE IF NOT EXISTS ong_pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    item_id INTEGER NOT NULL REFERENCES itens(id),
+    modo TEXT NOT NULL CHECK(modo IN ('por_abrigo','igual')),
+    total REAL CHECK(total IS NULL OR total > 0),
+    criado_em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- uma parte por abrigo; o pedido normal do abrigo nasce em pedidos._sincronizar
+CREATE TABLE IF NOT EXISTS ong_pedido_partes (
+    ong_pedido_id INTEGER NOT NULL REFERENCES ong_pedidos(id),
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    quantidade REAL NOT NULL CHECK(quantidade > 0),
+    efeito TEXT NOT NULL CHECK(efeito IN ('criado','aumentado','mantido')),
+    origem TEXT DEFAULT 'brasil',
+    PRIMARY KEY (ong_pedido_id, abrigo_id)
+);
 -- índices medidos (ADR 0016): cada um serve as consultas da linha de cima dele. O merge só copia tabelas; o banco unido os
 -- ganha quando a API o abre
 -- o pedido aberto e o que está a caminho de um item (pedidos._sincronizar)

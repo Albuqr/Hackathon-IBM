@@ -388,3 +388,48 @@ def test_ident_valida_e_coloca_aspas():
     for ruim in ("a;drop", 'a"b', "1abc", "", "a b", "a-b", "main.users", "a\n", None):
         with pytest.raises(ValueError):
             _ident(ruim)
+
+
+def test_tabelas_da_busca_do_regional_e_da_ong_entram_no_merge_remapeadas(bancos):
+    """ADR 0017 e 0018: as cinco tabelas do lote 2 sobrevivem ao merge, com cada id apontando para a linha certa, inclusive
+    as de chave composta; o fim do vínculo (`encerrado_em`) chega igual."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    for nome in ("Criado pela ONG", "Trazido que saiu"):  # ids 1 e 2
+        b.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (4, ?, -30, -51, 10, 'temporario')",
+                  (nome,))
+    item = b.execute("""INSERT INTO itens (nome, nome_busca, grupo, unidade, criado_por)
+                        VALUES ('Fraldas', 'fraldas', 'sustento', 'pacotes', 4)""").lastrowid
+    b.execute("INSERT INTO buscas_abrigados_log (user_id, consulta, buscado_em, resultados) VALUES (4, 'joana reis', 't', 1)")
+    b.execute("INSERT INTO buscas_abrigados_resultados (busca_id, abrigo_id) VALUES (1, 2)")
+    b.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (1, 3, 'criado', 'd1')")  # 3: Ana, 7 no Crisis
+    b.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde, encerrado_em) VALUES (2, 3, 'trazido', 'd2', 'fim')")
+    b.execute("""INSERT INTO ong_convites (ong_id, tipo, abrigo_id, email, codigo_hash, estado, criado_em, expira_em, gestor_id)
+                 VALUES (3, 'gestao', 1, 'gestor@br.org', 'hash1', 'aceito', 'c', 'e', 4)""")
+    b.execute("INSERT INTO ong_pedidos (ong_id, item_id, modo, criado_em) VALUES (3, ?, 'por_abrigo', 'p')", (item,))  # id 1
+    b.execute("INSERT INTO ong_pedido_partes (ong_pedido_id, abrigo_id, quantidade, efeito) VALUES (1, 1, 5, 'criado')")
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem abrigo, busca e pedido da ONG com id 1: os do Brasil ganham outros ids
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Lonas', 'lonas', 'estrutura_ativos', 'unidades')")
+    c.execute("INSERT INTO buscas_abrigados_log (user_id, consulta, buscado_em, resultados) VALUES (7, 'do crisis', 't', 0)")
+    c.execute("INSERT INTO ong_pedidos (ong_id, item_id, modo, criado_em) VALUES (7, 1, 'por_abrigo', 'p')")
+    c.commit(); c.close()
+    rel = unir(crisis, brasil)
+    assert [rel[t] for t in ("buscas_abrigados_resultados", "ong_abrigos", "ong_convites", "ong_pedidos", "ong_pedido_partes")] == [
+        1, 2, 1, 1, 1]
+    [(g,)] = linhas(crisis, "SELECT id FROM users WHERE email='gestor@br.org'")
+    [(criado,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Criado pela ONG'")
+    [(saiu,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Trazido que saiu'")
+    [(fraldas,)] = linhas(crisis, "SELECT id FROM itens WHERE nome_busca='fraldas'")
+    [(busca,)] = linhas(crisis, "SELECT id FROM buscas_abrigados_log WHERE consulta='joana reis'")
+    [(pedido,)] = linhas(crisis, "SELECT id FROM ong_pedidos WHERE item_id=?", fraldas)
+    assert len({g, criado, saiu, busca, pedido}) > 1 and 1 not in (criado, busca, pedido)
+    assert linhas(crisis, "SELECT busca_id, abrigo_id FROM buscas_abrigados_resultados") == [(busca, saiu)]
+    assert linhas(crisis, "SELECT abrigo_id, ong_id, relacao, encerrado_em FROM ong_abrigos ORDER BY desde") == [
+        (criado, 7, "criado", None), (saiu, 7, "trazido", "fim")]
+    assert linhas(crisis, "SELECT ong_id, abrigo_id, gestor_id, estado FROM ong_convites") == [(7, criado, g, "aceito")]
+    assert linhas(crisis, "SELECT ong_id FROM ong_pedidos WHERE id=?", pedido) == [(7,)]
+    assert linhas(crisis, "SELECT ong_pedido_id, abrigo_id, quantidade FROM ong_pedido_partes") == [(pedido, criado, 5)]
