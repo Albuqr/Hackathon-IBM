@@ -9,6 +9,7 @@ Uso: BRASIL_DB_PATH=data/brasil-e2e.db BRASIL_DEV_LOGIN=1 CRISIS_MODO_DEV=1 pyth
 Recusa rodar sem BRASIL_DB_PATH explícito, para nunca misturar com dados reais.
 """
 import os
+import random
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -179,6 +180,116 @@ ABRIGOS_TESTE = [
      "lat": -30.08, "lon": -51.38, "capacidade": 30, "tipo": "temporario", "sensivel": False, "crises": [],
      "chegadas": [], "estoque": [("colchoes", "urgente", 15)]},
 ]
+
+
+# ── gerador de pessoas e abrigos extras (demo cheia) ──────────────────
+# Determinístico (Random(42)): nomes = primeiro nome + palavra-marca + sobrenome, sempre com "Fictício/Fictícia",
+# "Exemplo" ou "Teste". Nenhum CPF. Primeiros nomes e sobrenomes das entradas escritas à mão (e "Joana", "Maria")
+# ficam de fora das listas: testes e E2E procuram por eles, e a busca não pode achar um homônimo.
+_HOMENS = ["Adriano", "Alberto", "André", "Arthur", "Bruno", "Caio", "Danilo", "Diego", "Eduardo", "Fábio", "Felipe",
+           "Gabriel", "Gustavo", "Henrique", "Igor", "Jonas", "Leandro", "Marcelo", "Mateus", "Nelson", "Otávio",
+           "Paulo", "Rafael", "Renato", "Samuel", "Vítor", "Wagner"]
+_MULHERES = ["Adriana", "Aline", "Bianca", "Camila", "Carla", "Daniela", "Eliane", "Fernanda", "Gabriela", "Heloísa",
+             "Isabela", "Jéssica", "Karina", "Letícia", "Luana", "Mariana", "Natália", "Patrícia", "Priscila",
+             "Raquel", "Sabrina", "Tatiane", "Vanessa", "Viviane"]
+_SOBRENOMES = ["Almeida", "Azevedo", "Batista", "Cardoso", "Carvalho", "Correia", "Duarte", "Freitas", "Gomes", "Lopes",
+               "Machado", "Medeiros", "Monteiro", "Nascimento", "Oliveira", "Pereira", "Rocha", "Teixeira", "Vargas",
+               "Vieira"]
+_MARCAS = ["Fictício", "Exemplo", "Teste"]  # "Fictício" concorda com o gênero (Fictícia)
+_NEC_ADULTO = [("idoso", 0.12), ("deficiencia", 0.06), ("saude", 0.10)]  # só valores de abrigados.NECESSIDADES
+SEMENTE_PESSOAS = 42
+
+
+def _nome(rng, homem: bool, marca: str, sobrenome: str) -> str:
+    primeiro = rng.choice(_HOMENS if homem else _MULHERES)
+    return f"{primeiro} {'Fictícia' if marca == 'Fictício' and not homem else marca} {sobrenome}"
+
+
+def gerar_chegadas(rng, presentes: int, dias_max: int = 9, taxa_saida: float = 0.15) -> list:
+    """Chegadas fictícias no formato de ABRIGOS_TESTE ("chegadas"): famílias (mãe e 1 a 3 filhos, às vezes um avô ou
+    avó) e pessoas sozinhas, somando `presentes` pessoas que seguem no abrigo; além delas, quem já saiu (taxa_saida)."""
+    chegadas, falta = [], presentes
+    while falta > 0:
+        marca, sobrenome = rng.choice(_MARCAS), rng.choice(_SOBRENOMES)
+        dias = rng.randint(1, dias_max)
+        # só sai quem chegou há mais de 1 dia: a saída vem depois da entrada
+        saiu = rng.randint(0, dias - 1) if dias > 1 and rng.random() < taxa_saida else None
+        if rng.random() < 0.55 and falta >= 2:  # família
+            mae = _nome(rng, False, marca, sobrenome)
+            membros = [(mae, _nome(rng, False, marca, sobrenome), ["gestante"] if rng.random() < 0.12 else [], dias, saiu)]
+            for _ in range(min(rng.randint(1, 3), falta - 1)):
+                membros.append((_nome(rng, rng.random() < 0.5, marca, sobrenome), mae,
+                                ["saude"] if rng.random() < 0.08 else [], dias, saiu))
+            if rng.random() < 0.2 and len(membros) < falta:
+                membros.append((_nome(rng, rng.random() < 0.5, marca, sobrenome), _nome(rng, False, marca, sobrenome),
+                                ["idoso"], dias, saiu))
+            chegadas.append(membros)
+        else:
+            nec = [n for n, p in _NEC_ADULTO if rng.random() < p]
+            chegadas.append([(_nome(rng, rng.random() < 0.5, marca, sobrenome), _nome(rng, False, marca, sobrenome),
+                              nec, dias, saiu)])
+        if saiu is None:
+            falta -= len(chegadas[-1])
+    return chegadas
+
+
+_ESTOQUES = [  # (item, status possíveis, faixa de quantidade); "ok" e "sobrando" não abrem pedido
+    ("agua", ("urgente", "precisa", "ok", "sobrando"), (100, 800)),
+    ("cesta basica", ("precisa", "ok", "sobrando"), (10, 80)),
+    ("alimentos", ("urgente", "precisa", "ok"), (50, 400)),
+    ("colchoes", ("urgente", "precisa", "ok", "sobrando"), (10, 80)),
+    ("cobertores", ("urgente", "precisa", "ok", "sobrando"), (20, 120)),
+    ("roupas", ("precisa", "ok", "sobrando"), (20, 200)),
+    ("ferramentas", ("precisa", "ok"), (5, 30)),
+    ("equipe de saude", ("precisa", "ok"), (1, 4)),
+    ("bombeiros", ("precisa",), (1, 3)),
+    ("ambulancia", ("precisa", "ok"), (1, 2)),
+    ("gasolina", ("precisa", "ok", "sobrando"), (20, 100)),
+    ("diesel", ("precisa", "ok"), (20, 100)),
+]
+
+
+def _estoque(rng, quantos: int) -> list:
+    return [(item, rng.choice(status), rng.randint(*faixa)) for item, status, faixa in rng.sample(_ESTOQUES, quantos)]
+
+
+# abrigos extras, espalhados pelo RS: (nome, município, lat, lon, capacidade, tipo, pessoas presentes)
+_EXTRAS = [
+    ("Salão Paroquial Fictício do Menino Deus", "Porto Alegre", -30.0510, -51.2150, 20, "temporario", 12),
+    ("Centro Comunitário de Teste da Restinga", "Porto Alegre", -30.1400, -51.1450, 35, "temporario", 22),
+    ("Escola Exemplo da Zona Norte", "Porto Alegre", -29.9900, -51.1300, 20, "temporario", 15),
+    ("Ginásio Fictício do Mathias Velho", "Canoas", -29.9200, -51.2000, 25, "temporario", 18),
+    ("Igreja Exemplo de Canoas", "Canoas", -29.9000, -51.1700, 10, "temporario", 8),
+    ("Pavilhão de Teste de São Leopoldo", "São Leopoldo", -29.7600, -51.1470, 30, "permanente", 20),
+    ("Escola Fictícia de Novo Hamburgo", "Novo Hamburgo", -29.6880, -51.1300, 20, "temporario", 14),
+    ("Clube Exemplo de Guaíba", "Guaíba", -30.1130, -51.3250, 15, "temporario", 10),
+    ("Centro Comunitário Fictício de Eldorado do Sul", "Eldorado do Sul", -30.0850, -51.6150, 15, "temporario", 9),
+    ("Ginásio de Teste de Esteio", "Esteio", -29.8610, -51.1790, 20, "permanente", 12),
+    ("Escola Exemplo de Sapucaia do Sul", "Sapucaia do Sul", -29.8280, -51.1450, 15, "temporario", 10),
+    ("Salão Fictício de Gravataí", "Gravataí", -29.9440, -50.9920, 20, "temporario", 14),
+    ("Abrigo de Teste de Viamão", "Viamão", -30.0810, -51.0230, 10, "permanente", 6),
+]
+# quem entra além do que está escrito à mão: (nome do abrigo escrito à mão, nova capacidade, pessoas presentes a mais)
+_REFORCOS = [("Ginásio da Escola Estadual Fictícia", 80, 25), ("Ginásio Municipal de Teste", 60, 15)]
+
+
+def _completar_abrigos_de_teste():
+    """Soma ao ABRIGOS_TESTE os extras acima e as pessoas geradas dos dois abrigos maiores (as escritas à mão ficam)."""
+    rng = random.Random(SEMENTE_PESSOAS)
+    for a in ABRIGOS_TESTE:
+        for nome, capacidade, mais in _REFORCOS:
+            if a["nome"] == nome:
+                a["capacidade"] = capacidade
+                a["chegadas"] = a["chegadas"] + gerar_chegadas(rng, mais)
+    for i, (nome, cidade, lat, lon, capacidade, tipo, presentes) in enumerate(_EXTRAS):
+        ABRIGOS_TESTE.append({
+            "gestor": "gestor" if i % 2 == 0 else "gestor2", "nome": nome, "endereco": f"Rua Fictícia, {100 + 37 * i} – {cidade}",
+            "lat": lat, "lon": lon, "capacidade": capacidade, "tipo": tipo, "sensivel": False,
+            "crises": ["teste-poa-4"] if cidade == "Porto Alegre" else [],
+            "chegadas": gerar_chegadas(rng, presentes), "estoque": _estoque(rng, rng.randint(3, 6))})
+
+
+_completar_abrigos_de_teste()
 
 
 def abrigos_teste(cfg, agora) -> dict:
