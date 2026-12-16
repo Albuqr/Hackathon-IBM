@@ -1,5 +1,6 @@
 """Semeia crises e convites fixos no brasil.db para o E2E (frontend/brasil/tests/e2e/app.spec.mjs),
 e abrigos, pessoas e estoque fictícios dos gestores de teste `gestor` e `gestor2` (ADRs 0005–0007),
+as ONGs de teste `ong` e `ong2` com seus abrigos e um convite de gestão (ADR 0018),
 e os Gestores Regionais de teste `regional`, `regional2` (confirmados) e `regional_pendente` (ADR 0010),
 com o abrigo sensível de Canoas aprovado só para `regional` (ADR 0011), um centro de distribuição do `regional`
 (ADR 0013), e pedidos em cada estado (ADR 0012).
@@ -61,10 +62,12 @@ def main():
     regionais_teste(cfg)
     centro = centro_teste(cfg)  # depois dos Regionais: quem cria precisa cobrir o município
     pedidos_teste(cfg, centro)  # depois dos Regionais: quem envia e escala precisa ver o abrigo
+    ong = ong_teste(cfg, agora)  # depois de abrigos_teste: o abrigo trazido é de um gestor
     print(f"semeado: {rel['gravadas']} crises em {cfg.db_path}")
     # só contagens: nunca nomes de pessoas abrigadas (ADR 0006)
     print("abrigos: {abrigos}, pessoas: {pessoas} ({presentes} presentes), famílias: {familias}, "
           "itens de estoque: {estoque}".format(**resumo))
+    print("ONG: {ongs} contas, {abrigos_da_ong} abrigos, {convites} convite pendente, {presentes} pessoas presentes".format(**ong))
 
 
 COBERTURA_TESTE = {"regional": (4314902, 4304606), "regional2": (4304606, 4307708)}  # POA e Canoas; Canoas e Esteio
@@ -180,57 +183,72 @@ ABRIGOS_TESTE = [
 
 def abrigos_teste(cfg, agora) -> dict:
     """Recria os abrigos de teste de `gestor` e `gestor2` (todos os abrigos desses dois, só deles), não verificados.
-    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores, e os centros do
-    `regional`, que centro_teste recria. Devolve só contagens."""
-    import json
+    Idempotente: apaga antes pedidos, estoque, pessoas, famílias, vínculos e abrigos desses gestores, os centros do
+    `regional`, que centro_teste recria, e tudo da ONG de teste (ADR 0018: as quatro tabelas `ong_*` e os abrigos de `ong`
+    e `ong2`, que ong_teste recria; as linhas de `ong_abrigos` apontam para abrigos dos gestores, então saem primeiro).
+    Devolve só contagens."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    from .abrigados import nome_busca
-    from .abrigos import local
     gestores = {p: rotas.dev_usuario(p)["id"] for p in ("gestor", "gestor2")}
     conn = db.conectar(cfg)
     try:
-        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"])
-        conn.execute("""DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l
-                        ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN (?,?,?))""", ids)
-        conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))
-                        OR fonte_abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))""", ids + ids)
+        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"], *(rotas.dev_usuario(p)["id"] for p in ONGS_TESTE))
+        marcas = ",".join("?" * len(ids))
+        lugares = f"SELECT id FROM vista_lugares WHERE gestor_id IN ({marcas})"
+        # a ONG primeiro: partes, pedidos, convites e vínculos apontam para abrigos e itens
+        conn.execute(f"DELETE FROM ong_pedido_partes WHERE abrigo_id IN ({lugares}) OR ong_pedido_id IN "
+                     f"(SELECT id FROM ong_pedidos WHERE ong_id IN ({marcas}))", ids + ids)
+        conn.execute(f"DELETE FROM ong_pedidos WHERE ong_id IN ({marcas})", ids)
+        conn.execute(f"DELETE FROM ong_convites WHERE ong_id IN ({marcas}) OR abrigo_id IN ({lugares})", ids + ids)
+        conn.execute(f"DELETE FROM ong_abrigos WHERE ong_id IN ({marcas}) OR abrigo_id IN ({lugares})", ids + ids)
+        conn.execute(f"""DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l
+                        ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))""", ids)
+        conn.execute(f"DELETE FROM pedidos WHERE abrigo_id IN ({lugares}) OR fonte_abrigo_id IN ({lugares})", ids + ids)
         for tabela in ("abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
                        "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
-            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))", t=tabela), ids)
-        conn.execute("DELETE FROM abrigos WHERE gestor_id IN (?,?,?)", ids)
+            conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN (" + lugares + ")", t=tabela), ids)
+        conn.execute(f"DELETE FROM abrigos WHERE gestor_id IN ({marcas})", ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
         for a in ABRIGOS_TESTE:
-            lugar = local(a["lat"], a["lon"])
-            aid = conn.execute(
-                """INSERT INTO abrigos (gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo,
-                   sensivel, verificado, criado_em) VALUES (?,?,?,?,?,?,?,?,?,1,?,0,?)""",
-                (gestores[a["gestor"]], a["nome"], a["endereco"], a["lat"], a["lon"], lugar["municipio_ibge"], lugar["uf"],
-                 a["capacidade"], a["tipo"], int(a["sensivel"]), (agora - timedelta(days=6)).isoformat())).lastrowid
-            resumo["abrigos"] += 1
-            conn.executemany("INSERT INTO abrigo_crises (abrigo_id, crisis_id) VALUES (?,?)",
-                             [(aid, c) for c in a["crises"] if conn.execute("SELECT 1 FROM crises WHERE id=?", (c,)).fetchone()])
-            for chegada in a["chegadas"]:
-                familia = None
-                if len(chegada) > 1:
-                    familia = conn.execute("INSERT INTO familias (abrigo_id) VALUES (?)", (aid,)).lastrowid
-                    resumo["familias"] += 1
-                for nome, mae, nec, dias, saiu in chegada:
-                    saida = (agora - timedelta(days=saiu)).isoformat(timespec="seconds") if saiu is not None else None
-                    conn.execute(
-                        """INSERT INTO abrigados (abrigo_id, familia_id, nome, nome_mae, cpf, nome_busca, entrada_em, saida_em,
-                           necessidades) VALUES (?,?,?,?,NULL,?,?,?,?)""",
-                        (aid, familia, nome, mae, nome_busca(nome), (agora - timedelta(days=dias)).isoformat(timespec="seconds"),
-                         saida, json.dumps(nec)))
-                    resumo["pessoas"] += 1
-                    resumo["presentes"] += saida is None
-            conn.commit()  # pedidos.gravar abre a própria transação
-            for item, status, qtd in a["estoque"]:  # itens da lista base (db.ESQUEMA), pelo nome_busca
-                # como o gestor marcaria: Urgente/Precisa com quantidade já abre o pedido (ADR 0012)
-                _gravar(conn, aid, _item_id(conn, item), status, qtd)
-                resumo["estoque"] += 1
+            _criar_abrigo(conn, gestores[a["gestor"]], a, agora, resumo)
         return resumo
     finally:
         conn.close()
+
+
+def _criar_abrigo(conn, gestor_id: int, a: dict, agora, resumo: dict) -> int:
+    """Insere um abrigo de teste com as pessoas e o estoque de `a`, somando em `resumo`. Devolve o id."""
+    import json
+    from .abrigados import nome_busca
+    from .abrigos import local
+    lugar = local(a["lat"], a["lon"])
+    aid = conn.execute(
+        """INSERT INTO abrigos (gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo,
+           sensivel, verificado, criado_em) VALUES (?,?,?,?,?,?,?,?,?,1,?,0,?)""",
+        (gestor_id, a["nome"], a["endereco"], a["lat"], a["lon"], lugar["municipio_ibge"], lugar["uf"],
+         a["capacidade"], a["tipo"], int(a["sensivel"]), (agora - timedelta(days=6)).isoformat())).lastrowid
+    resumo["abrigos"] += 1
+    conn.executemany("INSERT INTO abrigo_crises (abrigo_id, crisis_id) VALUES (?,?)",
+                     [(aid, c) for c in a["crises"] if conn.execute("SELECT 1 FROM crises WHERE id=?", (c,)).fetchone()])
+    for chegada in a["chegadas"]:
+        familia = None
+        if len(chegada) > 1:
+            familia = conn.execute("INSERT INTO familias (abrigo_id) VALUES (?)", (aid,)).lastrowid
+            resumo["familias"] += 1
+        for nome, mae, nec, dias, saiu in chegada:
+            saida = (agora - timedelta(days=saiu)).isoformat(timespec="seconds") if saiu is not None else None
+            conn.execute(
+                """INSERT INTO abrigados (abrigo_id, familia_id, nome, nome_mae, cpf, nome_busca, entrada_em, saida_em,
+                   necessidades) VALUES (?,?,?,?,NULL,?,?,?,?)""",
+                (aid, familia, nome, mae, nome_busca(nome), (agora - timedelta(days=dias)).isoformat(timespec="seconds"),
+                 saida, json.dumps(nec)))
+            resumo["pessoas"] += 1
+            resumo["presentes"] += saida is None
+    conn.commit()  # pedidos.gravar abre a própria transação
+    for item, status, qtd in a["estoque"]:  # itens da lista base (db.ESQUEMA), pelo nome_busca
+        # como o gestor marcaria: Urgente/Precisa com quantidade já abre o pedido (ADR 0012)
+        _gravar(conn, aid, _item_id(conn, item), status, qtd)
+        resumo["estoque"] += 1
+    return aid
 
 
 def _item_id(conn, nome_busca: str) -> int:
@@ -241,6 +259,59 @@ def _gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float |
     """Marca o estoque como a rota marcaria e confirma: pedidos.gravar não faz commit."""
     pedidos.gravar(conn, abrigo_id, item_id, status, quantidade)
     conn.commit()
+
+
+# ── a ONG e seus abrigos (ADR 0018) ──
+ONGS_TESTE = ("ong", "ong2")
+# o código do convite de teste só existe aqui e no WALKTHROUGH; no banco fica o SHA-256 (como manda o desenho)
+CODIGO_CONVITE_TESTE = "7KQM-2WXP-4DNF"
+# abrigos criados pela ONG: nascem sem gestor (gestor_id = a própria ONG), não verificados, em Porto Alegre
+ONG_ABRIGOS_TESTE = [
+    {"ong": "ong", "nome": "Abrigo da ONG Sem Gestor de Teste", "endereco": "Rua Fictícia, 300 – Porto Alegre",
+     "lat": -30.01, "lon": -51.2, "capacidade": 25, "tipo": "temporario", "sensivel": False, "crises": [],
+     "chegadas": [  # 3 presentes, 2 com necessidade especial: a ONG vê "menos de 5"
+         [("Helena Exemplo Prado", "Rita Exemplo Prado", ["idoso"], 2, None),
+          ("Tiago Fictício Prado", "Helena Exemplo Prado", [], 2, None)],
+         [("Nair Teste Souza", "Cida Teste Souza", ["deficiencia"], 1, None)]],
+     "estoque": []},
+    {"ong": "ong2", "nome": "Abrigo da Segunda ONG de Teste", "endereco": "Avenida Fictícia, 400 – Porto Alegre",
+     "lat": -30.06, "lon": -51.16, "capacidade": 20, "tipo": "temporario", "sensivel": False, "crises": [],
+     "chegadas": [], "estoque": []},
+]
+ONG_TRAZIDO_TESTE = "Ginásio Municipal de Teste"  # abrigo de `gestor2` que entrou na ONG `ong`; o gestor continua o gestor
+ONG_CONVITE_EMAIL = "gestor@teste.brasil"  # o convite de gestão pendente do abrigo sem gestor
+
+
+def ong_teste(cfg, agora) -> dict:
+    """ADR 0018: `ong` com um abrigo criado por ela, sem gestor (com um convite de gestão pendente para `gestor`, código
+    CODIGO_CONVITE_TESTE) e um abrigo de `gestor2` que entrou (trazido); `ong2` com um abrigo seu, para provar o isolamento.
+    A limpeza é de abrigos_teste (as tabelas `ong_*` saem antes dos abrigos); aqui só se grava, direto nas tabelas. Devolve
+    só contagens."""
+    import hashlib
+    from . import rotas  # cria os usuários de teste como o dev-login faria
+    ong = {p: rotas.dev_usuario(p)["id"] for p in ONGS_TESTE}
+    conn = db.conectar(cfg)
+    try:
+        resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
+        criado = {}
+        for a in ONG_ABRIGOS_TESTE:
+            aid = _criar_abrigo(conn, ong[a["ong"]], a, agora, resumo)  # gestor_id = a ONG: "sem gestor"
+            conn.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (?,?,'criado',?)",
+                         (aid, ong[a["ong"]], agora.isoformat()))
+            criado[a["ong"]] = aid
+        trazido = conn.execute("SELECT id FROM vista_abrigos WHERE nome=? AND gestor_id=?",
+                               (ONG_TRAZIDO_TESTE, rotas.dev_usuario("gestor2")["id"])).fetchone()["id"]
+        conn.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (?,?,'trazido',?)",
+                     (trazido, ong["ong"], agora.isoformat()))
+        hash_ = hashlib.sha256(CODIGO_CONVITE_TESTE.replace("-", "").upper().encode()).hexdigest()
+        conn.execute("""INSERT INTO ong_convites (ong_id, tipo, abrigo_id, email, codigo_hash, estado, criado_em, expira_em)
+                        VALUES (?,'gestao',?,?,?,'pendente',?,?)""",
+                     (ong["ong"], criado["ong"], ONG_CONVITE_EMAIL, hash_, agora.isoformat(),
+                      (agora + timedelta(days=7)).isoformat()))
+        conn.commit()
+        return {"ongs": len(ONGS_TESTE), "abrigos_da_ong": resumo["abrigos"] + 1, "convites": 1, "presentes": resumo["presentes"]}
+    finally:
+        conn.close()
 
 
 CENTRO_TESTE = {"nome": "Centro de Distribuição de Teste", "endereco": "Rua Fictícia, 900 – Canoas", "lat": -29.93, "lon": -51.18}
