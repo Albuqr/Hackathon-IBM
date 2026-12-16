@@ -77,8 +77,8 @@ def regionais_teste(cfg):
     ADR 0011: os dois confirmados dividem Canoas (COBERTURA_TESTE); o pendente não cobre nada. O admin de teste
     aprova o abrigo sensível de APROVACAO_TESTE (recriado por abrigos_teste, sem aprovação)."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    ids = {p: rotas.dev_usuario(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
-    admin = rotas.dev_usuario("admin")["id"]
+    ids = {p: rotas.usuario_teste(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
+    admin = rotas.usuario_teste("admin")["id"]
     conn = db.conectar(cfg)
     try:
         for perfil, uid in ids.items():
@@ -123,7 +123,7 @@ def voluntarios(cfg):
 def convites(cfg, agora):
     """brasil-app AC-016.1: a ONG de teste convida a voluntária de teste para 2 campanhas (convites pendentes)."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    ong, vol = rotas.dev_usuario("ong")["id"], rotas.dev_usuario("voluntario")["id"]
+    ong, vol = rotas.usuario_teste("ong")["id"], rotas.usuario_teste("voluntario")["id"]
     conn = db.conectar(cfg)
     try:
         conn.execute("DELETE FROM campaign_volunteers")
@@ -186,10 +186,10 @@ def abrigos_teste(cfg, agora) -> dict:
     from . import rotas  # cria os usuários de teste como o dev-login faria
     from .abrigados import nome_busca
     from .abrigos import local
-    gestores = {p: rotas.dev_usuario(p)["id"] for p in ("gestor", "gestor2")}
+    gestores = {p: rotas.usuario_teste(p)["id"] for p in ("gestor", "gestor2")}
     conn = db.conectar(cfg)
     try:
-        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"])
+        ids = (*gestores.values(), rotas.usuario_teste("regional")["id"])
         conn.execute("""DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l
                         ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN (?,?,?))""", ids)
         conn.execute("""DELETE FROM pedidos WHERE abrigo_id IN (SELECT id FROM vista_lugares WHERE gestor_id IN (?,?,?))
@@ -251,7 +251,7 @@ def centro_teste(cfg) -> int:
     """ADR 0013: um centro em Canoas, criado (e por isso assumido) pelo `regional`, com sobras e um pedido próprio. Os
     centros dele foram apagados em abrigos_teste. Devolve o id."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    regional = rotas.dev_usuario("regional")
+    regional = rotas.usuario_teste("regional")
     conn = db.conectar(cfg)
     try:
         cid = centros.criar(conn, centros.DadosCentro(**CENTRO_TESTE), regional)
@@ -266,11 +266,11 @@ def pedidos_teste(cfg, centro: int):
     """ADR 0012: pedidos aberto, escalado, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
     INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, quando o estoque foi marcado."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
+    regional, gestor2 = rotas.usuario_teste("regional"), rotas.usuario_teste("gestor2")
     conn = db.conectar(cfg)
     try:
         abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM vista_abrigos WHERE gestor_id IN (?,?)",
-                                                           (rotas.dev_usuario("gestor")["id"], gestor2["id"]))}
+                                                           (rotas.usuario_teste("gestor")["id"], gestor2["id"]))}
         escola, municipal = abrigo["Ginásio da Escola Estadual Fictícia"], abrigo["Ginásio Municipal de Teste"]
         eldorado, casa = abrigo["Escola Fictícia de Eldorado do Sul"], abrigo["Casa de Acolhimento de Teste"]
 

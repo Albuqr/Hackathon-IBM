@@ -184,9 +184,15 @@ def cadastro_regional(d: CadastroRegional):
 
 def dev_usuario(perfil: str):
     """FR-005: cria (se preciso) e devolve o usuário de teste do perfil. A rota só existe com o login de teste
-    (BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1); a semente de teste chama a função direto."""
+    (BRASIL_DEV_LOGIN=1 e CRISIS_MODO_DEV=1)."""
     if not CFG.dev_login or perfil not in USUARIOS_TESTE:
         raise HTTPException(404, "Não encontrado")
+    return usuario_teste(perfil)
+
+
+def usuario_teste(perfil: str):
+    """Cria (se preciso) e devolve o usuário de teste do perfil, sem checar o login de teste: a semente de teste e a
+    demo publicada chamam direto."""
     t = USUARIOS_TESTE[perfil]
     conn = db.conectar(CFG)
     try:
