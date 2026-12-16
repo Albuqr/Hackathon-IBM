@@ -58,6 +58,8 @@ SQL_BUSCA_OUTROS = (
     "WHERE p.nome_busca LIKE ? ESCAPE '\\' AND a.gestor_id != ? AND a.sensivel = 0 AND p.saida_em IS NULL "
     "ORDER BY p.nome_busca, p.id LIMIT ?"
 )
+SQL_NECESSIDADES = ("SELECT n.value, COUNT(DISTINCT p.id) FROM abrigados p, json_each(p.necessidades) n "
+                    "WHERE p.abrigo_id=? AND p.saida_em IS NULL GROUP BY n.value")
 # auditoria da busca entre abrigos (ADR 0008): só gravada; nenhuma rota lê esta tabela
 SQL_BUSCAS_RECENTES = "SELECT COUNT(*) FROM buscas_abrigados_log WHERE user_id=? AND buscado_em > ?"
 SQL_LOG_BUSCA = "INSERT INTO buscas_abrigados_log (user_id, consulta, buscado_em, resultados) VALUES (?,?,?,?)"
@@ -133,6 +135,13 @@ def _pessoa(r) -> dict:
 
 def contar_presentes(conn, abrigo_id: int) -> int:
     return conn.execute("SELECT COUNT(*) FROM abrigados WHERE abrigo_id=? AND saida_em IS NULL", (abrigo_id,)).fetchone()[0]
+
+
+def contar_necessidades(conn, abrigo_id: int) -> dict[str, int]:
+    """Quantas pessoas presentes têm cada necessidade especial; 0 quando ninguém. Só números, nunca as pessoas. O número
+    pequeno identifica: quem o mostra fora do abrigo esconde de 1 a 4 (ADR 0018)."""
+    achadas = dict(tuple(x) for x in conn.execute(SQL_NECESSIDADES, (abrigo_id,)))
+    return {n: achadas.get(n, 0) for n in NECESSIDADES}
 
 
 def presentes_por_abrigo(conn) -> dict[int, int]:

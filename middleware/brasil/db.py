@@ -335,6 +335,50 @@ CREATE TABLE IF NOT EXISTS pedido_cancelamentos (
     cancelado_em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- ONG acima dos abrigos (ADR 0018). O vínculo de hoje: um abrigo fica em no máximo uma ONG, e sair apaga a linha. "Sem gestor" é
+-- calculado: `abrigos.gestor_id` é a própria conta da ONG
+CREATE TABLE IF NOT EXISTS ong_abrigos (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    desde TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- o e-mail é apagado quando o convite termina; do código, só o hash (vazio no tipo 'abrigo'). "Expirado" é calculado na leitura
+CREATE TABLE IF NOT EXISTS ong_convites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    tipo TEXT NOT NULL CHECK(tipo IN ('gestor','abrigo')),
+    email TEXT NOT NULL DEFAULT '',
+    abrigo_id INTEGER REFERENCES abrigos(id),
+    codigo_hash TEXT,
+    estado TEXT NOT NULL DEFAULT 'pendente' CHECK(estado IN ('pendente','aceito','recusado','cancelado')),
+    criado_em TEXT NOT NULL,
+    expira_em TEXT NOT NULL,
+    respondido_por INTEGER REFERENCES users(id),
+    respondido_em TEXT,
+    origem TEXT DEFAULT 'brasil'
+);
+-- só se acrescenta; a última linha 'criou' ou 'entrou' diz como o abrigo chegou à ONG e quem o trouxe
+CREATE TABLE IF NOT EXISTS ong_abrigos_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    acao TEXT NOT NULL CHECK(acao IN ('criou','entrou','saiu','gestor_entrou','gestor_saiu')),
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- o que a ONG pediu, para o gestor ver quem mexeu no item; o pedido de verdade está em `pedidos`
+CREATE TABLE IF NOT EXISTS ong_pedidos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ong_id INTEGER NOT NULL REFERENCES users(id),
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    item_id INTEGER NOT NULL REFERENCES itens(id),
+    status TEXT NOT NULL CHECK(status IN ('urgente','precisa')),
+    quantidade REAL NOT NULL CHECK(quantidade > 0),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 -- índices medidos (ADR 0016): cada um serve as consultas da linha de cima dele. O merge só copia tabelas; o banco unido os
 -- ganha quando a API o abre
 -- o pedido aberto e o que está a caminho de um item (pedidos._sincronizar)

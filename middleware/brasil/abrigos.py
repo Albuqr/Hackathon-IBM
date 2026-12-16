@@ -41,6 +41,9 @@ SQL_LUGARES = "SELECT * FROM vista_lugares ORDER BY nome, id"
 SQL_CENTROS = "SELECT * FROM vista_lugares WHERE centro ORDER BY nome, id"
 SQL_CENTRO_INATIVO = "SELECT 1 FROM vista_lugares WHERE id=? AND centro AND NOT ativo"
 SQL_SENSIVEIS = "SELECT id, nome, municipio_ibge, uf, ativo FROM vista_abrigos WHERE sensivel = 1"
+# abrigo de ONG sem gestor (ADR 0018): até alguém aceitar o convite, o gestor_id é a conta da ONG
+SQL_SEM_GESTOR = ("SELECT 1 FROM ong_abrigos o JOIN vista_abrigos a ON a.id = o.abrigo_id AND a.gestor_id = o.ong_id "
+                  "WHERE o.abrigo_id=?")
 SQL_MUNICIPIO_SENSIVEL = "SELECT municipio_ibge FROM vista_abrigos WHERE id=? AND sensivel=1"
 
 
@@ -88,6 +91,21 @@ def _vincular(conn, abrigo_id: int, ids: list[str]):
     conn.executemany("INSERT INTO abrigo_crises (abrigo_id, crisis_id) VALUES (?,?)", [(abrigo_id, i) for i in ids])
 
 
+def criar(conn, d: DadosAbrigo, gestor_id: int) -> int:
+    """Grava o abrigo e as crises dele e devolve o id. Abre a transação (BEGIN IMMEDIATE); quem chama dá o commit, para a
+    ONG gravar o vínculo junto (ADR 0018)."""
+    lugar = local(d.lat, d.lon)
+    conn.execute("BEGIN IMMEDIATE")
+    crises = _crises_validas(conn, d.crises or [])
+    abrigo_id = conn.execute(
+        """INSERT INTO abrigos (gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (gestor_id, d.nome.strip(), d.endereco.strip(), d.lat, d.lon, lugar["municipio_ibge"], lugar["uf"],
+         d.capacidade, d.tipo, int(d.ativo), int(d.sensivel))).lastrowid
+    _vincular(conn, abrigo_id, crises)
+    return abrigo_id
+
+
 def completo(conn, a: dict) -> dict:
     """Abrigo para a resposta: booleanos, nome do município e crises vinculadas."""
     a = dict(a)
@@ -132,18 +150,11 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.post("/abrigos")
     def criar_abrigo(d: DadosAbrigo, u: dict = Depends(gestor)):
-        lugar = local(d.lat, d.lon)
         conn = conectar()
         try:
-            crises = _crises_validas(conn, d.crises or [])
-            cur = conn.execute(
-                """INSERT INTO abrigos (gestor_id, nome, endereco, lat, lon, municipio_ibge, uf, capacidade, tipo, ativo, sensivel)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (u["id"], d.nome.strip(), d.endereco.strip(), d.lat, d.lon, lugar["municipio_ibge"], lugar["uf"],
-                 d.capacidade, d.tipo, int(d.ativo), int(d.sensivel)))
-            _vincular(conn, cur.lastrowid, crises)
+            abrigo_id = criar(conn, d, u["id"])
             conn.commit()
-            return completo(conn, abrigo_do_gestor(conn, cur.lastrowid, u))
+            return completo(conn, abrigo_do_gestor(conn, abrigo_id, u))
         finally:
             conn.close()
 

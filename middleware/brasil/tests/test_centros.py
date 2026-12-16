@@ -699,6 +699,14 @@ SEM_CENTRO = {
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar"): [("admin", "centro", None)],
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/revogar"): [("admin", "centro", None)],
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/conferir"): [("admin", "centro", None)],
+    # a ONG e o gestor sobre a ONG (ADR 0018): o vínculo só guarda abrigos, então o centro, mesmo com o gestor_id de quem chama, é 404
+    ("GET", "/brasil/ong/abrigos"): [("ong", "nenhum", None)],
+    ("POST", "/brasil/ong/abrigos"): [("ong", "nenhum", NOVO_ABRIGO)],
+    ("POST", "/brasil/ong/abrigos/{abrigo_id}/retirar"): [("ong", "centro", None)],
+    ("POST", "/brasil/ong/abrigos/{abrigo_id}/desativar"): [("ong", "centro", None)],
+    ("GET", "/brasil/gestor/ong"): [("gestor", "nenhum", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/deixar-gestao"): [("gestor", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/sair-da-ong"): [("gestor", "centro", None)],
 }
 # Rotas que podem mostrar um centro (cada uma tem teste próprio acima ou em "nenhuma resposta traz capacidade").
 MOSTRA_CENTRO = {
@@ -730,6 +738,13 @@ NAO_DEVOLVEM_LUGAR = {
     ("GET", "/brasil/usuarios/{uid}"), ("GET", "/brasil/crises"), ("POST", "/brasil/crises/{crisis_id}/inscrever"),
     ("POST", "/brasil/crises/{crisis_id}/cancelar"), ("GET", "/brasil/usuarios/{uid}/inscricoes"),
     ("GET", "/brasil/ingestao/status"),
+    # ONG: só falam de abrigos que o vínculo `ong_abrigos` já guarda, nunca de centro. A situação e o pedido recebem o item
+    # na URL ou no corpo e não cabem no teste acima: o centro fora deles tem teste em test_ong_pedir.py, e o do convite de
+    # abrigo, em test_ong.py.
+    ("GET", "/brasil/ong/municipio"), ("POST", "/brasil/ong/convites"), ("POST", "/brasil/ong/convites/{convite_id}/cancelar"),
+    ("GET", "/brasil/ong/itens"), ("GET", "/brasil/ong/situacao"), ("POST", "/brasil/ong/pedir"),
+    ("POST", "/brasil/gestor/convites/{convite_id}/conferir"), ("POST", "/brasil/gestor/convites/{convite_id}/aceitar"),
+    ("POST", "/brasil/gestor/convites/{convite_id}/recusar"),
 }
 
 
@@ -797,6 +812,9 @@ DIRETAS = {
     ("centros.py", "INTO"): (1, "criar_centro: a linha de `abrigos` e a marca em `centros`, na mesma transação"),
     ("centros.py", "UPDATE"): (1, "editar_centro: depois de centro_de, que só deixa passar centro"),
     ("cobertura.py", "UPDATE"): (1, "verificar: a linha vem de abrigo_do_regional, que recusa o centro com 404"),
+    ("ong.py", "UPDATE"): (3, "aceitar o convite de gestor (troca o gestor e derruba a verificação), deixar a gestão (o gestor "
+                              "volta a ser a ONG) e desativar (só sem gestor): cada uma só chega à linha pelo vínculo `ong_abrigos`, "
+                              "que nunca guarda centro"),
     ("semear_teste.py", "INTO"): (1, "cria os abrigos de teste, que nunca são centro; o centro nasce em centros.criar"),
     ("semear_teste.py", "DELETE FROM"): (1, "recria os abrigos de teste: apaga os de `gestor` e `gestor2` e os centros do `regional`"),
 }

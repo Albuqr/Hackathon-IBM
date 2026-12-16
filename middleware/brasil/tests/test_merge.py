@@ -344,6 +344,69 @@ def test_centros_entram_no_merge_com_id_colidindo_e_o_pedido_que_sai_do_centro_a
     assert linhas(crisis, "PRAGMA foreign_key_check") == []
 
 
+def test_ong_entra_no_merge_com_ids_colidindo_e_o_abrigo_sem_gestor_continua_sem_gestor(bancos):
+    """Contrato F: as quatro tabelas da ONG apontam para os ids novos de usuário, abrigo e item. "Sem gestor" é
+    `gestor_id = ong_id`: os dois ids passam pelo mesmo mapa, então a igualdade sobrevive."""
+    crisis, brasil = bancos
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    # a ONG é a Ana (id 3 no Brasil, id 7 no Crisis, pelo mesmo e-mail)
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (4, 'Abrigo Com Gestor Fictício', -30.03, -51.22, 4314902, 'RS', 80, 'temporario')""")  # id 1
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, municipio_ibge, uf, capacidade, tipo)
+                 VALUES (3, 'Abrigo Sem Gestor Fictício', -30.04, -51.23, 4314902, 'RS', 40, 'temporario')""")  # id 2
+    agua_br = b.execute("SELECT id FROM itens WHERE nome_busca='agua'").fetchone()[0]
+    b.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, desde) VALUES (1, 3, '2026-12-16T10:00:00+00:00')")
+    b.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, desde) VALUES (2, 3, '2026-12-16T10:05:00+00:00')")
+    b.execute("""INSERT INTO ong_convites (ong_id, tipo, email, abrigo_id, codigo_hash, estado, criado_em, expira_em,
+                 respondido_por, respondido_em) VALUES (3, 'gestor', '', 2, 'hash-1', 'recusado',
+                 '2026-12-16T10:06:00+00:00', '2026-12-23T10:06:00+00:00', 4, '2026-12-16T11:00:00+00:00')""")  # id 1
+    b.execute("""INSERT INTO ong_convites (ong_id, tipo, email, abrigo_id, codigo_hash, estado, criado_em, expira_em)
+                 VALUES (3, 'abrigo', 'novo@br.org', NULL, 'hash-2', 'pendente', '2026-12-16T12:00:00+00:00',
+                 '2026-12-23T12:00:00+00:00')""")  # id 2
+    b.execute("""INSERT INTO ong_abrigos_log (ong_id, abrigo_id, acao, por, em)
+                 VALUES (3, 2, 'criou', 3, '2026-12-16T10:05:00+00:00')""")  # id 1
+    b.execute("""INSERT INTO ong_abrigos_log (ong_id, abrigo_id, acao, por, em)
+                 VALUES (3, 2, 'gestor_saiu', 4, '2026-12-16T13:00:00+00:00')""")  # id 2
+    b.execute("""INSERT INTO ong_pedidos (ong_id, abrigo_id, item_id, status, quantidade, em)
+                 VALUES (3, 1, ?, 'precisa', 300, '2026-12-16T14:00:00+00:00')""", (agua_br,))  # id 1
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem abrigos, itens e linhas da ONG com os ids 1 e 2: os do Brasil ganham outros
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis 2',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Lonas', 'lonas', 'estrutura_ativos', 'unidades')")
+    c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Água', 'agua', 'sustento', 'litros')")
+    c.execute("""INSERT INTO ong_convites (ong_id, tipo, email, abrigo_id, codigo_hash, estado, criado_em, expira_em)
+                 VALUES (7, 'abrigo', 'x@crisis.org', NULL, 'hash-do-crisis', 'pendente', '2026-12-01T00:00:00+00:00',
+                 '2026-12-08T00:00:00+00:00')""")
+    c.execute("INSERT INTO ong_abrigos_log (ong_id, abrigo_id, acao, por, em) VALUES (7, 1, 'criou', 7, '2026-12-01T00:00:00+00:00')")
+    c.execute("""INSERT INTO ong_pedidos (ong_id, abrigo_id, item_id, status, quantidade, em)
+                 VALUES (7, 1, 1, 'precisa', 5, '2026-12-01T00:00:00+00:00')""")
+    c.commit(); c.close()
+    rel = unir(crisis, brasil)
+    assert (rel["ong_abrigos"], rel["ong_convites"], rel["ong_abrigos_log"], rel["ong_pedidos"]) == (2, 2, 2, 1)
+    [(com_gestor,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Com Gestor Fictício'")
+    [(sem_gestor,)] = linhas(crisis, "SELECT id FROM abrigos WHERE nome='Abrigo Sem Gestor Fictício'")
+    [(gestor,)] = linhas(crisis, "SELECT id FROM users WHERE email='gestor@br.org'")
+    [(agua_cr,)] = linhas(crisis, "SELECT id FROM itens WHERE nome_busca='agua'")
+    assert (com_gestor, sem_gestor) not in ((1, 2), (2, 1)) and agua_cr != agua_br and gestor != 4
+    assert linhas(crisis, "SELECT abrigo_id, ong_id, desde, origem FROM ong_abrigos ORDER BY desde") == [
+        (com_gestor, 7, "2026-12-16T10:00:00+00:00", "brasil"), (sem_gestor, 7, "2026-12-16T10:05:00+00:00", "brasil")]
+    assert linhas(crisis, "SELECT a.gestor_id FROM abrigos a JOIN ong_abrigos o ON o.abrigo_id = a.id ORDER BY o.desde") == [
+        (gestor,), (7,)]  # o segundo é o "sem gestor": o gestor é a própria ONG
+    assert linhas(crisis, """SELECT ong_id, tipo, email, abrigo_id, estado, respondido_por, respondido_em FROM ong_convites
+                             WHERE codigo_hash IN ('hash-1', 'hash-2') ORDER BY codigo_hash""") == [
+        (7, "gestor", "", sem_gestor, "recusado", gestor, "2026-12-16T11:00:00+00:00"),
+        (7, "abrigo", "novo@br.org", None, "pendente", None, None)]
+    assert linhas(crisis, "SELECT codigo_hash FROM ong_convites WHERE id=1") == [("hash-do-crisis",)]  # a do Crisis fica
+    assert linhas(crisis, "SELECT ong_id, abrigo_id, acao, por FROM ong_abrigos_log WHERE em > '2026-12-02' ORDER BY em") == [
+        (7, sem_gestor, "criou", 7), (7, sem_gestor, "gestor_saiu", gestor)]
+    assert linhas(crisis, "SELECT ong_id, abrigo_id, item_id, status, quantidade FROM ong_pedidos WHERE quantidade = 300") == [
+        (7, com_gestor, agua_cr, "precisa", 300.0)]
+    assert linhas(crisis, "PRAGMA foreign_key_check") == []
+
+
 def test_banco_unido_ganha_as_vistas_quando_a_api_o_abre_e_o_centro_so_aparece_em_vista_lugares(bancos):
     """O merge só cria tabelas: abrir o banco do Crisis pelo db.conectar cria `vista_abrigos` e `vista_lugares`."""
     crisis, brasil = bancos

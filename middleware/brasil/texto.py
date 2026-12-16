@@ -1,6 +1,8 @@
-"""Normalização de nomes, sem depender de outro módulo do Brasil."""
+"""Normalização de nomes e formato de e-mail, sem depender de outro módulo do Brasil."""
 import re
 import unicodedata
+
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def normalizar(nome: str) -> str:

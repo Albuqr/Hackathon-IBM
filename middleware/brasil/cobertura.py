@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import db, malha
 from .abrigados import contar_presentes
-from .abrigos import (PAPEL, SQL_ABRIGO, SQL_LUGAR, SQL_LUGARES, SQL_MUNICIPIO_SENSIVEL, SQL_SENSIVEIS,
+from .abrigos import (PAPEL, SQL_ABRIGO, SQL_LUGAR, SQL_LUGARES, SQL_MUNICIPIO_SENSIVEL, SQL_SEM_GESTOR, SQL_SENSIVEIS,
                       abrigo_do_gestor)
 from .acesso import GEREM_CENTROS, PAPEL_REGIONAL, QUEM_CONFIRMA_REGIONAL, Acesso
 from .aprovacoes import aprovacoes, aprovar, conferir, enderecos_alterados, revogar, revogar_municipios
@@ -33,6 +33,7 @@ from .texto import normalizar
 MUNICIPIOS_POR_REGIONAL = 200
 SUGESTOES = 20
 CENTRO_NAO_ENCONTRADO = "Centro não encontrado"
+SEM_GESTOR = "Este abrigo está sem gestor. Verifique quando a ONG tiver um gestor nele."
 MARGEM_MAPA = 0.05  # graus em volta da região, para os marcadores não ficarem na borda
 
 
@@ -356,11 +357,14 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     @r.post("/regional/abrigos/{abrigo_id}/verificar")
     def verificar(abrigo_id: int, u: dict = Depends(regional)):
         """A verificação de verdade (ADR 0005): libera a busca em todos os abrigos a partir deste (ADR 0009).
-        Verificar de novo não muda a data. Quem verificou fica em `abrigo_verificacoes`."""
+        Verificar de novo não muda a data. Quem verificou fica em `abrigo_verificacoes`. Abrigo de ONG sem gestor não se
+        verifica (409): não há gestor a conferir, e a verificação cairia quando alguém aceitasse o convite (ADR 0018)."""
         conn = db.conectar(cfg)
         try:
             conn.execute("BEGIN IMMEDIATE")
             a, v = abrigo_do_regional(conn, abrigo_id, u)
+            if conn.execute(SQL_SEM_GESTOR, (abrigo_id,)).fetchone():
+                raise HTTPException(409, SEM_GESTOR)
             if not a["verificado"]:
                 agora = datetime.now(timezone.utc).isoformat()
                 conn.execute("UPDATE abrigos SET verificado=1, verificado_em=? WHERE id=?", (agora, abrigo_id))

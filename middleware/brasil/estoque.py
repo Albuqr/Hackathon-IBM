@@ -115,6 +115,20 @@ def grupos() -> list[dict]:
     return [{"id": k, "nome": v} for k, v in GRUPOS.items()]
 
 
+def obter_item(conn, item_id: int) -> dict:
+    """O item da lista compartilhada; inexistente → 404."""
+    r = conn.execute(SQL_ITEM, (item_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Item não encontrado")
+    return _item(r)
+
+
+def procurar_itens(conn, texto: str) -> list[dict]:
+    """Itens cujo nome contém o texto, sem acento, os que começam com ele primeiro. Não cria item."""
+    busca = normalizar(texto)[:80]
+    return [_item(x) for x in conn.execute(SQL_SUGESTOES, (busca, busca, busca, LIMITE_SUGESTOES))] if busca else []
+
+
 def possiveis_duplicados(cfg: Config, conn, nome: str, excluir: int | None = None) -> list[dict]:
     """Pergunta ao agente `itens_duplicados` (regra local; outro provedor cai para o local)."""
     todos = [_item(r) for r in conn.execute(SQL_TODOS) if r["id"] != excluir]
@@ -143,6 +157,21 @@ def _so_necessidade(d: NovoItem) -> int:
     return 0
 
 
+def validar(item: dict, status: str, quantidade: float | None):
+    """O que se pode marcar num item (422 se não pode), para o gestor e para a ONG que pede (ADR 0018). Profissionais e
+    veículos: só Urgente/Precisa e com quantos precisa. Os outros: qualquer status, quantidade aproximada opcional. Zero
+    digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor."""
+    if item["so_necessidade"]:
+        if status not in pedidos.PRECISA:
+            raise HTTPException(422, SO_PEDIDO_MSG)
+        if quantidade is None or quantidade <= 0:
+            raise HTTPException(422, QUANTOS_MSG)
+    if quantidade == 0 and status in pedidos.PRECISA:
+        raise HTTPException(422, QUANTOS_MSG)
+    if quantidade == 0 and status == "sobrando":
+        raise HTTPException(422, SOBRA_MSG)
+
+
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     gestor = acesso.exige_confirmado(PAPEL, *GEREM_CENTROS)
@@ -162,7 +191,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             return {"itens": [], "exato": None, "possiveis_duplicados": []}
         conn = conectar()
         try:
-            itens = [_item(x) for x in conn.execute(SQL_SUGESTOES, (busca, busca, busca, LIMITE_SUGESTOES))]
+            itens = procurar_itens(conn, q)
             exato = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
             dup = possiveis_duplicados(cfg, conn, q) if len(busca) >= 2 else []
             return {"itens": itens, "exato": exato["id"] if exato else None, "possiveis_duplicados": dup}
@@ -208,24 +237,12 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.put("/abrigos/{abrigo_id}/estoque/{item_id}")
     def atualizar_estoque(abrigo_id: int, item_id: int, d: Situacao, u: dict = Depends(gestor)):
-        """Profissionais e veículos: só Urgente/Precisa e com quantos precisa. Os outros: qualquer status,
-        quantidade aproximada opcional. Urgente/Precisa com quantidade abre ou muda o pedido (ADR 0012).
-        Zero digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor."""
+        """Marca o item neste abrigo (o que pode, em `validar`). Urgente/Precisa com quantidade abre ou muda o pedido
+        (ADR 0012)."""
         conn = conectar()
         try:
             lugar_do_gestor(conn, abrigo_id, u)
-            item = conn.execute(SQL_ITEM, (item_id,)).fetchone()
-            if not item:
-                raise HTTPException(404, "Item não encontrado")
-            if item["so_necessidade"]:
-                if d.status not in pedidos.PRECISA:
-                    raise HTTPException(422, SO_PEDIDO_MSG)
-                if d.quantidade is None or d.quantidade <= 0:
-                    raise HTTPException(422, QUANTOS_MSG)
-            if d.quantidade == 0 and d.status in pedidos.PRECISA:
-                raise HTTPException(422, QUANTOS_MSG)
-            if d.quantidade == 0 and d.status == "sobrando":
-                raise HTTPException(422, SOBRA_MSG)
+            validar(obter_item(conn, item_id), d.status, d.quantidade)
             pedidos.gravar(conn, abrigo_id, item_id, d.status, d.quantidade)
             conn.commit()
             return _linha(conn.execute(SQL_LINHA, (abrigo_id, item_id)).fetchone())

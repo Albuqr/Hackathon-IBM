@@ -6,8 +6,8 @@ manda; o abrigo de destino confirma a chegada. O estoque muda sozinho: a origem 
 receber, o doador não conta; um envio a caminho cancelado volta para a origem e o pedido reabre (ADR 0014). O centro de distribuição (ADR 0013) pede e manda como um
 abrigo, com duas diferenças: o que chega entra como Sobrando, e o inativo não manda nem abre pedido.
 
-Este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`; a semente de teste também
-passa por `gravar`, `enviar`, `escalar` e `receber`) e nunca importa o estoque.
+Este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`, e a ONG, que pede para
+vários abrigos numa transação só, `marcar`; a semente de teste também passa por `gravar`, `enviar`, `escalar` e `receber`) e nunca importa o estoque.
 Só um pedido aberto ou escalado por (abrigo, item): a regra mora aqui, não num índice do banco (ADR 0012), então toda
 gravação abre BEGIN IMMEDIATE antes da primeira leitura e confere e grava na mesma transação. Os ajudantes não dão
 commit; quem abre a transação fecha.
@@ -140,12 +140,17 @@ def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float, e
     _escrever(conn, abrigo_id, item_id, status, quantidade)
 
 
-def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
-    """O gestor marca o item; grava como ele digitou (o estoque já validou). Abre a transação (BEGIN IMMEDIATE);
-    quem chama dá o commit."""
-    conn.execute("BEGIN IMMEDIATE")
+def marcar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
+    """Grava o item como veio (quem chama já validou) e refaz o pedido aberto dele. Quem chama abre a transação e dá o
+    commit: assim várias marcações valem juntas ou nenhuma vale."""
     _escrever(conn, abrigo_id, item_id, status, quantidade)
     _sincronizar(conn, abrigo_id, item_id)
+
+
+def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
+    """O gestor marca um item, como ele digitou. Abre a transação (BEGIN IMMEDIATE); quem chama dá o commit."""
+    conn.execute("BEGIN IMMEDIATE")
+    marcar(conn, abrigo_id, item_id, status, quantidade)
 
 
 def tirar(conn, abrigo_id: int, item_id: int) -> bool:

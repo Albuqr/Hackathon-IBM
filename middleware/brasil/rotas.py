@@ -1,7 +1,6 @@
 """Rotas /brasil/... da API (ADR 0001). Só abre o brasil.db."""
 import hashlib
 import json
-import re
 import secrets
 import sqlite3
 import string
@@ -10,10 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import (abrigados, abrigos, campanhas, centros, cobertura, db, estoque, ingestao, inteligencia, malha, noticias, pedidos,
-               regionais, relatorios)
+from . import (abrigados, abrigos, campanhas, centros, cobertura, db, estoque, ingestao, inteligencia, malha, noticias,
+               ong, ong_pedir, pedidos, regionais, relatorios)
 from .acesso import Acesso
 from .config import carregar
+from .texto import EMAIL
 
 CFG = carregar()  # falha rápido na subida da API se a configuração for inválida
 noticias.carregar_fontes()  # CFG-008: lista de fontes de notícia inválida também impede a subida
@@ -30,6 +30,8 @@ router.include_router(regionais.criar_router(CFG, ACESSO))  # ADR 0010
 router.include_router(cobertura.criar_router(CFG, ACESSO))  # ADR 0011
 router.include_router(pedidos.criar_router(CFG, ACESSO))  # ADR 0012
 router.include_router(relatorios.criar_router(CFG, ACESSO))
+router.include_router(ong.criar_router(CFG, ACESSO))  # ADR 0018
+router.include_router(ong_pedir.criar_router(CFG, ACESSO))  # ADR 0018
 _PARAR_AUTO = ingestao.iniciar_automatico(CFG)  # FR-016; None quando BRASIL_INGESTAO_AUTO_MIN=0
 
 USUARIOS_TESTE = {
@@ -126,7 +128,6 @@ class Cadastro(BaseModel):
     senha: str = Field(min_length=8, max_length=200)
 
 
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 EMAIL_REPETIDO = "Já existe uma conta com este e-mail. Entre com a sua senha."
 
 
