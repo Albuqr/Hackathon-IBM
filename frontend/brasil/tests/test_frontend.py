@@ -615,8 +615,8 @@ def test_politica_de_abrigados_so_para_gestor_de_abrigo():
     }
     for nome, (metodo, caminho) in esperado.items():
         assert (pol[nome].metodo, pol[nome].caminho, pol[nome].papeis) == (metodo, caminho, ("gestor_abrigo",))
-    # nenhuma outra ação alcança as rotas de pessoas
-    assert {n for n, r in pol.items() if "/abrigados" in r.caminho or r.caminho.endswith(("/chegadas", "/pessoas", "/lotacao", "/busca"))} == set(esperado)
+    # nenhuma outra ação alcança as rotas de pessoas (a busca do Regional, ADR 0017, é outra rota: /regional/busca)
+    assert {n for n, r in pol.items() if n != "buscar_pessoas_regional" and ("/abrigados" in r.caminho or r.caminho.endswith(("/chegadas", "/pessoas", "/lotacao", "/busca")))} == set(esperado)
 
 
 def test_busca_de_abrigados_vai_no_corpo_e_nunca_na_url(front, logar):

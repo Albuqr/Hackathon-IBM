@@ -1,5 +1,7 @@
 """Gestor Regional no frontend: cadastro, espera como pendente e confirmação pelo admin (ADR 0010);
 painel e municípios cobertos (ADR 0011)."""
+import re
+
 import pytest
 
 URL_MAPA = 'href="/brasil/mapa"'
@@ -87,6 +89,7 @@ def test_acoes_do_regional_na_politica():
                            "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar"),
                            "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar"),
                            "pedido_cancelar": ("POST", "/regional/pedidos/{pedido_id}/cancelar"),
+                           "buscar_pessoas_regional": ("POST", "/regional/busca"),
                            "painel_regional": ("GET", "/regional/painel"), **COMPARTILHADAS}
     for nome in do_regional.keys() - {"crises"} - COMPARTILHADAS.keys():
         assert POLITICA[nome].papeis == ("gestor_regional",), nome
@@ -378,3 +381,54 @@ def test_paginas_do_centro_do_regional_pendente_voltam_ao_status_sem_chamar_mais
     r = cli.get(url)
     assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
     assert [c[1] for c in api.chamadas] == ["/regional/eu"]
+
+
+# ── busca de pessoas pelo Regional (ADR 0017) ────────────────────────
+PAGINA_BUSCA = "/brasil/regional/busca"
+
+
+def test_busca_de_pessoas_so_para_o_regional_e_o_nome_vai_no_corpo(front, logar):
+    cli, api = front
+    api.respostas[("POST", "/regional/busca")] = (200, {"resultados": [], "limite": 10})
+    logar(cli, "gestor_abrigo", uid=7)
+    r = cli.post("/brasil/acao/buscar_pessoas_regional", json={"corpo": {"nome": "joana reis"}})
+    assert r.status_code == 403 and api.chamadas == []
+    logar(cli, "gestor_regional", uid=21)
+    r = cli.post("/brasil/acao/buscar_pessoas_regional", json={"corpo": {"nome": "joana reis"}})
+    assert r.status_code == 200
+    metodo, chamado, usuario, corpo, consulta = api.chamadas[-1]
+    assert (metodo, chamado, usuario, corpo) == ("POST", "/regional/busca", 21, {"nome": "joana reis"})
+    assert "joana" not in chamado and not consulta
+
+
+def test_pagina_de_busca_do_regional_confirmado_com_campo_sem_name(front, logar):
+    cli, api = front
+    confirmado(cli, api, logar)
+    html = cli.get(PAGINA_BUSCA).get_data(as_text=True)
+    campo = re.search(r'<input[^>]*id="busca-nome"[^>]*>', html).group(0)
+    assert "name=" not in campo and 'maxlength="200"' in campo and 'type="search"' in campo
+    assert "Buscar pessoa" in html and "Cada busca fica registrada." in html
+    assert [c[1] for c in api.chamadas] == ["/regional/eu"]
+
+
+def test_pagina_de_busca_do_regional_pendente_volta_ao_status(front, logar):
+    cli, api = front
+    logar(cli, "gestor_regional", uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente", "orgao": "Defesa Civil Fictícia"})
+    r = cli.get(PAGINA_BUSCA)
+    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
+
+
+@pytest.mark.parametrize("papel", ("volunteer", "org", "admin", "gestor_abrigo"))
+def test_pagina_de_busca_recusa_outros_papeis_e_sem_login_vai_para_a_entrada(front, logar, papel):
+    cli, api = front
+    assert cli.get(PAGINA_BUSCA).status_code == 302
+    logar(cli, papel)
+    assert cli.get(PAGINA_BUSCA).status_code == 403 and api.chamadas == []
+
+
+def test_painel_tem_o_botao_buscar_pessoa(front, logar):
+    cli, api = front
+    confirmado(cli, api, logar)
+    api.respostas[("GET", "/regional/painel")] = (200, {"municipios": [], "abrigos": []})
+    assert f'href="{PAGINA_BUSCA}">Buscar pessoa</a>' in cli.get("/brasil/regional").get_data(as_text=True)

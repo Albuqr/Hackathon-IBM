@@ -1,0 +1,26 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Buscar pessoa · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>
+  <div class="pagina-cabeca"><h1>Buscar pessoa</h1>
+    <p>Você busca só nos abrigos que vê no painel, inclusive os de proteção aprovados para você. Digite nome e sobrenome, com as palavras inteiras, em qualquer ordem. Quem já saiu do abrigo não aparece. Cada busca fica registrada.</p></div>
+  <p class="aviso" id="msg" role="alert" tabindex="-1" hidden></p>
+  <form method="post" id="busca-pessoa" autocomplete="off">
+    <label class="rotulo" for="busca-nome">Nome e sobrenome</label>
+    {# sem atributo name: se o JavaScript falhar, o nome nunca vai para a URL nem para o servidor #}
+    <input type="search" id="busca-nome" maxlength="200" autocomplete="off" required>
+    <button class="botao botao-primario" id="busca-botao">Buscar</button>
+  </form>
+  <div id="busca-resultado"></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarBusca } from "{{ url_for('brasil.static', filename='busca_regional.js') }}";
+iniciarBusca({ form: document.getElementById("busca-pessoa"), campo: document.getElementById("busca-nome"),
+  botao: document.getElementById("busca-botao"), resultado: document.getElementById("busca-resultado"), msg: document.getElementById("msg") });
+</script>
+{% endblock %}
