@@ -319,7 +319,7 @@ function semPular(desenhar) {
   const agora = document.getElementById(dono.id), titulo = secao.querySelector("h2");
   titulo.tabIndex = -1;
   const mesmo = agora && [...agora.querySelectorAll("a, button")].find((n) => nome(n) === focado);
-  (mesmo ?? agora ?? titulo).focus({ preventScroll: true });
+  (mesmo ?? (agora?.hasAttribute("tabindex") ? agora : titulo)).focus({ preventScroll: true });
 }
 
 export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos, centros: caixaCentros, atualizacao }) {
@@ -430,8 +430,8 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
         const antes = versao;
         const [rp, rpa] = await buscar();
         if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
-        if (!rp.ok || !rpa.ok) return "falhou";
         if (versao !== antes || ocupado()) { pediu = false; return "adiado"; }
+        if (!rp.ok || !rpa.ok) return "falhou";
         const chegou = JSON.stringify([versao, rp.dados, rpa.dados]);
         if (chegou !== visto) semPular(() => { mostrarPainel(rpa.dados); mostrarPedidos(rp); });
         visto = chegou;
