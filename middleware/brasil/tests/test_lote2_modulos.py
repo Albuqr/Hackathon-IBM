@@ -61,9 +61,10 @@ def test_abrigo_da_ong_devolve_o_abrigo_com_a_relacao(conn):
     assert (a["id"], a["nome"], a["relacao"]) == (2, "Abrigo 2", "trazido")
 
 
-def test_modulos_novos_ja_estao_na_api_sem_rotas(api):
+def test_modulos_novos_ja_estao_na_api(api):
     _, rotas = api  # a fixture `api` dá o ambiente que a importação de rotas exige
-    for modulo in (busca_regional, ong, ong_visao, ong_pedidos):
+    assert [r.path for r in busca_regional.criar_router(rotas.CFG, rotas.ACESSO).routes] == ["/regional/busca"]
+    for modulo in (ong, ong_visao, ong_pedidos):
         assert modulo.criar_router(rotas.CFG, rotas.ACESSO).routes == []
     fonte = Path(rotas.__file__).read_text(encoding="utf-8")
     for nome in ("busca_regional", "ong", "ong_visao", "ong_pedidos"):
