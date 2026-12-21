@@ -287,7 +287,7 @@ const etapas = [etapaColeta, etapaNoticias, ...(regionais.length ? [etapaRegiona
   ...(pedeAtencao(sensiveis) ? [etapaSensiveis] : []), etapaDistribuicao];
 const PASSOS = { 3: "Três", 4: "Quatro", 5: "Cinco" };
 checklist($("etapas"), {
-  titulo: "Rotina de hoje.",
+  titulo: "Rotina de hoje",
   sub: `${PASSOS[etapas.length]} passos mantêm o mapa confiável para voluntários e ONGs.`,
   etapas,
   inicio: { feitas: recente ? [0] : [], atual: recente ? 1 : 0 },

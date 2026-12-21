@@ -127,7 +127,7 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
 
   const etapas = [etapaNome, etapaLocal, etapaCapacidade, etapaSituacao, etapaCrises, etapaCriar];
   checklist(raiz, {
-    titulo: editar ? "Editar abrigo." : "Cadastrar abrigo.",
+    titulo: editar ? "Editar abrigo" : "Cadastrar abrigo",
     sub: editar ? "Abra a etapa que quer mudar e salve no fim." : "Seis etapas curtas. Nada é salvo até a última.",
     etapas,
     inicio: editar ? { feitas: [0, 1, 2, 3, 4], atual: 5 } : { atual: 0 },

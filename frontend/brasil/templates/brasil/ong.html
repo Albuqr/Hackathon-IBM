@@ -1,5 +1,6 @@
 {% extends "brasil/base.html" %}
 {% block titulo %}Painel da ONG · Crisis Monitor Brasil{% endblock %}
+{% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}
 {% set cores = {'meteorological': 'meteorologico', 'wildfire': 'queimada', 'hydrological': 'hidrologico', 'drought': 'seca', 'geological': 'geologico', 'seismic': 'geologico'} %}
 {% set pedem = (p.campanhas or [])|selectattr('proximo_passo')|rejectattr('proximo_passo.tipo', 'equalto', 'aguardar')|list %}
 {% set lacunas = p.lacunas_perto or [] %}

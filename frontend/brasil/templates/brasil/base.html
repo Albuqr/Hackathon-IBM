@@ -22,6 +22,7 @@
   {% block cabeca %}{% endblock %}
 </head>
 {% set atual = request.endpoint %}
+{% from "brasil/_icones.html" import icone %}
 {% set tem_lateral = self.lateral() | trim | length > 0 %}
 <body class="app">
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
@@ -31,27 +32,15 @@
       <a class="marca" href="{{ url_for('brasil.inicio') }}" aria-label="Crisis Monitor Brasil, início">
         <span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span>
       </a>
+      {# os itens vêm de br_nav (frontend/brasil/__init__.py, NAVEGACAO); no celular o menu some e as abas de baixo assumem #}
       <nav class="menu" id="menu" aria-label="Navegação">
-        {% if br_ve_mapa %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>Mapa</a>{% endif %}
-        {% if br_role == 'volunteer' %}
-          <a href="{{ url_for('brasil.perfil') }}" {{ 'aria-current=page' if atual == 'brasil.perfil' }}>Começar</a>
-          <a href="{{ url_for('brasil.minhas_campanhas') }}" {{ 'aria-current=page' if atual == 'brasil.minhas_campanhas' }}>Minhas campanhas<span class="badge" id="badge-convites" hidden></span></a>
-        {% elif br_role == 'org' %}
-          <a href="{{ url_for('brasil.ong') }}" {{ 'aria-current=page' if atual in ('brasil.ong', 'brasil.ong_campanha') }}>Painel</a>
-          <a href="{{ url_for('brasil.ong_nova') }}" {{ 'aria-current=page' if atual == 'brasil.ong_nova' }}>Nova campanha</a>
-        {% elif br_role == 'gestor_abrigo' %}
-          <a href="{{ url_for('brasil.abrigo') }}" {{ 'aria-current=page' if atual and atual.startswith('brasil.abrigo') }}>Meu abrigo</a>
-        {% elif br_role == 'gestor_regional' %}
-          <a href="{{ url_for('brasil.regional') }}" {{ 'aria-current=page' if atual == 'brasil.regional' }}>Minha região</a>
-        {% elif br_role == 'admin' %}
-          <a href="{{ url_for('brasil.admin') }}" {{ 'aria-current=page' if atual == 'brasil.admin' }}>Rotina</a>
-          <a href="{{ url_for('brasil.previsoes') }}" {{ 'aria-current=page' if atual == 'brasil.previsoes' }}>Previsões</a>
-        {% endif %}
+        {% for i in br_nav %}
+          <a href="{{ i.href }}" {{ 'aria-current=page' if i.atual }}>{{ i.rotulo }}{% if i.badge %}<span class="badge" id="badge-{{ i.badge }}" data-badge="{{ i.badge }}" hidden></span>{% endif %}</a>
+        {% endfor %}
       </nav>
     </div>
     <div class="quem">
       <button class="icone" type="button" id="alternar-tema" aria-label="Alternar tema claro/escuro" title="Tema claro/escuro">Tema</button>
-      <button class="icone menu-botao" type="button" id="menu-botao" aria-controls="menu" aria-expanded="false">Menu</button>
       {% if atual != 'brasil.abrigo' %}<span class="quem-nome">{{ br_nome }}</span>{% endif %}
       <span class="avatar" aria-hidden="true">{{ br_iniciais }}</span>
       <a href="{{ url_for('brasil.sair') }}">Sair</a>
@@ -66,11 +55,21 @@
     <main class="principal" id="conteudo">{% block principal %}{% endblock %}</main>
   </div>
 
-  {% set rodape %}{% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}{% endset %}
+  {# legenda das cores de tipo de crise: só nas telas que têm essas cores (cada uma inclui _legenda.html no bloco) #}
+  {% set rodape %}{% block legenda_rodape %}{% endblock %}{% endset %}
   {% if rodape|trim %}
   <footer class="statusbar">
     {{ rodape }}
   </footer>
+  {% endif %}
+
+  {# celular: abas embaixo, com os mesmos itens do menu do topo; com um item só, a marca já leva a ele #}
+  {% if br_nav|length > 1 %}
+  <nav class="abas" aria-label="Navegação">
+    {% for i in br_nav %}
+    <a href="{{ i.href }}" {{ 'aria-current=page' if i.atual }}>{{ icone(i.icone) }}<span class="aba-rotulo">{{ i.rotulo }}</span>{% if i.badge %}<span class="badge" data-badge="{{ i.badge }}" hidden></span>{% endif %}</a>
+    {% endfor %}
+  </nav>
   {% endif %}
 
   <script type="module">

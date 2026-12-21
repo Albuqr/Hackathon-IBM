@@ -1,5 +1,6 @@
 {% extends "brasil/base.html" %}
 {% block titulo %}Mapa · Crisis Monitor Brasil{% endblock %}
+{% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}
 
 {% block lateral %}
 <div class="lateral-rolagem">
@@ -48,6 +49,10 @@
   {% elif br_role == 'org' %}
     <p class="dica">Anel verde: crise com campanha sua.</p>
     <a class="botao botao-primario" href="{{ url_for('brasil.ong') }}">O que precisa de você</a>
+  {% elif br_role == 'gestor_abrigo' %}
+    <a class="botao botao-primario" href="{{ url_for('brasil.abrigo') }}">Meu abrigo</a>
+  {% elif br_role == 'gestor_regional' %}
+    <a class="botao botao-primario" href="{{ url_for('brasil.regional') }}">Minha região</a>
   {% else %}
     <a class="botao botao-primario" href="{{ url_for('brasil.perfil') }}">Meu próximo passo</a>
   {% endif %}

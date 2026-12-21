@@ -13,7 +13,6 @@
 {% macro dia(nome, rotulo) %}<label class="rotulo">{{ rotulo }} <input type="date" name="{{ nome }}" value="{{ periodo[nome] }}"{% if erro %} aria-invalid="true" aria-describedby="relatorio-erro"{% endif %}></label>{% endmacro %}
 {% block titulo %}Relatório · Crisis Monitor Brasil{% endblock %}
 {% block leaflet %}{% endblock %}
-{% block legenda_rodape %}{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina larga">
   <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>

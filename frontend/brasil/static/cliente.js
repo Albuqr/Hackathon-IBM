@@ -198,20 +198,19 @@ export function iniciarShell() {
     guardar("br-tema", novo);
     aplicarTema(novo);
   });
-  // menu no celular
-  const menu = document.getElementById("menu");
-  document.getElementById("menu-botao")?.addEventListener("click", (e) => {
-    const aberto = menu.classList.toggle("aberto");
-    e.currentTarget.setAttribute("aria-expanded", String(aberto));
-  });
   // badge de convites pendentes (FR-016)
-  const badge = document.getElementById("badge-convites");
-  if (badge) {
+  if (document.querySelector('[data-badge="convites"]')) {
     acao("meus_convites").then(({ ok, dados }) => {
-      const n = ok && Array.isArray(dados) ? dados.filter((c) => c.status === "selected").length : 0;
-      badge.textContent = String(n);
-      badge.hidden = n === 0;
+      marcarConvites(ok && Array.isArray(dados) ? dados.filter((c) => c.status === "selected").length : 0);
     });
+  }
+}
+
+// Badge de convites pendentes: o do menu do topo e o da aba do celular mostram o mesmo número.
+export function marcarConvites(n) {
+  for (const b of document.querySelectorAll('[data-badge="convites"]')) {
+    b.textContent = String(n);
+    b.hidden = n === 0;
   }
 }
 

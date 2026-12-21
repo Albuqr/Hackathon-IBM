@@ -73,11 +73,41 @@ def _entrar(usuario: dict):
     session.pop("br_regional_confirmado", None)  # de outra conta na mesma sessão
 
 
+# Navegação de cada papel, numa lista só: o menu do topo (desktop) e as abas de baixo (celular) saem dela.
+# (endpoint, rótulo, ícone, endpoints que marcam o item como atual; terminado em "*" vale como prefixo)
+ITEM_MAPA = ("brasil.mapa", "Mapa", "mapa", ("brasil.mapa",))
+NAVEGACAO = {
+    "volunteer": [("brasil.perfil", "Começar", "comecar", ("brasil.perfil",)),
+                  ("brasil.minhas_campanhas", "Minhas campanhas", "campanhas", ("brasil.minhas_campanhas",))],
+    "org": [("brasil.ong", "Painel", "painel", ("brasil.ong", "brasil.ong_campanha")),
+            ("brasil.ong_nova", "Nova campanha", "nova", ("brasil.ong_nova",))],
+    "gestor_abrigo": [("brasil.abrigo", "Meu abrigo", "abrigo", ("brasil.abrigo*",))],
+    "gestor_regional": [("brasil.regional", "Minha região", "regiao", ("brasil.regional",))],
+    "admin": [("brasil.admin", "Rotina", "rotina", ("brasil.admin",)),
+              ("brasil.previsoes", "Previsões", "previsoes", ("brasil.previsoes",))],
+}
+BADGE_DO_ITEM = {"brasil.minhas_campanhas": "convites"}  # convites pendentes (FR-016)
+
+
+def _navegacao(ve_mapa: bool) -> list[dict]:
+    if "br_user_id" not in session:
+        return []
+    atual = request.endpoint or ""
+
+    def e_atual(marcas):
+        return any(atual.startswith(m[:-1]) if m.endswith("*") else atual == m for m in marcas)
+
+    itens = ([ITEM_MAPA] if ve_mapa else []) + NAVEGACAO.get(session.get("br_role"), [])
+    return [{"href": url_for(e), "rotulo": r, "icone": i, "atual": e_atual(ms), "badge": BADGE_DO_ITEM.get(e)}
+            for e, r, i, ms in itens]
+
+
 @bp.context_processor
 def contexto():
     nome = session.get("br_nome") or ""
-    return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": session.get("br_role") != "gestor_regional"
-            or bool(session.get("br_regional_confirmado")), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
+    ve_mapa = session.get("br_role") != "gestor_regional" or bool(session.get("br_regional_confirmado"))
+    return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": ve_mapa, "br_nav": _navegacao(ve_mapa),
+            "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
             "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
 
 
@@ -153,6 +183,30 @@ def sair():
     for k in ("br_user_id", "br_role", "br_nome", "br_regional_confirmado"):
         session.pop(k, None)
     return redirect(url_for("brasil.entrar"))
+
+
+# ── páginas de erro ───────────────────────────────────────────────────
+ERROS = {
+    403: ("Esta tela não é do seu perfil.", "Você entrou com um perfil que não tem acesso a ela."),
+    404: ("Página não encontrada.", "O endereço pode ter mudado, ou o item não existe mais."),
+}
+ERRO_GERAL = ("Algo deu errado.", "Não foi possível abrir esta tela agora. Tente de novo em instantes.")
+
+
+def _pagina_de_erro(e):
+    """Erro das telas /brasil/... no visual do app, em português e no tamanho do celular. O encaminhador
+    (/brasil/acao/, que responde JSON), os arquivos (.js, .csv, static) e o resto do Crisis ficam com a resposta padrão."""
+    caminho = request.path
+    if (not caminho.startswith("/brasil/") or caminho.startswith(("/brasil/acao/", "/brasil/static/"))
+            or caminho.endswith((".js", ".csv"))):
+        return e
+    titulo, texto = ERROS.get(e.code, ERRO_GERAL)
+    return render_template("brasil/erro.html", titulo=titulo, texto=texto, codigo=e.code,
+                           logado="br_user_id" in session), e.code
+
+
+for _codigo in (403, 404, 500, 502, 503):
+    bp.app_errorhandler(_codigo)(_pagina_de_erro)
 
 
 # ── encaminhador (FR-023) ─────────────────────────────────────────────

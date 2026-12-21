@@ -1,4 +1,6 @@
 """Frontend /brasil com a API simulada: entrada, papéis e o encaminhador (FR-023, ADR 0004)."""
+import re
+
 import pytest
 
 USUARIO = {"id": 3, "role": "org", "name": "ONG de Teste", "org_name": "ONG Brasil Solidário", "email": "ong@teste.brasil"}
@@ -190,7 +192,9 @@ def test_ac_014_1_paginas_renderizam_no_shell_com_o_menu_do_perfil(front, logar,
                                                     "target_volunteers": 10, "selecionados": 0, "confirmados": 0, "urgency": "media"})
     api.respostas[("GET", "/previsoes")] = (200, {"dados": [], "texto": "", "avisos": [], "provedor": "local"})
     html = cli.get(url).get_data(as_text=True)
-    assert 'class="app' in html and "statusbar" in html and "cliente.js" in html
+    assert 'class="app' in html and "cliente.js" in html
+    # a legenda das cores de tipo de crise fica no rodapé só nas telas que têm essas cores (o mapa e as da ONG)
+    assert ("statusbar" in html) == (url.endswith("/mapa") or url.startswith("/brasil/ong"))
     assert ("Minhas campanhas" in html) == (papel == "volunteer")
     assert (">Nova campanha<" in html) == (papel == "org")
     assert ('href="/brasil/admin"' in html) == (papel == "admin")
@@ -870,3 +874,92 @@ def test_o_link_de_volta_do_estoque_leva_cada_perfil_para_a_sua_tela(front, loga
     api_do_abrigo_4(api, (200, SAIDAS))
     html = cli.get(url).get_data(as_text=True)
     assert re.search(VOLTAR, html).groups() == (destino, texto)
+
+
+# ── celular: abas, botão do mapa por perfil e página de erro ─────────────────────────────────────────
+def _abas(html):
+    """Os rótulos da barra de abas do celular, na ordem (vazio se a página não tem abas)."""
+    if '<nav class="abas"' not in html:
+        return []
+    trecho = html[html.index('<nav class="abas"'):]
+    return re.findall(r'<span class="aba-rotulo">([^<]+)</span>', trecho[:trecho.index("</nav>")])
+
+
+@pytest.mark.parametrize("papel,url,abas,atual", [
+    ("volunteer", "/brasil/perfil", ["Mapa", "Começar", "Minhas campanhas"], "/brasil/perfil"),
+    ("org", "/brasil/ong/campanhas/5", ["Mapa", "Painel", "Nova campanha"], "/brasil/ong"),
+    ("admin", "/brasil/previsoes", ["Mapa", "Rotina", "Previsões"], "/brasil/previsoes"),
+    ("gestor_abrigo", "/brasil/abrigo", ["Mapa", "Meu abrigo"], "/brasil/abrigo"),
+])
+def test_celular_tem_abas_com_os_itens_do_menu_e_o_atual_marcado(front, logar, papel, url, abas, atual):
+    cli, api = front
+    logar(cli, papel, uid=3)
+    api.respostas[("GET", "/usuarios/3")] = (200, {"id": 3, "name": "Ana", "skills": [], "lat": -30, "lon": -51, "radius_km": 100, "available": 1})
+    api.respostas[("GET", "/campanhas/5")] = (200, {"id": 5, "org_id": 3, "title": "Apoio", "status": "active", "crisis_id": "c1", "skills_needed": [],
+                                                    "target_volunteers": 10, "selecionados": 0, "confirmados": 0, "urgency": "media"})
+    api.respostas[("GET", "/previsoes")] = (200, {"dados": [], "texto": "", "avisos": [], "provedor": "local"})
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    html = cli.get(url).get_data(as_text=True)
+    assert _abas(html) == abas
+    nav = html[html.index('<nav class="abas"'):]
+    assert re.findall(r'<a href="([^"]+)" aria-current=page>', nav[:nav.index("</nav>")]) == [atual]
+    assert 'id="menu-botao"' not in html  # o botão "Menu" saiu: no celular as abas fazem a navegação
+
+
+def test_badge_de_convites_fica_no_menu_e_na_aba(front, logar):
+    cli, api = front
+    logar(cli, "volunteer", uid=3)
+    html = cli.get("/brasil/campanhas").get_data(as_text=True)
+    assert html.count('data-badge="convites"') == 2 and html.count('id="badge-convites"') == 1
+
+
+def test_regional_pendente_nao_tem_abas_com_um_item_so(front, logar):
+    cli, api = front
+    logar(cli, "gestor_regional", uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente", "orgao": "Defesa Civil Fictícia"})
+    html = cli.get("/brasil/regional").get_data(as_text=True)
+    assert _abas(html) == [] and ">Minha região<" in html
+
+
+@pytest.mark.parametrize("papel,destino,rotulo", [
+    ("volunteer", "/brasil/perfil", "Meu próximo passo"),
+    ("org", "/brasil/ong", "O que precisa de você"),
+    ("gestor_abrigo", "/brasil/abrigo", "Meu abrigo"),
+    ("gestor_regional", "/brasil/regional", "Minha região"),
+])
+def test_botao_do_painel_do_mapa_leva_cada_perfil_a_uma_tela_dele(front, logar, papel, destino, rotulo):
+    cli, api = front
+    logar(cli, papel, uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
+    html = cli.get("/brasil/mapa").get_data(as_text=True)
+    pe = html[html.index('<div class="lateral-pe">'):]
+    assert f'<a class="botao botao-primario" href="{destino}">{rotulo}</a>' in pe[:pe.index("</div>")]
+    assert "/brasil/perfil" not in pe[:pe.index("</div>")] or papel == "volunteer"
+
+
+def test_tela_de_outro_perfil_mostra_a_pagina_de_erro_do_app(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    r = cli.get("/brasil/perfil")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 403
+    assert 'lang="pt-BR"' in html and 'name="viewport"' in html and "brasil.css" in html
+    assert "Esta tela não é do seu perfil." in html and "Forbidden" not in html
+    assert 'href="/brasil/"' in html and "Entrar com outra conta" in html
+
+
+def test_endereco_inexistente_do_brasil_mostra_a_pagina_de_erro_do_app(front, logar):
+    cli, _ = front
+    r = cli.get("/brasil/nao-existe")
+    assert r.status_code == 404 and "Página não encontrada." in r.get_data(as_text=True)
+    assert "Entrar com outra conta" not in r.get_data(as_text=True)  # sem sessão, o botão é Entrar
+
+
+def test_erro_do_encaminhador_e_fora_do_brasil_ficam_com_a_resposta_padrao(front, logar, monkeypatch):
+    monkeypatch.delenv("BRASIL_DEV_LOGIN", raising=False)
+    cli, _ = front
+    logar(cli, "volunteer", uid=3)
+    r = cli.post("/brasil/acao/dev_qualquer", json={})  # ação de teste sem o login de teste: 404 do encaminhador
+    assert r.status_code == 404 and "Página não encontrada." not in r.get_data(as_text=True)
+    r = cli.get("/nao-existe-no-crisis")
+    assert r.status_code == 404 and "brasil.css" not in r.get_data(as_text=True)

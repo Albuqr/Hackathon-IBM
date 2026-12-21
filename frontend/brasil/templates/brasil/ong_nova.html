@@ -1,5 +1,6 @@
 {% extends "brasil/base.html" %}
 {% block titulo %}Nova campanha · Crisis Monitor Brasil{% endblock %}
+{% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
   <p class="aviso" id="msg" role="alert" hidden></p>
@@ -251,7 +252,7 @@ const etapaPublicar = {
 };
 
 checklist($("etapas"), {
-  titulo: "Nova campanha.",
+  titulo: "Nova campanha",
   sub: pre ? "A crise já está escolhida e o assistente montou um plano. Revise, convide e publique." : "Quatro etapas. Nada é publicado até a última.",
   etapas: [etapaCrise, etapaPlano, etapaConvidar, etapaPublicar],
   inicio: pre ? { feitas: [0], atual: 1 } : { atual: 0 },

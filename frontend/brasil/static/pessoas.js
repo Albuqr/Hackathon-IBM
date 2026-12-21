@@ -221,7 +221,7 @@ export function iniciarPessoas({ abrigo, msg }) {
     acoesTopo.hidden = true;
     caixa.hidden = false;
     checklist(caixa, {
-      titulo: "Registrar chegada.", sub: "Três etapas curtas. Nada é salvo até a última.",
+      titulo: "Registrar chegada", sub: "Três etapas curtas. Nada é salvo até a última.",
       etapas: [etapaQuem, etapaNecessidades, etapaConfirmar], inicio: { atual: 0 },
     });
   });

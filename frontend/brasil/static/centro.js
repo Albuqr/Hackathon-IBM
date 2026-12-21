@@ -60,7 +60,7 @@ export function iniciarCentro(raiz, { editar = null, volta }) {
   };
 
   checklist(raiz, {
-    titulo: editar ? "Editar centro." : "Novo centro.",
+    titulo: editar ? "Editar centro" : "Novo centro",
     sub: editar ? "Abra a etapa que quer mudar e salve no fim." : "Quatro etapas curtas. Nada é salvo até a última.",
     etapas: [etapaNome, etapaLocal, etapaSituacao, etapaSalvar],
     inicio: editar ? { feitas: [0, 1, 2], atual: 3 } : { atual: 0 },

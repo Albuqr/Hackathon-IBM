@@ -2,7 +2,7 @@
 {% block titulo %}Minhas campanhas · Crisis Monitor Brasil{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
-  <div class="abertura"><h1>Minhas campanhas.</h1>
+  <div class="abertura"><h1>Minhas campanhas</h1>
     <p>Convites de ONGs para campanhas em crises brasileiras. Aceite ou recuse cada um.</p></div>
   <p class="aviso" id="msg" role="status" hidden></p>
   <ul class="lista grade-cartoes" id="lista"><li class="vazio">Carregando…</li></ul>
@@ -10,13 +10,12 @@
 {% endblock %}
 {% block scripts %}
 <script type="module">
-import { el, acao, avisar, rotulo, CONVITE, URGENCIA } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, avisar, rotulo, CONVITE, URGENCIA, marcarConvites } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 const lista = document.getElementById("lista"), msg = document.getElementById("msg");
 async function carregar() {
   const r = await acao("meus_convites");
   if (!r.ok) return avisar(msg, r.erro);
-  const pend = r.dados.filter((c) => c.status === "selected").length, badge = document.getElementById("badge-convites");
-  if (badge) { badge.textContent = String(pend); badge.hidden = pend === 0; }
+  marcarConvites(r.dados.filter((c) => c.status === "selected").length);
   lista.replaceChildren(...(r.dados.length ? r.dados.map((c) => el("li", {}, [
     el("div", { class: "item-texto" }, [
       el("span", { class: "item-titulo" }, [c.title, el("span", { class: `selo ${c.status}`, texto: rotulo(CONVITE, c.status) })]),

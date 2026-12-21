@@ -45,6 +45,7 @@
   --sombra-foco: 0 0 35px 20px rgba(0, 0, 0, .035);
   --topo: 52px;
   --status: 30px;
+  --abas: 56px;
   --lateral: 320px;
 }
 :root[data-theme="dark"] {
@@ -128,7 +129,7 @@ body.app { display: grid; grid-template-rows: var(--topo) minmax(0, 1fr) auto; h
 .quem a:hover, .icone:hover { color: var(--tinta); }
 /* área de toque de 44px no cabeçalho em qualquer largura (o topo tem 52px) */
 .marca, .menu a, .quem a, .icone { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
-.menu-botao { display: none; }
+.abas { display: none; }
 
 .corpo { display: flex; gap: 16px; min-height: 0; min-width: 0; position: relative; padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); }
 body:not(:has(.lateral)) .corpo { padding: 0; }
@@ -426,6 +427,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .entrar { width: min(440px, 100%); display: grid; gap: 20px; padding: 40px; }
 .entrar h1 { font-size: 40px; letter-spacing: -0.03em; }
 .teste { display: grid; gap: 10px; border-top: 1px solid var(--linha-suave); padding-top: 18px; }
+/* cadastros abertos no Entrar: pergunta numa linha, link na de baixo, os dois iguais */
+.outras-contas { display: grid; gap: 12px; }
+.outras-contas .dica { display: grid; justify-items: start; }
 
 /* ---------- gestor de abrigo ---------- */
 .escolher-abrigo { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; max-width: 520px; }
@@ -583,7 +587,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .abrigo-painel:not(:has(.abrigo-mapa)), .abrigo-sem-local { max-width: calc(50% - 8px); }
 }
 
-/* ---------- celular: barra lateral vira gaveta, menu compacto ---------- */
+/* ---------- celular: barra lateral vira gaveta, menu do topo vira abas embaixo ---------- */
 @media (max-width: 860px) {
   :root { --lateral: min(86vw, 320px); }
   .tabela.relatorio { min-width: 0; }
@@ -594,17 +598,13 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .relatorio :is(th[scope=row], td) { padding: 4px 0; border: 0; }
   .relatorio td { display: flex; justify-content: space-between; gap: 16px; white-space: normal; text-align: right; }
   .relatorio td::before { content: attr(data-coluna); color: var(--tinta-2); text-align: left; }
-  .menu { display: none; position: absolute; top: var(--topo); left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 4px; padding: 12px 16px;
-    background: var(--papel-claro); border-bottom: 1px solid var(--linha-suave); }
-  .menu.aberto { display: flex; }
-  .menu a { padding: 8px 0; }
-  .badge { position: static; display: inline-grid; margin-left: 8px; }
-  .menu-botao { display: inline-block; }
+  .menu { display: none; }
   .quem-nome { display: none; }
   .corpo { padding: 0; }
-  .lateral { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: var(--sombra); border-radius: 0 var(--r-card) var(--r-card) 0; }
+  /* gaveta acima dos controles do Leaflet (z-index 1000), que antes ficavam por cima do título "Crises visíveis" */
+  .lateral { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: var(--sombra); border-radius: 0 var(--r-card) var(--r-card) 0; z-index: 1001; }
   body:has(.lateral) .principal { border-radius: 0; }
-  .alternar-lateral { left: var(--lateral); }
+  .alternar-lateral { left: var(--lateral); z-index: 1002; }
   body.recolhida .alternar-lateral { left: 12px; }
   body.recolhida .lateral { margin-right: 0; }
   .faixa-escolha { right: 16px; top: 64px; }
@@ -667,10 +667,11 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 
 /* ---------- celular: área de toque de pelo menos 44px (o desenho do desktop não muda) ---------- */
 @media (max-width: 860px) {
-  /* cabeçalho: Tema, Menu, Sair e os itens do menu aberto */
+  /* cabeçalho: Tema e Sair */
   .quem a, .icone { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 8px; }
   .quem { gap: 2px; }
-  .menu a { display: flex; align-items: center; min-height: 44px; padding-block: 0; }
+  /* controles deslizantes (severidade no mapa, distância na campanha): a faixa fina ganha 44px de altura para o dedo */
+  input[type="range"] { min-height: 44px; }
   /* links de texto das telas: voltar, Editar, Cancelar, Tirar esta pessoa, Reativar o abrigo */
   .voltar, .texto-link, .editar, .aviso a { display: inline-flex; align-items: center; min-height: 44px; }
   /* botões (inclusive os pequenos), chips e opções dos controles segmentados */
@@ -693,4 +694,22 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .status-legenda { flex-wrap: wrap; gap: 2px 12px; }
   .status-legenda span { white-space: nowrap; }
   .toast { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---------- celular: abas embaixo, como num app (os itens são os do menu do topo, br_nav) ---------- */
+@media (max-width: 860px) {
+  body.app:has(> .abas) { padding-bottom: calc(var(--abas) + env(safe-area-inset-bottom, 0px)); }
+  .abas { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
+    padding: 0 max(4px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(4px, env(safe-area-inset-left, 0px));
+    background: color-mix(in srgb, var(--papel-claro) 86%, transparent); backdrop-filter: saturate(1.8) blur(20px);
+    border-top: 1px solid color-mix(in srgb, var(--linha) 60%, transparent); }
+  .abas a { flex: 1 1 0; min-width: 0; height: var(--abas); position: relative; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 3px; color: var(--tinta-2); text-decoration: none; font-size: 12px; font-weight: 500; letter-spacing: -0.01em;
+    -webkit-tap-highlight-color: transparent; }
+  .abas a[aria-current="page"] { color: var(--verde); }
+  .aba-rotulo { max-width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .abas .badge { top: 4px; right: auto; left: calc(50% + 6px); }
+  /* com as abas, a área segura de baixo (barra do iPhone) fica com elas */
+  body:has(> .abas) .statusbar { padding-bottom: 6px; }
+  body:has(> .abas) .toast { bottom: calc(var(--abas) + 16px + env(safe-area-inset-bottom, 0px)); }
 }

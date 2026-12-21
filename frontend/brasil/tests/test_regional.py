@@ -9,7 +9,7 @@ REGIONAL = {"id": 21, "role": "gestor_regional", "name": "Regional Fictícia", "
 def test_cadastro_de_regional_envia_o_orgao_entra_e_vai_para_a_tela_do_regional(front):
     cli, api = front
     html = cli.get("/brasil/entrar").get_data(as_text=True)
-    assert "Sou da Defesa Civil" in html and "/brasil/cadastro/regional" in html
+    assert "É da Defesa Civil?" in html and "/brasil/cadastro/regional" in html
     assert 'name="orgao"' in cli.get("/brasil/cadastro/regional").get_data(as_text=True)
     api.respostas[("POST", "/cadastro/regional")] = (200, REGIONAL)
     r = cli.post("/brasil/cadastro/regional", data={"nome": "Regional Fictícia", "email": "r@teste.brasil", "telefone": "",

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ titulo }} · Crisis Monitor Brasil</title>
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("br-tema"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='lp/public/logo.png') }}">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('brasil.static', filename='brasil.css') }}">
+</head>
+<body class="solta">
+  {% include "_modo_dev.html" %}
+  <main class="entrar cartao erro-pagina">
+    <a class="marca" href="{{ url_for('brasil.inicio') }}"><span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span></a>
+    <h1>{{ titulo }}</h1>
+    <p class="vazio">{{ texto }}</p>
+    <div class="acoes">
+      <a class="botao botao-primario" href="{{ url_for('brasil.inicio') }}">{{ 'Ir para o início' if logado else 'Entrar' }}</a>
+      {% if logado and codigo == 403 %}<a class="texto-link seta" href="{{ url_for('brasil.sair') }}">Entrar com outra conta</a>{% endif %}
+    </div>
+  </main>
+</body>
+</html>
