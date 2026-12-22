@@ -9,6 +9,14 @@ const abrigo = (id, nome, extra = {}) => ({ id, nome, lat: -30, lon: -51, verifi
   visao: { motivo: "cobertura" }, ...extra });
 const URGENTE = { nome: "Água", status: "urgente", quantidade: 200, unidade: "litros" };
 
+test("o mapa do painel não sai da malha que a API mandou (fundo); sem fundo, da própria vista", () => {
+  const limites = [[-30.4, -51.7], [-29.7, -50.7]], fundo = [[-30.8, -52.2], [-29.3, -50.2]];
+  assert.deepEqual(regional.opcoesMapaRegional({ limites, fundo }),
+    { zoomSnap: 0.5, maxZoom: regional.ZOOM_MAXIMO_REGIONAL, maxBounds: fundo, maxBoundsViscosity: 1 });
+  assert.deepEqual(regional.opcoesMapaRegional({ limites }).maxBounds, limites);
+  assert.ok(regional.ZOOM_MAXIMO_REGIONAL >= 12);
+});
+
 test("o motivo do abrigo no painel, com a distância em pt-BR", () => {
   assert.equal(textoVisao({ motivo: "cobertura" }), "Na sua cobertura");
   assert.equal(textoVisao({ motivo: "mais_proximo", km: 20.8, referencia: "Porto Alegre" }), "Mais próximo · 20,8 km de Porto Alegre");

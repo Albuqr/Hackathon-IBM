@@ -5,7 +5,7 @@ import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
 import { criarEtapaLocal, lugarTexto } from "./local.js";
 import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
-import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPonto } from "./camadas.js";
+import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPonto, opcoesDeToque, avisarDoisDedos } from "./camadas.js";
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
@@ -196,7 +196,8 @@ async function montarMapa(caixa) {
     : [el("li", { class: "dica", texto: "Nenhuma crise ativa a até 10 km" })]));
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   let cores = lerCores();
-  const mapa = L.map(caixa, opcoesDoMapa(r.dados));
+  const mapa = L.map(caixa, { ...opcoesDoMapa(r.dados), ...opcoesDeToque() });  // no toque, um dedo rola a página
+  avisarDoisDedos(mapa);
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE · INPE · CEMADEN · INMET");
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);

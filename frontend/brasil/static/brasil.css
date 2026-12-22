@@ -442,6 +442,11 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .abrigo-mapa { height: 220px; border-radius: var(--r-medio); background: var(--mapa-fundo); overflow: hidden; display: grid; place-items: center; }
 .abrigo-mapa.leaflet-container { background: var(--mapa-fundo); font-family: var(--sans); }
 .abrigo-mapa .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
+/* mapa dentro de página que rola, no toque: um dedo rola a página; o aviso pede dois para mover o mapa (camadas.js) */
+.mapa-dois-dedos { position: absolute; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; text-align: center;
+  font: 600 15px/1.35 var(--sans); color: #fff; background: rgb(0 0 0 / 0.5); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+.mapa-dois-dedos.visivel { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .mapa-dois-dedos { transition: none; } }
 .marca-abrigo { background: var(--verde); border: 3px solid var(--anel); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .abrigo-crises { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 15px; }
 .abrigo-lado { display: grid; gap: 12px; align-content: start; min-width: 0; }

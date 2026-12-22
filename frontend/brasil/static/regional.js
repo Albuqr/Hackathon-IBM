@@ -4,7 +4,7 @@ import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirm
 import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, fonteDe, avisoMudou, faltaParaMandar, textoConfirmarEnvio,
   textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { criarAtualizador } from "./atualizacao.js";
-import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
+import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs, opcoesDeToque, avisarDoisDedos } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const num = new Intl.NumberFormat("pt-BR");
@@ -461,6 +461,13 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
   }
 }
 
+// O mapa do painel não sai do `fundo`, a caixa até onde a API mandou a malha (vizinhos em volta da cobertura): arrastar e
+// afastar param na borda, sem chegar a uma área sem os limites dos municípios. Sem `fundo` (API antiga), a própria vista.
+// Mais perto que ZOOM_MAXIMO_REGIONAL os limites simplificados da malha já não ajudam.
+export const ZOOM_MAXIMO_REGIONAL = 13;
+export const opcoesMapaRegional = ({ limites, fundo }) =>
+  ({ zoomSnap: 0.5, maxZoom: ZOOM_MAXIMO_REGIONAL, maxBounds: fundo ?? limites, maxBoundsViscosity: 1 });
+
 const iconeAbrigo = (verificado) => L.divIcon({ className: verificado ? "marca-abrigo" : "marca-abrigo nv", iconSize: [22, 22] });
 
 const iconeCentro = () => L.divIcon({ className: "marca-centro", iconSize: [22, 22] });
@@ -473,11 +480,16 @@ async function montarMapa(caixa) {
     return;
   }
   caixa.replaceChildren();
-  // a cobertura no verde do tema (o laranja é das crises)
+  // a cobertura no verde do tema (o laranja é das crises); os vizinhos, na malha neutra do Mapa
   const ler = () => ({ ...lerCores(), mun: css("--verde-suave"), munTraco: css("--verde") });
-  let cores = ler();
-  const mapa = L.map(caixa, { zoomSnap: 0.5 }).fitBounds(r.dados.limites);
+  let cores = ler(), coresVizinhos = lerCores();
+  const fundo = r.dados.fundo ?? r.dados.limites;
+  const mapa = L.map(caixa, { ...opcoesMapaRegional(r.dados), ...opcoesDeToque() }).fitBounds(r.dados.limites);
+  // afastar só até a malha encher a tela: além disso sobraria borda vazia
+  mapa.setMinZoom(Math.min(mapa.getBoundsZoom(fundo, true), mapa.getZoom()));
+  avisarDoisDedos(mapa);
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE");
+  const vizinhos = r.dados.vizinhos ? camadaMunicipios(r.dados.vizinhos, () => coresVizinhos).addTo(mapa) : null;
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   const marcadores = new Map();  // id do cartão → marcador
@@ -495,6 +507,8 @@ async function montarMapa(caixa) {
   };
   document.addEventListener("br:tema", () => {
     cores = ler();
+    coresVizinhos = lerCores();
+    vizinhos?.setStyle(() => estiloMun(coresVizinhos));
     mun.setStyle(() => estiloMun(cores));
     ufs.setStyle({ color: cores.uf });
   });

@@ -2,7 +2,13 @@
 // Rodar: node --test frontend/brasil/tests/camadas.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atrasoEntrada, entradaAposMover, focoNoPonto, alfaFundo, LADO } from "../static/camadas.js";
+import { atrasoEntrada, entradaAposMover, focoNoPonto, alfaFundo, LADO, opcoesDeToque, avisarDoisDedos } from "../static/camadas.js";
+
+test("mapa dentro de página que rola: no toque o arrasto de um dedo fica com a página; no mouse nada muda", () => {
+  assert.deepEqual(opcoesDeToque(true), { dragging: false });
+  assert.deepEqual(opcoesDeToque(false), {});
+  assert.equal(avisarDoisDedos({}, false), null);  // sem toque, nenhum aviso (nem mexe no mapa)
+});
 
 const BASE = { dist: 100, diag: 1000, k: 0.5, acaso: 0.5, reduzir: false };
 

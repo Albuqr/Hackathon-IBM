@@ -299,8 +299,8 @@ def test_mapa_do_regional_traz_so_os_municipios_cobertos_e_cabe_os_abrigos(cena)
     cli, _, ids = cena
     r = ids["regional"]
     vazio = cli.get("/brasil/regional/mapa", headers=como(r)).json()
-    assert vazio == {"municipios": {"type": "FeatureCollection", "features": []},
-                     "estados": {"type": "FeatureCollection", "features": []}, "limites": None}
+    nada = {"type": "FeatureCollection", "features": []}
+    assert vazio == {"municipios": nada, "vizinhos": nada, "estados": nada, "limites": None, "fundo": None}
     cobrir(cli, r, POA, CANOAS)
     abrigo(cli, ids["gestor"], "eldorado")  # sem Regional: aparece para este, fora da cobertura
     m = cli.get("/brasil/regional/mapa", headers=como(r)).json()
@@ -310,3 +310,42 @@ def test_mapa_do_regional_traz_so_os_municipios_cobertos_e_cabe_os_abrigos(cena)
     for p in (PONTOS["eldorado"], PONTOS["poa"], PONTOS["canoas"]):
         assert sul < p["lat"] < norte and oeste < p["lon"] < leste
     assert norte - sul < 2 and leste - oeste < 2  # a região, não o estado inteiro
+
+
+def test_mapa_do_regional_traz_a_malha_em_volta_ate_o_fundo(cena):
+    """Fora da cobertura o mapa ficava sem limite nenhum: arrastar ou afastar no celular levava a uma área vazia.
+    Agora vêm os vizinhos até o `fundo`, a caixa de onde o mapa não sai, com folga de 0,1° a 1° para cada lado."""
+    cli, _, ids = cena
+    r = ids["regional"]
+    cobrir(cli, r, POA, CANOAS)
+    abrigo(cli, ids["gestor"], "eldorado")
+    m = cli.get("/brasil/regional/mapa", headers=como(r)).json()
+    vizinhos = {f["properties"]["nome"]: f["properties"]["id"] for f in m["vizinhos"]["features"]}
+    assert "Eldorado do Sul" in vizinhos and "Nova Santa Rita" in vizinhos  # onde está o abrigo e o vizinho de Canoas
+    assert not {POA, CANOAS} & set(vizinhos.values())  # os cobertos vêm só em "municipios", uma vez
+    (sul, oeste), (norte, leste) = m["limites"]
+    (fsul, foeste), (fnorte, fleste) = m["fundo"]
+    for folga in (sul - fsul, fnorte - norte, oeste - foeste, fleste - leste):
+        assert 0.1 - 1e-9 <= folga <= 1.0 + 1e-9
+
+
+def test_municipio_que_a_malha_nao_conhece_nao_derruba_as_telas_do_regional(cena):
+    """Um código gravado que a malha não tem (malha trocada depois da escolha) fica de fora, em vez de dar 500 no painel,
+    na lista de municípios e no mapa; salvar a lista de novo o tira da cobertura."""
+    cli, rotas, ids = cena
+    from middleware.brasil import db
+    r = ids["regional"]
+    cobrir(cli, r, POA)
+    conn = db.conectar(rotas.CFG)
+    conn.execute("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?, 9999999)", (r,))
+    conn.commit()
+    conn.close()
+    respostas = {rota: cli.get(rota, headers=como(r)) for rota in
+                 ("/brasil/regional/municipios", "/brasil/regional/painel", "/brasil/regional/mapa")}
+    assert {rota: x.status_code for rota, x in respostas.items()} == dict.fromkeys(respostas, 200)
+    assert [x["id"] for x in respostas["/brasil/regional/municipios"].json()] == [POA]
+    assert [x["id"] for x in respostas["/brasil/regional/painel"].json()["municipios"]] == [POA]
+    mapa = respostas["/brasil/regional/mapa"].json()
+    assert [f["properties"]["id"] for f in mapa["municipios"]["features"]] == [POA]
+    assert 9999999 not in {f["properties"]["id"] for f in mapa["vizinhos"]["features"]}
+    assert cobrir(cli, r, POA) == [{"id": POA, "nome": "Porto Alegre", "uf": "RS"}]  # a lista da tela, salva de novo

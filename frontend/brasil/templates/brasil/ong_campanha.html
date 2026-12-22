@@ -85,6 +85,7 @@
 import { el, acao, avisar, montarChat, nivel, textoSeguro, toast } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { lerPlano, temPlano, motivos } from "{{ url_for('brasil.static', filename='campanha.js') }}";
 import { semAcento } from "{{ url_for('brasil.static', filename='visao.js') }}";
+import { opcoesDeToque, avisarDoisDedos } from "{{ url_for('brasil.static', filename='camadas.js') }}";
 const C = JSON.parse(document.getElementById("br-campanha").textContent);
 const $ = (id) => document.getElementById(id);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -94,7 +95,9 @@ let S = null, equipe = [], todos = null;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // ---------- minimapa: crise + pessoas da campanha (FR-019) ----------
-const mapa = L.map("minimapa", { zoomControl: true, attributionControl: false, scrollWheelZoom: false }).setView([C.crisis_lat || -15, C.crisis_lon || -50], 6);
+const mapa = L.map("minimapa", { zoomControl: true, attributionControl: false, scrollWheelZoom: false, ...opcoesDeToque() })
+  .setView([C.crisis_lat || -15, C.crisis_lon || -50], 6);
+avisarDoisDedos(mapa);  // no toque, um dedo rola a página e dois movem o mapa
 const ufs = window.MALHA ? L.geoJSON(window.MALHA.estados, { interactive: false,
   style: () => ({ color: css("--uf"), weight: 1, fillColor: css("--mun"), fillOpacity: 1 }) }).addTo(mapa) : null;
 const camada = L.layerGroup().addTo(mapa);

@@ -36,6 +36,33 @@ export function camadaMunicipios(geojson, cores, opcoes = {}) {
 export const camadaUfs = (geojson, cores, opcoes = {}) =>
   L.geoJSON(geojson, { ...opcoes, interactive: false, style: () => ({ fill: false, color: cores().uf, weight: 0.9, opacity: 0.9 }) });
 
+// ---------- mapa dentro de uma página que rola (painel do Regional, Meu abrigo, campanha da ONG) ----------
+// No toque, um dedo rola a página e dois dedos movem e aproximam o mapa (a pinça do Leaflet também arrasta). Antes, quem
+// rolava a página com o dedo em cima do mapa o arrastava para longe, até uma área sem nada desenhado.
+export const TOQUE = "(hover: none) and (pointer: coarse)";
+export const ehToque = () => typeof matchMedia === "function" && matchMedia(TOQUE).matches;
+export const opcoesDeToque = (toque = ehToque()) => (toque ? { dragging: false } : {});
+export const AVISO_DOIS_DEDOS = "Use dois dedos para mover o mapa";
+
+// O aviso por cima do mapa enquanto um dedo só passa por ele (como nos mapas de celular); some com dois dedos ou parado.
+export function avisarDoisDedos(mapa, toque = ehToque()) {
+  if (!toque) return null;
+  const caixa = mapa.getContainer();
+  const aviso = L.DomUtil.create("div", "mapa-dois-dedos", caixa);
+  aviso.textContent = AVISO_DOIS_DEDOS;
+  aviso.setAttribute("aria-hidden", "true");
+  let espera = 0;
+  const esconder = () => { clearTimeout(espera); aviso.classList.remove("visivel"); };
+  caixa.addEventListener("touchstart", (e) => { if (e.touches.length > 1) esconder(); }, { passive: true });
+  caixa.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 1) return esconder();
+    aviso.classList.add("visivel");
+    clearTimeout(espera);
+    espera = setTimeout(esconder, 1200);
+  }, { passive: true });
+  return aviso;
+}
+
 // ---------- grade do modo Pixels ----------
 export const LADO = 7;  // passo da grade de pixels, em px de tela
 // célula apagada; acesa em repouso, maior e mais opaca conforme a intensidade k (0–1)

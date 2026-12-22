@@ -308,14 +308,20 @@ def test_sensivel_em_municipio_sem_cobertura_nunca_aparece_nem_com_aprovacao_gra
 
 
 def test_sensivel_fora_da_cobertura_nao_estica_o_mapa(cena):
+    """Nem a vista (`limites`) nem a malha em volta (`fundo` e `vizinhos`) mudam por causa de um sensível que o
+    Regional não vê: a caixa diria onde ele fica."""
     cli, _, ids = cena
     cobrir(cli, ids["regional"], POA, CANOAS)
-    limites = lambda: cli.get("/brasil/regional/mapa", headers=como(ids["regional"])).json()["limites"]
-    so_a_cobertura = limites()
+
+    def vista():
+        m = cli.get("/brasil/regional/mapa", headers=como(ids["regional"])).json()
+        return m["limites"], m["fundo"], sorted(f["properties"]["id"] for f in m["vizinhos"]["features"])
+    so_a_cobertura = vista()
     abrigo(cli, ids["gestor"], "eldorado", nome="Casa Protegida Fictícia", sensivel=True)
-    assert limites() == so_a_cobertura
+    assert vista() == so_a_cobertura
     abrigo(cli, ids["gestor2"], "eldorado", nome="Escola Comum Fictícia")
-    assert limites() != so_a_cobertura  # prova que Eldorado estica a vista quando o abrigo é comum
+    assert vista()[0] != so_a_cobertura[0]  # prova que Eldorado estica a vista quando o abrigo é comum
+    assert vista()[1] != so_a_cobertura[1]  # e o fundo junto
 
 
 @pytest.mark.parametrize("rota", ["assumir", "verificar"])

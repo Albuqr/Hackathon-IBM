@@ -34,6 +34,9 @@ MUNICIPIOS_POR_REGIONAL = 200
 SUGESTOES = 20
 CENTRO_NAO_ENCONTRADO = "Centro não encontrado"
 MARGEM_MAPA = 0.05  # graus em volta da região, para os marcadores não ficarem na borda
+# Malha em volta da vista do painel: FOLGA_FUNDO da região para cada lado, entre FOLGA_MINIMA e FOLGA_MAXIMA graus. O mapa
+# não sai dessa caixa (maxBounds no navegador): arrastar ou afastar nunca chega a um lugar sem os limites dos municípios.
+FOLGA_FUNDO, FOLGA_MINIMA, FOLGA_MAXIMA = 0.5, 0.1, 1.0
 
 
 class Cobertura(BaseModel):
@@ -61,9 +64,20 @@ def buscar_municipios(q: str) -> list[dict]:
 
 
 def municipios_do_regional(conn, regional_id: int) -> list[dict]:
+    """Os municípios que o Regional cobre, por nome. Um código que a malha não conhece (malha trocada depois da escolha)
+    fica de fora, como em `_mais_proximos`: o painel não cai, e salvar a lista de novo o tira da cobertura."""
     m = malha.carregar()
     cods = [r[0] for r in conn.execute("SELECT municipio_ibge FROM regional_municipios WHERE regional_id=?", (regional_id,))]
-    return sorted((_municipio(m.info(c)) for c in cods), key=lambda x: (normalizar(x["nome"]), x["uf"]))
+    return sorted((_municipio(info) for c in cods if (info := m.info(c))), key=lambda x: (normalizar(x["nome"]), x["uf"]))
+
+
+def fundo_do_mapa(sul: float, oeste: float, norte: float, leste: float) -> tuple[float, float, float, float]:
+    """(sul, oeste, norte, leste) da malha em volta da vista do painel: FOLGA_FUNDO da altura e da largura para cada
+    lado, entre FOLGA_MINIMA e FOLGA_MAXIMA graus."""
+    def folga(lado: float) -> float:
+        return min(max(lado * FOLGA_FUNDO, FOLGA_MINIMA), FOLGA_MAXIMA)
+    dy, dx = folga(norte - sul), folga(leste - oeste)
+    return sul - dy, oeste - dx, norte + dy, leste + dx
 
 
 SQL_COBERTOS = (
@@ -304,8 +318,9 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.get("/regional/mapa")
     def mapa(u: dict = Depends(regional)):
-        """Fundo do mapa do painel: só os municípios cobertos e as UFs em volta, e a vista que cabe a cobertura e os
-        abrigos e centros que o Regional vê (os pontos vêm do painel)."""
+        """Fundo do mapa do painel: os municípios cobertos, os vizinhos e as UFs em volta; a vista (`limites`) que cabe
+        a cobertura e os abrigos e centros que o Regional vê (os pontos vêm do painel); e o `fundo`, a caixa até onde a
+        malha vai, da qual o mapa não sai. Os dois saem só do que o Regional vê: nenhum abrigo de fora estica a caixa."""
         m = malha.carregar()
         conn = db.conectar(cfg)
         try:
@@ -316,11 +331,16 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         caixas = [m.caixa(c) for c in cods] + [(x, y, x, y) for x, y in pontos]
         if not caixas:
             vazio = {"type": "FeatureCollection", "features": []}
-            return {"municipios": vazio, "estados": vazio, "limites": None}
+            return {"municipios": vazio, "vizinhos": vazio, "estados": vazio, "limites": None, "fundo": None}
         oeste, sul = min(c[0] for c in caixas) - MARGEM_MAPA, min(c[1] for c in caixas) - MARGEM_MAPA
         leste, norte = max(c[2] for c in caixas) + MARGEM_MAPA, max(c[3] for c in caixas) + MARGEM_MAPA
+        fundo = fundo_do_mapa(sul, oeste, norte, leste)
+        cobertos = set(cods)
+        vizinhos = [f for f in m.na_caixa(*fundo)["features"] if f["properties"]["id"] not in cobertos]
         return {"municipios": {"type": "FeatureCollection", "features": [m.feicao(c) for c in cods]},
-                "estados": m.na_caixa(sul, oeste, norte, leste, ufs=True), "limites": [[sul, oeste], [norte, leste]]}
+                "vizinhos": {"type": "FeatureCollection", "features": vizinhos},
+                "estados": m.na_caixa(*fundo, ufs=True), "limites": [[sul, oeste], [norte, leste]],
+                "fundo": [[fundo[0], fundo[1]], [fundo[2], fundo[3]]]}
 
     @r.get("/regional/painel")
     def painel(u: dict = Depends(regional)):
