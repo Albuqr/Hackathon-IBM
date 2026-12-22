@@ -374,3 +374,38 @@ Centros de distribuição (testes em `tests/test_centros.py`, salvo onde indicad
 Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
 `::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`
 (`node --test frontend/brasil/tests/pedidos.test.mjs`).
+
+# App instalável (PWA)
+
+O Dash Brasil instala como app no celular e no desktop, sem guardar dado nenhum no aparelho:
+[ADR 0017](../../docs/adr/0017-app-instalavel-sem-dados-no-aparelho.md).
+
+## O que foi construído
+- `/brasil/manifest.webmanifest`: abre em `/brasil/` (cada perfil cai na sua tela), em tela cheia, com os ícones de
+  `frontend/brasil/static/icones/`.
+- `/brasil/sw.js` (fonte em `frontend/brasil/static/sw.js`): guarda só a página `/brasil/offline` e o `brasil.css`. Toda
+  navegação vai à rede; só quando ela falha aparece "Sem conexão". Telas e respostas do encaminhador nunca entram no
+  cache.
+- `frontend/brasil/templates/brasil/_cabeca.html`: a cabeça de toda página (tema, cor da barra do sistema, manifest,
+  ícone do iOS, registro do SW). Página solta nova inclui este arquivo.
+
+## Roteiro na tela
+O service worker só funciona em HTTPS ou em `localhost`. Pelo IP da rede local o Dash abre como site, sem instalar.
+1. No computador, abra `http://localhost:5000/brasil/` no Chrome ou no Edge. Na barra de endereço aparece "Instalar".
+   Instale: o app abre em janela própria.
+2. DevTools → Application → Service workers: `/brasil/sw.js` ativo. Em Cache storage, `brasil-<versão>` tem só
+   `/brasil/offline` e `/brasil/static/brasil.css`, mesmo depois de navegar logado.
+3. Pare o frontend e navegue: aparece "Sem conexão." com o visual do app. Suba de novo e toque em "Tentar de novo".
+4. Troque o tema: a barra da janela acompanha (branca no claro, `#1d1d1f` no escuro).
+5. No celular, sirva o Dash por HTTPS. Para um teste rápido no Android, abra `chrome://flags` e ative
+   "Insecure origins treated as secure" com `http://<ip>:5000`. Depois use Chrome → menu → "Instalar app". No iPhone,
+   Safari → Compartilhar → "Adicionar à Tela de Início".
+
+## "Pronto quando" x testes
+| # | Pronto quando | Teste |
+|---|---|---|
+| 1 | Manifesto abre em `/brasil/`, tela cheia, ícones no tamanho declarado | `frontend/brasil/tests/test_pwa.py::test_manifesto_abre_no_inicio_do_brasil_em_tela_cheia`, `::test_icones_do_manifesto_existem_no_tamanho_declarado` |
+| 2 | O SW guarda só a página offline e o CSS; nunca tela nem `/brasil/acao/` | `test_pwa.py::test_service_worker_nunca_guarda_tela_nem_resposta_do_encaminhador` |
+| 3 | A versão muda quando muda o que o SW guarda; o navegador confere com ETag | `test_pwa.py::test_versao_do_service_worker_muda_quando_muda_o_que_ele_guarda`, `::test_service_worker_vem_com_versao_e_o_navegador_confere_a_cada_vez` |
+| 4 | Página sem conexão sem login e igual para todos | `test_pwa.py::test_pagina_sem_conexao_abre_sem_login_e_e_igual_para_todos` |
+| 5 | Toda página tem a cabeça do app; cor da barra igual no CSS, na cabeça, no cliente e no manifesto | `test_pwa.py::test_todo_molde_solto_do_brasil_usa_a_cabeca_comum`, `::test_paginas_soltas_tem_a_cabeca_do_app_instalavel`, `::test_cor_da_barra_e_a_mesma_no_css_na_cabeca_no_cliente_e_no_manifesto`; `cliente.test.mjs` ("trocar o tema troca a cor da barra do sistema…") |

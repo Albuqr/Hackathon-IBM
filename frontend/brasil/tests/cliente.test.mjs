@@ -1,7 +1,7 @@
-// Testes de frontend/brasil/static/cliente.js: funções puras (comUnidade) e a caixa de confirmação (comConfirmacao, num DOM de mentira). Rodar: node --test frontend/brasil/tests/cliente.test.mjs
+// Testes de frontend/brasil/static/cliente.js: funções puras (comUnidade), a caixa de confirmação (comConfirmacao, num DOM de mentira) e a troca de tema (aplicarTema). Rodar: node --test frontend/brasil/tests/cliente.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comUnidade, comConfirmacao } from "../static/cliente.js";
+import { comUnidade, comConfirmacao, aplicarTema, COR_DA_BARRA } from "../static/cliente.js";
 
 test("quantidade 1 leva a unidade no singular; mais de 1, no plural", () => {
   assert.equal(comUnidade(1, "veículos"), "1 veículo");
@@ -224,3 +224,45 @@ test("o botão que abre a caixa é do tipo button, ou submit quando pedido; Conf
   assert.equal(doFormulario.sim.getAttribute("type"), "button");
   assert.equal(doFormulario.nao.getAttribute("type"), "button");
 }));
+
+// Troca de tema num documento de mentira: o atributo do <html>, a cor da barra do sistema (theme-color do app
+// instalável) e o aviso br:tema para quem redesenha (mapas).
+function documentoDoTema(comMeta = true) {
+  const meta = { content: COR_DA_BARRA.light };
+  const avisos = [];
+  const doc = {
+    documentElement: { dataset: { theme: "light" } },
+    querySelector: (seletor) => (comMeta && seletor === 'meta[name="theme-color"]' ? meta : null),
+    dispatchEvent: (evento) => avisos.push(evento.detail),
+  };
+  return { doc, meta, avisos };
+}
+
+test("trocar o tema troca a cor da barra do sistema e avisa quem redesenha", () => {
+  const original = globalThis.document;
+  const { doc, meta, avisos } = documentoDoTema();
+  globalThis.document = doc;
+  try {
+    aplicarTema("dark");
+    assert.equal(doc.documentElement.dataset.theme, "dark");
+    assert.equal(meta.content, COR_DA_BARRA.dark);
+    aplicarTema("light");
+    assert.equal(meta.content, COR_DA_BARRA.light);
+    assert.deepEqual(avisos, ["dark", "light"]);
+  } finally {
+    globalThis.document = original;
+  }
+});
+
+test("página sem a meta theme-color troca o tema do mesmo jeito", () => {
+  const original = globalThis.document;
+  const { doc, avisos } = documentoDoTema(false);
+  globalThis.document = doc;
+  try {
+    aplicarTema("dark");
+    assert.equal(doc.documentElement.dataset.theme, "dark");
+    assert.deepEqual(avisos, ["dark"]);
+  } finally {
+    globalThis.document = original;
+  }
+});

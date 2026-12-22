@@ -4,6 +4,8 @@ Fala só com a API /brasil/... (nunca abre banco). A sessão usa chaves própria
 (br_user_id, br_role, br_nome, br_regional_confirmado) porque os IDs vêm do brasil.db, não do banco do Crisis.
 O navegador só alcança a API pelo encaminhador (/brasil/acao/<nome>), que aplica a POLITICA.
 """
+import hashlib
+import json
 import os
 import re
 from functools import wraps
@@ -503,6 +505,57 @@ def previsoes():
     if st != 200:
         r = {"dados": [], "texto": r.get("detail", "") if isinstance(r, dict) else "", "avisos": []}
     return render_template("brasil/previsoes.html", r=r)
+
+
+# ── app instalável (PWA, ADR 0017) ────────────────────────────────────
+# Cor da barra do sistema em cada tema: o --papel-claro de brasil.css (o fundo do topo). Repetida em _cabeca.html
+# (antes da pintura) e em cliente.js (COR_DA_BARRA, na troca de tema); test_pwa.py confere que as quatro batem.
+COR_DA_BARRA = {"light": "#ffffff", "dark": "#1d1d1f"}
+FUNDO_DA_ABERTURA = "#f5f5f7"  # --papel do tema claro: a tela de abertura do app instalado
+ARQUIVOS_DO_OFFLINE = ("brasil.css",)  # o que a página "sem conexão" usa; o service worker guarda junto com ela
+
+
+@bp.route("/manifest.webmanifest")
+def manifesto():
+    """Manifesto do app instalável: abre no início do Dash Brasil (que leva cada perfil à sua tela), sem a barra do navegador."""
+    inicio = url_for("brasil.inicio")
+
+    def icone(arquivo, lado, uso):
+        return {"src": url_for("brasil.static", filename=f"icones/{arquivo}"), "sizes": f"{lado}x{lado}",
+                "type": "image/png", "purpose": uso}
+
+    corpo = {"id": inicio, "name": "Crisis Monitor Brasil", "short_name": "Crisis Brasil",
+             "description": "Crises, abrigos, pedidos e campanhas de ajuda no Brasil.",
+             "lang": "pt-BR", "dir": "ltr", "start_url": inicio, "scope": inicio, "display": "standalone",
+             "background_color": FUNDO_DA_ABERTURA, "theme_color": COR_DA_BARRA["light"],
+             "icons": [icone("icone-192.png", 192, "any"), icone("icone-512.png", 512, "any"),
+                       icone("icone-maskable-512.png", 512, "maskable")]}
+    return Response(json.dumps(corpo, ensure_ascii=False), mimetype="application/manifest+json",
+                    headers={"Cache-Control": "no-cache"})
+
+
+@bp.route("/offline")
+def offline():
+    """Página "sem conexão" que o service worker guarda e mostra quando a rede falha. Igual para todos: nada da sessão."""
+    return render_template("brasil/offline.html")
+
+
+@bp.route("/sw.js")
+def service_worker():
+    """O service worker (static/sw.js) com a versão, a página offline e os arquivos dela trocados nos marcadores. A versão
+    é o hash de tudo o que ele guarda e dele mesmo: mudou um deles, o aparelho instala o novo SW e apaga o cache velho."""
+    def ler(arquivo):
+        with open(os.path.join(bp.static_folder, arquivo), "rb") as f:
+            return f.read()
+
+    fonte, pagina = ler("sw.js"), render_template("brasil/offline.html").encode()
+    versao = hashlib.sha256(b"".join([fonte, pagina, *map(ler, ARQUIVOS_DO_OFFLINE)])).hexdigest()[:16]
+    arquivos = [url_for("brasil.static", filename=a) for a in ARQUIVOS_DO_OFFLINE]
+    corpo = (fonte.decode("utf-8").replace("__VERSAO__", versao).replace("__OFFLINE__", url_for("brasil.offline"))
+             .replace("/*__ARQUIVOS__*/[]", json.dumps(arquivos)))
+    r = Response(corpo, mimetype="text/javascript", headers={"Cache-Control": "no-cache"})
+    r.set_etag(versao)  # o navegador confere o SW a cada navegação: sem mudança, responde 304 sem corpo
+    return r.make_conditional(request)
 
 
 @bp.route("/malha.js")

@@ -166,8 +166,13 @@ const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sem a
 const ler = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
 export function temaAtual() { return document.documentElement.dataset.theme || "light"; }
+// Cor da barra do sistema (meta theme-color do app instalável) em cada tema: o --papel-claro de brasil.css, como em
+// _cabeca.html e em COR_DA_BARRA de frontend/brasil/__init__.py.
+export const COR_DA_BARRA = { light: "#ffffff", dark: "#1d1d1f" };
 export function aplicarTema(t) {
   document.documentElement.dataset.theme = t;
+  const barra = document.querySelector('meta[name="theme-color"]');
+  if (barra) barra.content = COR_DA_BARRA[t] ?? COR_DA_BARRA.light;
   document.dispatchEvent(new CustomEvent("br:tema", { detail: t }));
 }
 

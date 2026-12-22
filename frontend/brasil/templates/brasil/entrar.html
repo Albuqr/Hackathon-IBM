@@ -1,19 +1,8 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include "brasil/_cabeca.html" %}
   <title>Entrar · Crisis Monitor Brasil</title>
-  <script>
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem("br-tema"); } catch (e) {}
-      if (t !== "light" && t !== "dark") t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      document.documentElement.dataset.theme = t;
-    })();
-  </script>
-  <link rel="icon" type="image/png" href="{{ url_for('static', filename='lp/public/logo.png') }}">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('brasil.static', filename='brasil.css') }}">
 </head>
 <body class="solta">
