@@ -77,9 +77,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   - "AC-006.2 admin vê Confirmar na notícia; ONG vê Criar campanha e não Confirmar · AC-018.1 pré-preenchido"
   - "AC-019.1 campanha: convidar e remover voluntário, editar e encerrar"
   - "AC-015.1 perfil sem localização salva o resto (sem erro de local)"
-- **Por quê:** já falhavam em `704d702`, antes do redesenho de Meu abrigo; a causa não é dele. Ainda não foram
-  corrigidos e precisam de investigação.
-- **Quem decide / o que destrava:** quem investigar a suíte e2e; não precisa de decisão de produto.
+- **Por quê:** procuravam partes de tela que o redesenho em etapas (`df92e36`, 2026-10-19) tirou: a lista "Minhas
+  crises", o formulário único do perfil e o link "Gerenciar".
+- **Feito (2026-12-28):** os quatro usam as telas de hoje. O redesenho também tinha passado a exigir localização para
+  salvar nome e telefone; a regra original do AC-015.1 voltou.
 
 ## 12. Contornos e nome no modo Pixels do mapa principal
 - **O quê:** no modo Pixels do mapa principal (`/brasil/mapa`), mostrar os contornos dos municípios por cima da
@@ -197,6 +198,13 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **O que observar no teste com o cliente:** quantos envios vencem sem resposta, a que horas, e se "Chegou mesmo assim"
   (24 horas depois do prazo) resolve na prática.
 - **O que destrava:** avisar por WhatsApp ou push, ou outro prazo à noite. Decide o João, depois do teste.
+
+## 32. A página da campanha para se o Leaflet não carregar
+- **O quê:** `ong_campanha.html` desenha o minimapa antes de carregar a equipe. Se o Leaflet não vem do CDN, a página fica
+  em "Carregando…", sem equipe nem próximo passo.
+- **Por quê:** reproduzido em 2026-12-28, bloqueando o CDN. É a causa provável de uma falha solta do teste AC-019.1.
+- **O que destrava:** servir o Leaflet pelo próprio app, em vez do CDN. É a correção preferida pelo João (2026-12-28), e
+  também ajuda no uso sem internet.
 
 ## 33. Publicar o estoque novo: sem volta depois da troca (bloqueia o deploy)
 - **O quê:** antes de publicar, parar a versão antiga e ter um backup conferido do banco do Brasil. Os passos estão no

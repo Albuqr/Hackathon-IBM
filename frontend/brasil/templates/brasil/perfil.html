@@ -59,14 +59,16 @@ const etapaLocal = {
     const tel = el("input", { name: "phone", value: U.phone, inputmode: "tel", autocomplete: "tel" });
     const lat = el("input", { type: "number", step: "any", value: U.lat ?? "", "aria-label": "Latitude" });
     const lon = el("input", { type: "number", step: "any", value: U.lon ?? "", "aria-label": "Longitude" });
-    const b = continuar("Continuar", () => true);
-    const pode = () => { b.disabled = (lat.value === "") !== (lon.value === "") || lat.value === ""; };
-    lat.addEventListener("input", pode); lon.addEventListener("input", pode); pode();
+    const b = continuar();
+    // sem os dois números, salva o resto e deixa a localização como estava
+    const temLocal = () => lat.value !== "" && lon.value !== "";
+    const rotular = () => { b.textContent = temLocal() ? "Continuar" : U.lat != null ? "Continuar sem mudar a localização" : "Continuar sem localização"; };
+    lat.addEventListener("input", rotular); lon.addEventListener("input", rotular); rotular();
     const gps = el("button", { type: "button", class: "texto-link pequeno", texto: "Usar minha localização atual", onclick: () => {
       if (!navigator.geolocation) return avisar(msg, "Este navegador não informa a localização. Digite latitude e longitude.");
       gps.textContent = "Localizando…";
       navigator.geolocation.getCurrentPosition((p) => {
-        lat.value = p.coords.latitude.toFixed(4); lon.value = p.coords.longitude.toFixed(4); gps.textContent = "Localização preenchida"; pode();
+        lat.value = p.coords.latitude.toFixed(4); lon.value = p.coords.longitude.toFixed(4); gps.textContent = "Localização preenchida"; rotular();
       }, () => { gps.textContent = "Usar minha localização atual"; avisar(msg, "Não consegui sua localização. Digite latitude e longitude."); });
     } });
     c.append(
@@ -75,7 +77,8 @@ const etapaLocal = {
       linhaAcoes(b));
     b.addEventListener("click", async () => {
       b.disabled = true;
-      const corpo = { name: nome.value, phone: tel.value, lat: Number(lat.value), lon: Number(lon.value) };
+      const corpo = { name: nome.value, phone: tel.value };
+      if (temLocal()) Object.assign(corpo, { lat: Number(lat.value), lon: Number(lon.value) });
       if (await salvar(corpo)) { U.name = nome.value; U.phone = tel.value; ok(); } else b.disabled = false;
     });
   },
