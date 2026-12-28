@@ -60,6 +60,7 @@ class Acesso:
             if papeis and u["role"] not in papeis:
                 raise HTTPException(403, "Seu perfil não pode fazer isto")
             return u
+        dep.papeis = papeis  # lida pelo teste de escopo, que gera a lista de rotas por papel a partir do router
         return dep
 
     def exige_confirmado(self, *papeis: str):

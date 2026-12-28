@@ -16,7 +16,7 @@ from token_api import modo_dev
 from .api_cliente import ApiHttp
 from .encaminhador import Recusa, encaminhar
 
-PERFIS = {"voluntario": "volunteer", "ong": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
+PERFIS = {"voluntario": "volunteer", "ong": "org", "ong2": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
           "regional": "gestor_regional", "regional2": "gestor_regional", "regional_pendente": "gestor_regional"}
 NOME_PAPEL = {"volunteer": "Voluntário", "org": "ONG", "admin": "Admin", "gestor_abrigo": "Gestor de Abrigo",
               "gestor_regional": "Gestor Regional"}
@@ -359,6 +359,15 @@ def _periodo_pedido() -> dict:
     return {k: v for k in ("de", "ate") if (v := request.args.get(k, "")[:10])}
 
 
+@bp.route("/regional/busca")
+@exige_login("gestor_regional")
+def regional_busca():
+    """Busca de pessoas por nome nos abrigos que o Regional vê (ADR 0017). Pendente volta para o próprio status."""
+    if not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
+    return render_template("brasil/regional_busca.html")
+
+
 @bp.route("/regional/relatorio")
 @exige_login("gestor_regional")
 def regional_relatorio():
@@ -434,6 +443,32 @@ def centro_editar(cid):
 @gere_centros
 def centro_estoque(cid):
     return _pagina_do_estoque(_centro(cid), centro=True)
+
+
+# ── a ONG e seus abrigos (ADR 0018): as telas buscam os dados pelo encaminhador ──
+@bp.route("/ong/abrigos")
+@exige_login("org")
+def ong_abrigos():
+    return render_template("brasil/ong_abrigos.html")
+
+
+@bp.route("/ong/abrigos/novo")
+@exige_login("org")
+def ong_abrigo_novo():
+    return render_template("brasil/ong_abrigo_novo.html")
+
+
+@bp.route("/ong/pedido")
+@exige_login("org")
+def ong_pedido():
+    return render_template("brasil/ong_pedido.html")
+
+
+@bp.route("/convite")
+@exige_login("gestor_abrigo")
+def convite():
+    """O gestor de abrigo usa o código de convite de uma ONG."""
+    return render_template("brasil/convite.html")
 
 
 @bp.route("/admin")

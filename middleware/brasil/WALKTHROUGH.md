@@ -374,3 +374,16 @@ Centros de distribuição (testes em `tests/test_centros.py`, salvo onde indicad
 Semente: `test_semente.py::test_semente_tem_pedidos_em_cada_estado`,
 `::test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho`. Telas: `frontend/brasil/tests/pedidos.test.mjs`
 (`node --test frontend/brasil/tests/pedidos.test.mjs`).
+
+## ONG e seus abrigos (ADR 0018)
+A semente cria duas ONGs de teste (botões "ONG" e "ONG 2" em `/brasil/entrar`):
+
+| Conta | Abrigos |
+|---|---|
+| `ong` (ong@teste.brasil) | "Abrigo da ONG Sem Gestor de Teste" (Porto Alegre, criado por ela, sem gestor, 3 pessoas presentes: aparece "menos de 5") e "Ginásio Municipal de Teste" (de `gestor2`, trazido; o gestor continua o gestor) |
+| `ong2` (ong2@teste.brasil) | "Abrigo da Segunda ONG de Teste" (Porto Alegre, criado por ela, sem gestor); não vê nada da `ong` |
+
+Convite de gestão pendente da `ong` para o abrigo sem gestor, para o e-mail `gestor@teste.brasil`, com o código fixo de teste
+`7KQM-2WXP-4DNF` (só para teste; no banco fica o SHA-256, nunca o código). Entre como "Gestor", informe o código e aceite: o
+abrigo passa a ser dele e deixa de ser "sem gestor". Repetir a semente refaz tudo. Os abrigos novos aparecem também no painel do
+Regional (Porto Alegre).

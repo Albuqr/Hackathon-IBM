@@ -1,0 +1,33 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Meus abrigos · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <div class="pagina-cabeca">
+    <h1>Meus abrigos</h1>
+    <div class="acoes">
+      <a class="botao botao-primario" href="{{ url_for('brasil.ong_abrigo_novo') }}">Novo abrigo</a>
+      <a class="botao botao-secundario" href="{{ url_for('brasil.ong_pedido') }}">Pedir para todos</a>
+    </div>
+  </div>
+  {% if request.args.get('criado') %}<p class="aviso ok" role="status">Abrigo criado. Ele começa sem gestor: convide alguém para geri-lo.</p>{% endif %}
+  <p class="aviso" id="aviso-sem-gestor" role="status" hidden></p>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  <div id="codigo" hidden></div>
+  <ul class="lista grade-cartoes" id="abrigos" aria-live="polite"><li class="vazio">Carregando seus abrigos…</li></ul>
+  <section class="secao" style="margin-top:24px" aria-labelledby="t-trazer">
+    <h2 id="t-trazer">Trazer abrigo que já existe</h2>
+    <p class="dica">Informe o e-mail do gestor do abrigo. Você recebe um código para entregar a ele; o abrigo só entra na ONG quando o gestor aceita. Você não vê nome nem dados de pessoas.</p>
+    <div id="trazer"></div>
+    <ul class="lista" id="entrada"></ul>
+  </section>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarAbrigos } from "{{ url_for('brasil.static', filename='ong.js') }}";
+iniciarAbrigos({ lista: document.getElementById("abrigos"), msg: document.getElementById("msg"),
+  aviso: document.getElementById("aviso-sem-gestor"), entrada: document.getElementById("entrada"), codigo: document.getElementById("codigo") });
+</script>
+{% endblock %}

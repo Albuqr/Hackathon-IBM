@@ -1,5 +1,6 @@
 """Semente de teste (semear_teste.py): abrigos, pessoas e estoque fictícios de gestor e gestor2."""
 import importlib
+import json
 
 from middleware.brasil import db
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
@@ -33,6 +34,12 @@ def contagens(rotas) -> dict:
             "estoque": n("SELECT COUNT(*) FROM abrigo_itens"),
             "vinculo_poa4": n("SELECT COUNT(*) FROM abrigo_crises WHERE crisis_id='teste-poa-4'"),
             "itens": n("SELECT COUNT(*) FROM itens"),
+            # a ONG de teste (ADR 0018): abrigos criados por `ong` e `ong2` e o que cada tabela nova guarda
+            "abrigos_ong": n("SELECT COUNT(*) FROM abrigos WHERE gestor_id=?", rotas.dev_usuario("ong")["id"]),
+            "abrigos_ong2": n("SELECT COUNT(*) FROM abrigos WHERE gestor_id=?", rotas.dev_usuario("ong2")["id"]),
+            "ong_abrigos": n("SELECT COUNT(*) FROM ong_abrigos"),
+            "ong_convites": n("SELECT COUNT(*) FROM ong_convites"),
+            "ong_pedidos": n("SELECT COUNT(*) FROM ong_pedidos"),
             # a API recusa chegada em abrigo inativo; a semente grava direto, então confere aqui
             "pessoas_em_inativo": n("SELECT COUNT(*) FROM abrigados p JOIN abrigos a ON a.id=p.abrigo_id WHERE a.ativo=0"),
         }
@@ -43,12 +50,16 @@ def contagens(rotas) -> dict:
 def test_semente_cria_abrigos_pessoas_e_estoque_ficticios_e_e_idempotente(ambiente, capsys):
     rotas = semear()
     primeira = contagens(rotas)
-    assert primeira == {"abrigos_gestor": 1, "abrigos_gestor2": 3, "verificados": 0, "sensiveis": 1,
-                        "pessoas": 10, "presentes": 9, "familias": 2, "familia_de_3": 1, "com_cpf": 0,
-                        "com_necessidade": 5, "estoque": 12, "vinculo_poa4": 1, "itens": primeira["itens"],
-                        "pessoas_em_inativo": 0}
+    # estáveis: a semente grande (gerador de pessoas e abrigos extras) mexe nos totais, não nestes
+    assert {k: primeira[k] for k in ("verificados", "sensiveis", "com_cpf", "pessoas_em_inativo", "abrigos_ong", "abrigos_ong2",
+                                     "ong_abrigos", "ong_convites", "ong_pedidos")} == {
+        "verificados": 0, "sensiveis": 1, "com_cpf": 0, "pessoas_em_inativo": 0, "abrigos_ong": 1, "abrigos_ong2": 1,
+        "ong_abrigos": 3, "ong_convites": 1, "ong_pedidos": 0}
+    assert primeira["abrigos_gestor"] >= 4 and primeira["abrigos_gestor2"] >= 4 and primeira["familia_de_3"] >= 1
+    assert primeira["vinculo_poa4"] >= 1 and primeira["estoque"] >= 12 and primeira["com_necessidade"] >= 7
     saida = capsys.readouterr().out
-    assert "abrigos: 4" in saida and "pessoas: 10 (9 presentes)" in saida
+    assert f"abrigos: {primeira['abrigos_gestor'] + primeira['abrigos_gestor2']}," in saida  # o resumo dos gestores não conta a ONG
+    assert "ONG: 2 contas, 3 abrigos, 1 convite pendente" in saida
     conn = db.conectar(rotas.CFG)
     nomes = [r[0] for r in conn.execute("SELECT nome FROM abrigados")] + [r[0] for r in conn.execute("SELECT nome_mae FROM abrigados")]
     conn.close()
@@ -96,8 +107,8 @@ def test_semente_pela_api_estoque_lotacao_e_busca_sem_verificar(ambiente):
     app.include_router(rotas.router)
     cli = TestClient(app)
     g1 = identidade(rotas.dev_usuario("gestor")["id"])
-    (abrigo,) = cli.get("/brasil/abrigos", headers=g1).json()
-    assert abrigo["verificado"] is False and abrigo["capacidade"] == 60 and abrigo["presentes"] == 5
+    (abrigo,) = [a for a in cli.get("/brasil/abrigos", headers=g1).json() if a["nome"] == "Ginásio da Escola Estadual Fictícia"]
+    assert abrigo["verificado"] is False and abrigo["capacidade"] == 80 and 5 <= abrigo["presentes"] <= abrigo["capacidade"]
     assert abrigo["municipio"] == "Porto Alegre" and [c["id"] for c in abrigo["crises"]] == ["teste-poa-4"]
     estoque = {x["nome"]: x["status"] for x in cli.get(f"/brasil/abrigos/{abrigo['id']}/estoque", headers=g1).json()}
     assert estoque["Água"] == "urgente" and estoque["Colchões"] == "sobrando" and estoque["Equipe de saúde"] == "precisa"
@@ -119,7 +130,7 @@ def test_semente_casa_de_acolhimento_e_sensivel_e_fica_fora_da_busca_de_outro_ge
     g2 = identidade(rotas.dev_usuario("gestor2")["id"])
     casa = [a for a in cli.get("/brasil/abrigos", headers=g2).json() if a["nome"] == "Casa de Acolhimento de Teste"]
     assert len(casa) == 1 and casa[0]["sensivel"] is True
-    (abrigo,) = cli.get("/brasil/abrigos", headers=g1).json()
+    (abrigo,) = [a for a in cli.get("/brasil/abrigos", headers=g1).json() if a["nome"] == "Ginásio da Escola Estadual Fictícia"]
     cli.post(f"/brasil/dev/abrigos/{abrigo['id']}/verificar", headers=g1)
     r = cli.post(f"/brasil/abrigos/{abrigo['id']}/busca", json={"nome": "joana ficticia reis"}, headers=g1)
     assert r.json()["escopo"] == "todos" and r.json()["resultados"] == [] and "Joana" not in r.text
@@ -163,8 +174,10 @@ def test_semente_com_regionais_dividindo_canoas_e_um_abrigo_sem_cobertura(ambien
     r2 = identidade(rotas.dev_usuario("regional2")["id"])
     p1, p2 = painel(cli, r1), painel(cli, r2)
     canoas = {"Ginásio Municipal de Teste", "Casa de Acolhimento de Teste"}
-    assert set(p1) == {"Ginásio da Escola Estadual Fictícia", "Escola Fictícia de Eldorado do Sul"} | canoas
-    assert set(p2) == {"Ginásio Municipal de Teste"}  # a Casa de Acolhimento (sensível) só está aprovada para `regional`
+    da_ong = {"Abrigo da ONG Sem Gestor de Teste", "Abrigo da Segunda ONG de Teste"}  # Porto Alegre: cobertura de `regional`
+    assert {"Ginásio da Escola Estadual Fictícia", "Escola Fictícia de Eldorado do Sul"} | canoas | da_ong <= set(p1)
+    # a Casa de Acolhimento (sensível) só está aprovada para `regional`; os abrigos extras da semente grande também aparecem
+    assert "Ginásio Municipal de Teste" in p2 and "Casa de Acolhimento de Teste" not in p2
     assert p1["Escola Fictícia de Eldorado do Sul"]["visao"]["motivo"] == "mais_proximo"
     assert p1["Casa de Acolhimento de Teste"]["visao"] == {"motivo": "cobertura"}  # sem `regional2` vendo, não é dividido
     assert p1["Ginásio Municipal de Teste"]["visao"] == {"motivo": "cobertura", "dividido": True, "dono": "ninguem"}
@@ -176,7 +189,8 @@ def test_semente_com_regionais_dividindo_canoas_e_um_abrigo_sem_cobertura(ambien
     rotas = semear()
     cli = cliente(rotas)
     p1, p2 = painel(cli, r1), painel(cli, r2)
-    assert set(p2) == {"Ginásio Municipal de Teste"} and not any(a["verificado"] for a in p1.values())
+    assert "Ginásio Municipal de Teste" in p2 and "Casa de Acolhimento de Teste" not in p2
+    assert not any(a["verificado"] for a in p1.values())
     assert "Casa de Acolhimento de Teste" in p1  # a aprovação foi recriada junto com o abrigo
 
 
@@ -197,6 +211,84 @@ def test_semente_aprova_a_casa_de_acolhimento_para_regional_e_nao_para_regional2
     (para_regional,) = casa_de_acolhimento("regional")
     assert (para_regional["endereco"], para_regional["lat"], para_regional["lon"]) == ("Endereço reservado (teste)", -29.92, -51.17)
     assert casa_de_acolhimento("regional2") == []
+
+
+# ── a ONG da semente (ADR 0018): abrigos criados, um trazido, um convite e o isolamento entre ONGs ──
+def ong_no_banco(rotas):
+    """Linhas de ong_abrigos e ong_convites, como o banco as guarda (ids de conta trocados pelo perfil)."""
+    perfil = {rotas.dev_usuario(p)["id"]: p for p in ("ong", "ong2", "gestor", "gestor2")}
+    conn = db.conectar(rotas.CFG)
+    try:
+        vinculos = [(perfil[r["ong_id"]], r["relacao"], r["nome"], perfil[r["gestor_id"]], r["encerrado_em"])
+                    for r in conn.execute("""SELECT o.ong_id, o.relacao, a.nome, a.gestor_id, o.encerrado_em FROM ong_abrigos o
+                                             JOIN abrigos a ON a.id=o.abrigo_id ORDER BY a.nome""")]
+        convites = [dict(r) for r in conn.execute("SELECT * FROM ong_convites")]
+    finally:
+        conn.close()
+    return vinculos, convites
+
+
+def test_semente_da_ong_cria_abrigo_sem_gestor_abrigo_trazido_e_abrigo_da_outra_ong(ambiente):
+    vinculos, _ = ong_no_banco(semear())
+    assert vinculos == [
+        ("ong", "criado", "Abrigo da ONG Sem Gestor de Teste", "ong", None),   # sem gestor: gestor_id é a própria ONG
+        ("ong2", "criado", "Abrigo da Segunda ONG de Teste", "ong2", None),
+        ("ong", "trazido", "Ginásio Municipal de Teste", "gestor2", None),     # o gestor continua o gestor
+    ]
+
+
+def test_semente_da_ong_guarda_o_convite_pendente_so_em_hash(ambiente):
+    import hashlib
+    from middleware.brasil.semear_teste import CODIGO_CONVITE_TESTE
+    rotas = semear()
+    _, (convite,) = ong_no_banco(rotas)
+    assert (convite["tipo"], convite["estado"], convite["email"], convite["tentativas"]) == ("gestao", "pendente", "gestor@teste.brasil", 0)
+    assert convite["codigo_hash"] == hashlib.sha256(CODIGO_CONVITE_TESTE.replace("-", "").encode()).hexdigest()
+    assert convite["expira_em"] > convite["criado_em"]
+    assert not any(CODIGO_CONVITE_TESTE.replace("-", "") in str(v) for v in convite.values())  # o código nunca é guardado
+    conn = db.conectar(rotas.CFG)
+    try:
+        sem_gestor = conn.execute("SELECT gestor_id FROM abrigos WHERE id=?", (convite["abrigo_id"],)).fetchone()[0]
+    finally:
+        conn.close()
+    assert sem_gestor == convite["ong_id"]
+
+
+def test_semente_da_ong_isola_ong2_e_o_abrigo_sem_gestor_nao_aparece_para_gestor(ambiente):
+    rotas = semear()
+    cli = api(rotas)
+    ids = {p: rotas.dev_usuario(p)["id"] for p in ("ong", "ong2")}
+    conn = db.conectar(rotas.CFG)
+    try:
+        de = {p: {r[0] for r in conn.execute("SELECT abrigo_id FROM ong_abrigos WHERE ong_id=?", (i,))} for p, i in ids.items()}
+    finally:
+        conn.close()
+    assert len(de["ong"]) == 2 and len(de["ong2"]) == 1 and not de["ong"] & de["ong2"]
+    for perfil in ("gestor", "gestor2"):  # nenhuma conta de gestor chega ao abrigo sem gestor (gestor_id é a ONG)
+        nomes = {a["nome"] for a in ler(cli, rotas, perfil, "abrigos")}
+        assert not nomes & {"Abrigo da ONG Sem Gestor de Teste", "Abrigo da Segunda ONG de Teste"}
+
+
+def test_semente_da_ong_repetida_depois_de_mexer_nas_tabelas_novas_nao_trava_nem_duplica(ambiente):
+    """A limpeza tem de apagar as quatro tabelas da ONG antes dos abrigos (chave estrangeira)."""
+    rotas = semear()
+    primeiro = contagens(rotas)
+    conn = db.conectar(rotas.CFG)
+    try:
+        item = conn.execute("SELECT id FROM itens LIMIT 1").fetchone()[0]
+        abrigo = conn.execute("SELECT abrigo_id FROM ong_abrigos WHERE relacao='criado' LIMIT 1").fetchone()[0]
+        ong = rotas.dev_usuario("ong")["id"]
+        pedido = conn.execute("INSERT INTO ong_pedidos (ong_id, item_id, modo, criado_em) VALUES (?,?,'por_abrigo','2026-12-16')",
+                              (ong, item)).lastrowid
+        conn.execute("INSERT INTO ong_pedido_partes (ong_pedido_id, abrigo_id, quantidade, efeito) VALUES (?,?,5,'criado')",
+                     (pedido, abrigo))
+        conn.execute("UPDATE ong_abrigos SET encerrado_em='2026-12-16' WHERE relacao='trazido'")
+        conn.commit()
+    finally:
+        conn.close()
+    semear()  # não pode falhar com FOREIGN KEY constraint failed
+    assert contagens(rotas) == primeiro
+    assert ong_no_banco(rotas)[0][-1][-1] is None  # o vínculo trazido voltou a ser atual
 
 
 # ── pedidos da semente: um em cada estado, gravados pelas funções do módulo, sem INSERT direto (ADR 0012) ──
@@ -416,3 +508,63 @@ def test_semente_repetida_deixa_intacto_o_centro_de_outra_pessoa_que_vem_antes_p
     assert {x["nome"]: (x["status"], x["quantidade"]) for x in estoque} == {
         "Água": ("sobrando", 800), "Roupas": ("sobrando", 50), "Cesta básica": ("precisa", 40)}
     assert len(ler(cli, rotas, "admin", f"abrigos/{do_regional['id']}/saidas")) == 1
+
+
+def test_semente_grande_tem_muitos_abrigos_e_pessoas_ficticias_dentro_da_capacidade(ambiente):
+    """Demo cheia: 12+ abrigos de gestores e 150+ pessoas, todas com marca de fictício, sem CPF, espalhados pelo RS,
+    com famílias, gente que já saiu, necessidades válidas e nenhum abrigo acima da capacidade."""
+    import re
+    from middleware.brasil.abrigados import NECESSIDADES
+    rotas = semear()
+    conn = db.conectar(rotas.CFG)
+    try:
+        abrigos = conn.execute("SELECT id, nome, capacidade, uf FROM abrigos").fetchall()
+        pessoas = conn.execute("SELECT nome, nome_mae, cpf, necessidades, entrada_em, saida_em FROM abrigados").fetchall()
+        familias = conn.execute("SELECT COUNT(*) FROM familias").fetchone()[0]
+        lotacao = conn.execute("SELECT a.nome, a.capacidade, COUNT(p.id) AS n FROM abrigos a JOIN abrigados p ON p.abrigo_id=a.id "
+                               "WHERE p.saida_em IS NULL GROUP BY a.id").fetchall()
+        municipios = conn.execute("SELECT COUNT(DISTINCT municipio_ibge) FROM abrigos").fetchone()[0]
+    finally:
+        conn.close()
+    assert len(abrigos) >= 12 and all(a["uf"] == "RS" for a in abrigos) and municipios >= 8
+    assert len(pessoas) >= 150 and familias >= 30
+    marca = re.compile(r"Fictíci[oa]|Exemplo|Teste")
+    assert all(marca.search(p["nome"]) and marca.search(p["nome_mae"]) for p in pessoas)
+    assert all(p["cpf"] is None for p in pessoas)
+    assert all(set(json.loads(p["necessidades"])) <= set(NECESSIDADES) for p in pessoas)
+    assert any(p["saida_em"] for p in pessoas) and any(p["necessidades"] != "[]" for p in pessoas)
+    assert all(p["saida_em"] is None or p["saida_em"] >= p["entrada_em"] for p in pessoas)
+    assert all(a["n"] <= a["capacidade"] for a in lotacao)
+    assert len({p["nome"] for p in pessoas}) >= len(pessoas) * 0.9  # nomes variados, não repetidos
+
+
+def test_semente_grande_e_deterministica(ambiente):
+    primeira = semear()
+    conn = db.conectar(primeira.CFG)
+    nomes = [r[0] for r in conn.execute("SELECT nome FROM abrigados ORDER BY id")]
+    conn.close()
+    segunda = semear()
+    conn = db.conectar(segunda.CFG)
+    assert [r[0] for r in conn.execute("SELECT nome FROM abrigados ORDER BY id")] == nomes
+    conn.close()
+
+
+def test_semente_repetida_depois_de_uma_busca_do_regional_nao_trava(ambiente):
+    """A busca guarda os abrigos achados (ADR 0017); a limpeza da semente tem de apagá-los antes dos abrigos."""
+    rotas = semear()
+    conn = db.conectar(rotas.CFG)
+    try:
+        regional = rotas.dev_usuario("regional")["id"]
+        abrigo = conn.execute("SELECT id FROM abrigos LIMIT 1").fetchone()[0]
+        busca = conn.execute("INSERT INTO buscas_abrigados_log (user_id, consulta, buscado_em, resultados) "
+                             "VALUES (?, 'reis joana', '2026-12-16', 1)", (regional,)).lastrowid
+        conn.execute("INSERT INTO buscas_abrigados_resultados (busca_id, abrigo_id) VALUES (?,?)", (busca, abrigo))
+        conn.commit()
+    finally:
+        conn.close()
+    semear()  # não pode falhar com FOREIGN KEY constraint failed
+    conn = db.conectar(rotas.CFG)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM buscas_abrigados_log").fetchone()[0] == 1  # o registro da busca fica
+    finally:
+        conn.close()

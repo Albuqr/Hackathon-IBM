@@ -12,7 +12,8 @@ const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // raiz: onde montar as etapas · msg: elemento .aviso · editar: abrigo vindo da API (ou null para criar) · painel: URL do painel
-export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
+// acoes: as ações do encaminhador (a ONG usa as dela, ADR 0018) · depois: o que vai depois do painel na volta (padrão: o abrigo criado)
+export function iniciarCadastro(raiz, { msg, editar = null, painel, acoes = { municipio: "municipio_abrigo", criar: "criar_abrigo" }, depois = null }) {
   const A = editar
     ? { nome: editar.nome, tipo: editar.tipo, endereco: editar.endereco || "", lat: editar.lat, lon: editar.lon,
         lugar: { municipio: editar.municipio, uf: editar.uf }, capacidade: editar.capacidade, ativo: editar.ativo,
@@ -39,7 +40,7 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
   };
 
   // ---------- 2. local ----------
-  const etapaLocal = criarEtapaLocal(A, { acaoMunicipio: "municipio_abrigo",
+  const etapaLocal = criarEtapaLocal(A, { acaoMunicipio: acoes.municipio,
     ajuda: "Use a localização do celular estando no abrigo, ou digite latitude e longitude." });
 
   // ---------- 3. capacidade ----------
@@ -118,9 +119,9 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
         b.disabled = true; b.textContent = editar ? "Salvando…" : "Criando…";
         const corpo = { nome: A.nome, endereco: A.endereco, lat: A.lat, lon: A.lon, capacidade: A.capacidade, tipo: A.tipo,
           ativo: A.ativo, sensivel: A.sensivel, crises: [...A.crises.keys()] };
-        const r = editar ? await acao("editar_abrigo", { p: { abrigo_id: editar.id }, corpo }) : await acao("criar_abrigo", { corpo });
+        const r = editar ? await acao("editar_abrigo", { p: { abrigo_id: editar.id }, corpo }) : await acao(acoes.criar, { corpo });
         if (!r.ok) { avisar(msg, r.erro); b.disabled = false; b.textContent = rotuloBotao; return; }
-        location.href = `${painel}?abrigo=${r.dados.id}&${editar ? "salvo" : "criado"}=1`;
+        location.href = depois ? `${painel}${depois}` : `${painel}?abrigo=${r.dados.id}&${editar ? "salvo" : "criado"}=1`;
       });
     },
   };

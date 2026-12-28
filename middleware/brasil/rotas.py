@@ -41,6 +41,9 @@ USUARIOS_TESTE = {
                    "skills": ["primeiros socorros", "logística"], "lat": -30.0346, "lon": -51.2177},
     "ong": {"email": "ong@teste.brasil", "role": "org", "name": "ONG de Teste", "org_name": "ONG Brasil Solidário",
             "lat": -23.5505, "lon": -46.6333},
+    # a segunda ONG, para provar que uma ONG não vê os abrigos da outra (ADR 0018)
+    "ong2": {"email": "ong2@teste.brasil", "role": "org", "name": "ONG 2 de Teste", "org_name": "ONG Segunda Esperança",
+             "lat": -23.5505, "lon": -46.6333},
     "admin": {"email": "admin@teste.brasil", "role": "admin", "name": "Admin de Teste", "lat": -15.7939, "lon": -47.8828},
     # dois gestores de abrigo fictícios no RS, para testar que um não vê o abrigo do outro
     "gestor": {"email": "gestor@teste.brasil", "role": "gestor_abrigo", "name": "Gestora de Abrigo de Teste",

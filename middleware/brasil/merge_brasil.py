@@ -88,7 +88,7 @@ def _sql(modelo: str, **nomes) -> str:
     É o único ponto onde nomes de tabela/coluna entram num SQL; valores continuam sempre em parâmetros `?`."""
     def trocar(m):
         chave, v = m.group(1), nomes[m.group(1)]
-        if chave == "marcas":  # número de parâmetros `?`
+        if chave.startswith("marcas"):  # número de parâmetros `?` (`marcas`, `marcas_lugares`...)
             return ", ".join("?" * int(v))
         if chave in ("tipo", "padrao"):  # trechos do ESQUEMA do projeto (ex.: INTEGER, 'crisis', 0)
             if not _TRECHO.fullmatch(v):

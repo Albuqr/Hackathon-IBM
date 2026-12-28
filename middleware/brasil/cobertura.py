@@ -147,6 +147,11 @@ def lugares_visiveis(conn, rid: int) -> list[tuple[dict, dict]]:
     return saida
 
 
+def abrigos_visiveis_ids(conn, rid: int) -> list[int]:
+    """Ids dos abrigos (sem os centros) que o Regional `rid` vê: o escopo da busca de pessoas (ADR 0017)."""
+    return [a["id"] for a, _ in lugares_visiveis(conn, rid) if not a["centro"]]
+
+
 def _na_visao(conn, r, u: dict) -> tuple[dict, dict]:
     if r:
         v = visao(conn, dict(r), coberturas(conn), aprovacoes(conn))

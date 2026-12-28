@@ -1,0 +1,39 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Pedir para todos · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p style="margin-bottom:16px"><a class="voltar" href="{{ url_for('brasil.ong_abrigos') }}">‹ Meus abrigos</a></p>
+  <div class="pagina-cabeca"><h1>Pedir para todos</h1><p>Um item por pedido. Cada abrigo recebe o pedido na lista dele e o Regional o encaminha.</p></div>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  <section class="secao" aria-labelledby="t-novo">
+    <h2 id="t-novo">Novo pedido</h2>
+    <label class="rotulo">Item <select id="item"></select></label>
+    <div class="rotulo">Quantidade
+      <div class="segmentado" id="modos" role="group" aria-label="Como pedir">
+        <button type="button" data-modo="por_abrigo" aria-pressed="true">Quantidade por abrigo</button>
+        <button type="button" data-modo="igual" aria-pressed="false">Dividir um total</button>
+      </div>
+    </div>
+    <label class="rotulo" id="total" hidden>Total a dividir <input type="number" min="1" step="1" inputmode="numeric"></label>
+    <label class="rotulo">Mesma quantidade para todos os abrigos (opcional) <input id="mesma-quantidade" type="number" min="0" step="any" inputmode="decimal"></label>
+    <ul class="lista" id="abrigos"></ul>
+    <div id="conflito" class="aviso" role="alert" hidden></div>
+    <div id="enviar"></div>
+    <div id="resultado" class="aviso ok" role="status" hidden></div>
+  </section>
+  <section class="secao" style="margin-top:24px" aria-labelledby="t-enviados">
+    <h2 id="t-enviados">Pedidos enviados</h2>
+    <ul class="lista" id="enviados" aria-live="polite"><li class="vazio">Carregando…</li></ul>
+  </section>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarPedido } from "{{ url_for('brasil.static', filename='ong.js') }}";
+const $ = (id) => document.getElementById(id);
+iniciarPedido({ msg: $("msg"), itemSel: $("item"), lista: $("abrigos"), modos: $("modos"), total: $("total"), enviar: $("enviar"),
+  resultado: $("resultado"), enviados: $("enviados"), conflito: $("conflito") });
+</script>
+{% endblock %}

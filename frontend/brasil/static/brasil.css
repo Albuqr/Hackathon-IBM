@@ -694,3 +694,11 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .status-legenda span { white-space: nowrap; }
   .toast { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* ---------- a ONG e seus abrigos (ADR 0018) ---------- */
+.selo.selo-alerta { background: var(--erro); color: #fff; font-weight: 700; padding: 3px 11px; }
+.lista > li.abrigo-sem-gestor { box-shadow: inset 4px 0 0 var(--erro); }
+.codigo-convite { font-size: 24px; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; user-select: all; }
+.abrigo-ong { display: grid; gap: 10px; margin-top: 12px; }
+.lista input.quantidade { width: 9em; }
+.lista > li.pedido-ong .item-texto { display: grid; gap: 4px; }
