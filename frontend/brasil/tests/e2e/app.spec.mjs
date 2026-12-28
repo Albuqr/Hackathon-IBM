@@ -24,6 +24,7 @@ async function entrar(perfil, { viewport = { width: 1280, height: 720 }, url = "
 const pronto = (page) => page.waitForSelector('body[data-pronto="1"]', { timeout: 40000 });
 const visiveis = (page) => page.evaluate(() => window.__brasil.visiveis().sort());
 const marcadores = (page) => page.evaluate(() => window.__brasil.marcadores().sort());
+const etapa = (page, nome) => page.locator(".etapa", { has: page.locator(".etapa-titulo", { hasText: nome }) });
 const semRolagem = (page) => page.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight);
 
 test("AC-001.1 tela cheia sem rolagem (desktop e celular) e barra lateral lembrada", async () => {
@@ -72,9 +73,10 @@ test("AC-015.2 sair de uma crise pelo perfil devolve o Inscrever-se ao popup", a
   await page.locator(".pop").getByRole("button", { name: "Inscrever-se" }).click();
   await page.locator(".pop").getByRole("button", { name: "Cancelar inscrição" }).waitFor();
   await page.goto(`${BASE}/brasil/perfil`);
-  const item = page.locator("#minhas li", { hasText: "Teste Caxias do Sul chuva" });
-  await item.getByRole("button", { name: "Sair" }).click();
-  await item.waitFor({ state: "detached" });
+  await etapa(page, "Onde ajudar").getByRole("button", { name: "Editar" }).click();
+  const inscrito = page.locator(".etapa.atual li", { hasText: "Teste Caxias do Sul chuva" }).getByRole("button", { name: "Inscrito", exact: true });
+  await inscrito.click();
+  await inscrito.waitFor({ state: "detached" });
   await page.goto(`${BASE}/brasil/mapa`); await pronto(page);
   await page.evaluate(() => window.__brasil.abrir("teste-caxias"));
   assert.ok(await page.locator(".pop").getByRole("button", { name: "Inscrever-se" }).isVisible());
@@ -89,8 +91,9 @@ test("AC-006.2 admin vê Confirmar na notícia; ONG vê Criar campanha e não Co
   assert.equal(await ong.locator(".pop").getByRole("button", { name: "Confirmar" }).count(), 0);
   await ong.locator(".pop").getByRole("link", { name: "Criar campanha" }).click();
   await ong.waitForURL(/\/brasil\/ong\/nova\?crise=/);
-  await ong.waitForSelector('#crises input[value="teste-noticia-recife"]');
-  assert.ok(await ong.isChecked('#crises input[value="teste-noticia-recife"]'));
+  const crise = ong.locator(".etapa.feita", { hasText: "Teste notícia alagamento Recife" });
+  await crise.waitFor();  // a etapa da crise já vem respondida
+  await crise.getByRole("button", { name: "Trocar" }).waitFor();
 });
 
 test("AC-007.1 alerta de área destaca os municípios ao abrir e some ao fechar", async () => {
@@ -202,30 +205,37 @@ test("AC-006.2 admin confirma a notícia pelo popup e o selo some", async () => 
 
 test("AC-019.1 campanha: convidar e remover voluntário, editar e encerrar", async () => {
   const page = await entrar("ong", { url: "/brasil/ong" });
-  await page.getByRole("link", { name: "Gerenciar" }).first().click();
-  await page.waitForSelector("#na-campanha tr");
+  await page.locator("a", { hasText: /^Abrir$/ }).first().click();
+  const equipe = page.locator("#equipe li");
+  await equipe.first().waitFor();
+  const antes = await equipe.count();
+  await page.getByText("Buscar outra pessoa", { exact: true }).click();
   await page.selectOption("#f-disp", "");
   await page.locator("#f-dist").fill("3000");
-  const convidar = page.locator("#disponiveis").getByRole("button", { name: "Convidar" }).first();
-  if (await convidar.count()) {  // a voluntária de teste já está nas 2 campanhas da semente
-    await convidar.click();
-    await page.waitForSelector("#msg:not([hidden])");
-  }
-  await page.locator("#na-campanha").getByRole("button", { name: "Remover" }).first().click();
-  await page.waitForFunction(() => /removido/.test(document.getElementById("msg").textContent));
+  await page.locator("#disponiveis").getByRole("button", { name: "Convidar" }).first().click();
+  await page.waitForFunction((n) => document.querySelectorAll("#equipe li").length === n, antes + 1);
+  await equipe.getByRole("button", { name: "Remover" }).first().click();
+  await page.waitForFunction((n) => document.querySelectorAll("#equipe li").length === n, antes);
+  await page.getByText("Plano da campanha", { exact: true }).click();
   await page.fill('#form-editar input[name="title"]', "Teste campanha editada");
   await page.click('#form-editar button[type="submit"]');
-  await page.waitForFunction(() => document.querySelector(".pagina-cabeca h1").textContent === "Teste campanha editada");
-  page.once("dialog", (d) => d.accept());
-  await page.click("#encerrar");
+  await page.waitForFunction(() => document.getElementById("titulo").textContent === "Teste campanha editada");
+  await page.locator("#encerrar").getByRole("button", { name: "Encerrar campanha" }).click();
+  await page.locator("#encerrar").getByRole("button", { name: "Encerrar", exact: true }).click();
   await page.waitForSelector(".selo.closed");
 });
 
-test("AC-015.1 perfil sem localização salva o resto (sem erro de local)", async () => {
+test("AC-015.1 perfil: localização pela metade não é salva, e o resto se salva sem ela", async () => {
   const page = await entrar("voluntario", { url: "/brasil/perfil" });
-  await page.fill('input[name="lat"]', "");
-  await page.fill('input[name="lon"]', "");
-  await page.fill('input[name="name"]', "Voluntária de Teste");
-  await page.click('#form-perfil button[type="submit"]');
-  await page.waitForSelector("#msg.ok");
+  await etapa(page, "Onde você está").getByRole("button", { name: "Editar" }).click();
+  await page.fill('input[aria-label="Latitude"]', "");
+  assert.ok(await page.locator(".etapa.atual").getByRole("button", { name: "Continuar" }).isDisabled());
+  await page.reload();
+  await etapa(page, "Disponibilidade e alcance").getByRole("button", { name: "Editar" }).click();
+  await page.locator('input[name="radius_km"]').fill("730");
+  await page.locator(".etapa.atual").getByRole("button", { name: "Continuar" }).click();
+  await page.locator(".etapa.feita", { hasText: "até 730 km" }).waitFor();
+  assert.ok(await page.isHidden("#msg"));  // nenhum erro
+  await page.reload();
+  await page.locator(".etapa.feita", { hasText: "até 730 km" }).waitFor();
 });
