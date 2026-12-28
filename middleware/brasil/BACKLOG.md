@@ -190,3 +190,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** os commits só existem na máquina do João. O #42, como está no GitHub, aponta para arquivos que não existem
   e, no Windows, o hook deixa o commit passar sem testes.
 - **Quem decide / o que destrava:** o João, que adiou o envio (2026-12-28). Não bloqueia deploy.
+
+## 31. Envio Urgente à noite pode vencer sem ninguém ver
+- **O quê:** no redesenho do estoque, o abrigo de origem confirma "Saiu" em até 2 horas num envio Urgente, e os avisos só
+  existem dentro do app. Um envio mandado às 23h provavelmente vence à 1h, com o gestor dormindo ou fora do sistema.
+- **O que observar no teste com o cliente:** quantos envios vencem sem resposta, a que horas, e se "Chegou mesmo assim"
+  (24 horas depois do prazo) resolve na prática.
+- **O que destrava:** avisar por WhatsApp ou push, ou outro prazo à noite. Decide o João, depois do teste.

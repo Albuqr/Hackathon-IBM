@@ -1,0 +1,29 @@
+// Contraste dos selos nos dois temas (WCAG AA: 4,5 para texto pequeno). Rodar: node --test frontend/brasil/tests/contraste.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../static/brasil.css", import.meta.url), "utf8");
+const claro = css.slice(0, css.indexOf('[data-theme="dark"]'));
+const escuro = css.slice(css.indexOf('[data-theme="dark"]'));
+const variavel = (tema, nome) => tema.match(new RegExp(`${nome}:\\s*(#[0-9a-f]{3,6})\\s*;`))?.[1];
+const cor = (valor, tema) => (valor.startsWith("var(") ? variavel(tema, valor.slice(4, -1)) : valor);
+
+function luminancia(hex) {
+  const h = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join("") : hex.slice(1);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contraste(a, b) {
+  const [x, y] = [luminancia(a), luminancia(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
+for (const [nome, tema] of [["claro", claro], ["escuro", escuro]]) {
+  test(`selo "Sem gestor" legível no tema ${nome}`, () => {
+    const regra = css.match(/\.selo\.selo-alerta \{([^}]*)\}/)[1];
+    const fundo = cor(regra.match(/background: ([^;]+);/)[1], tema), letra = cor(regra.match(/[^-]color: ([^;]+);/)[1], tema);
+    assert.ok(contraste(fundo, letra) >= 4.5, `contraste ${contraste(fundo, letra).toFixed(1)}`);
+  });
+}

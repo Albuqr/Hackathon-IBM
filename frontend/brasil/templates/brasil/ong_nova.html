@@ -38,7 +38,7 @@ function aplicarPlano(p) {
 let lacunas = null;
 const opcaoCrise = (c, meta, b) => el("label", { class: "item" }, [
   el("input", { type: "radio", name: "crise", checked: O.crise?.id === c.id, onchange: () => { escolher(c); b.disabled = false; } }),
-  el("div", { class: "item-texto" }, [el("span", { class: "item-titulo" }, [ponto(c.crisis_type), c.title]), el("span", { class: "item-meta", texto: meta }),
+  el("div", { class: "item-texto" }, [el("span", { class: "item-titulo" }, [ponto(c.crisis_type), c.title]), el("span", { class: "item-meta", texto: [rotulo(TIPOS, c.crisis_type), meta].filter(Boolean).join(" · ") }),
     c.verificacao === "nao_verificada" ? el("span", { class: "selo selo-nv", texto: "Não verificada" }) : null]),
 ]);
 const etapaCrise = {

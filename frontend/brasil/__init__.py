@@ -76,9 +76,39 @@ def _entrar(usuario: dict):
 @bp.context_processor
 def contexto():
     nome = session.get("br_nome") or ""
-    return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": session.get("br_role") != "gestor_regional"
+    return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": session.get("br_role") not in (None, "gestor_regional")
             or bool(session.get("br_regional_confirmado")), "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
             "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
+
+
+# ── páginas de erro ───────────────────────────────────────────────────
+FORA_DO_AR = ("Serviço indisponível no momento", "Não conseguimos falar com o sistema agora. Tente de novo em alguns minutos.")
+ERROS = {
+    401: ("Sua sessão expirou", "Entre de novo para continuar."),
+    403: ("Seu perfil não abre esta página", "Ela é para outro tipo de conta."),
+    404: ("Página não encontrada", "O endereço não existe, ou é de algo que a sua conta não gere."),
+    500: ("Algo deu errado", "O erro é nosso, não seu. Volte ao início e tente de novo."),
+    502: FORA_DO_AR,
+    503: FORA_DO_AR,
+}
+
+
+def nao_veio(st: int):
+    """A API não entregou o que a página pediu pelo id. O 403 vira 404, para não dizer que a coisa existe."""
+    abort({401: 401, 403: 404, 404: 404}.get(st, 502))
+
+
+def pagina_de_erro(e):
+    """O erro com o visual do app. Registrada no app inteiro porque um endereço inventado em /brasil/ não chega a rota
+    nenhuma; fora de /brasil/, e no encaminhador e nos arquivos, a resposta é a de antes."""
+    if not request.path.startswith(f"{bp.url_prefix}/") or request.endpoint in ("brasil.acao", "brasil.static"):
+        return e
+    titulo, texto = ERROS[e.code]
+    return render_template("brasil/erro.html", titulo=titulo, texto=texto, entrar=e.code == 401, **contexto()), e.code
+
+
+for _codigo in ERROS:
+    bp.app_errorhandler(_codigo)(pagina_de_erro)
 
 
 # ── entrada ───────────────────────────────────────────────────────────
@@ -225,7 +255,7 @@ def ong_nova():
 def ong_campanha(cid):
     st, c = como_eu("GET", f"/campanhas/{cid}")
     if st != 200:
-        abort(404)
+        nao_veio(st)
     return render_template("brasil/ong_campanha.html", c=c)
 
 
@@ -264,7 +294,7 @@ def abrigo():
 def abrigo_editar(aid):
     st, a = como_eu("GET", f"/abrigos/{aid}")
     if st != 200:
-        abort(404)
+        nao_veio(st)
     return render_template("brasil/abrigo.html", abrigos=[a], criar=True, editar=a, erro=None, dev_login=dev_login_ligado())
 
 
@@ -310,7 +340,7 @@ def abrigo_estoque(aid):
     """Estoque e necessidades do abrigo (ADR 0007). Abrigo de outro gestor: a API responde 404."""
     st, a = como_eu("GET", f"/abrigos/{aid}")
     if st != 200:
-        abort(404)
+        nao_veio(st)
     return _pagina_do_estoque(a)
 
 
@@ -423,7 +453,7 @@ def gere_centros(f):
 def _centro(cid: int) -> dict:
     st, c = como_eu("GET", f"/centros/{cid}")
     if st != 200:
-        abort(404)
+        nao_veio(st)
     return c
 
 
