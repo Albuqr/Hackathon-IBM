@@ -197,3 +197,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **O que observar no teste com o cliente:** quantos envios vencem sem resposta, a que horas, e se "Chegou mesmo assim"
   (24 horas depois do prazo) resolve na prática.
 - **O que destrava:** avisar por WhatsApp ou push, ou outro prazo à noite. Decide o João, depois do teste.
+
+## 33. Publicar o estoque novo: sem volta depois da troca (bloqueia o deploy)
+- **O quê:** antes de publicar, parar a versão antiga e ter um backup conferido do banco do Brasil. Os passos estão no
+  README, em "Checklist de publicação do estoque novo".
+- **Por quê:** a versão nova copia `abrigo_itens` uma vez e não escreve mais nela. Se a antiga voltar, ou rodar junto,
+  lê dados parados, pode reabrir pedidos já recebidos, e o que ela gravar se perde.
+- **Quem decide / o que destrava:** o João autoriza a publicação, com o backup conferido.
