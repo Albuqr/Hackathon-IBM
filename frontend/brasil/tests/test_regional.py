@@ -66,10 +66,13 @@ def test_regional_pendente_nao_ve_o_mapa_nem_as_previsoes(front, logar):
 
 
 COMPARTILHADAS = {  # o que o Regional alcança junto com o gestor de abrigo (estoque, recebimento) ou com o admin (centros)
-    "sugerir_itens": ("GET", "/itens/sugestoes"), "grupos_itens": ("GET", "/itens/grupos"), "criar_item": ("POST", "/itens"),
+    "grupos_itens": ("GET", "/itens/grupos"), "criar_item": ("POST", "/itens"),
     "estoque_abrigo": ("GET", "/abrigos/{abrigo_id}/estoque"),
-    "atualizar_estoque": ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}"),
-    "remover_estoque": ("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}"),
+    "contar_item": ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/contagem"),
+    "marcar_item": ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/status"),
+    "pedir_item": ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido"),
+    "usar_item": ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/uso"),
+    "cancelar_pedido_item": ("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido"),
     "pedido_receber": ("POST", "/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber"),
     "criar_centro": ("POST", "/centros"), "editar_centro": ("PUT", "/centros/{centro_id}"),
     "municipio_centro": ("GET", "/centros/municipio")}
