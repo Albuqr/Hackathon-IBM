@@ -89,7 +89,8 @@ def get_db():
     # Add missing columns (SQLite does not support IF NOT EXISTS for ALTER TABLE)
     for sql in [
         "ALTER TABLE users ADD COLUMN username TEXT",
-        "ALTER TABLE users ADD COLUMN link_code TEXT UNIQUE",
+        "ALTER TABLE users ADD COLUMN link_code TEXT",  # SQLite can't ADD a UNIQUE column
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_link_code ON users(link_code)",
         "ALTER TABLE missions ADD COLUMN crisis_id TEXT",
         "ALTER TABLE missions ADD COLUMN telegram_id INTEGER",
         "ALTER TABLE missions ADD COLUMN user_id INTEGER",

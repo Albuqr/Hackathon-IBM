@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS campaign_volunteers (
 # Add columns if they don't exist yet (SQLite doesn't support IF NOT EXISTS for ALTER)
 for _sql in [
     'ALTER TABLE users ADD COLUMN username TEXT',
-    'ALTER TABLE users ADD COLUMN link_code TEXT UNIQUE',
+    'ALTER TABLE users ADD COLUMN link_code TEXT',  # SQLite can't ADD a UNIQUE column
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_link_code ON users(link_code)',
     'ALTER TABLE missions ADD COLUMN crisis_id TEXT',
     'ALTER TABLE missions ADD COLUMN telegram_id INTEGER',
     'ALTER TABLE missions ADD COLUMN user_id INTEGER',

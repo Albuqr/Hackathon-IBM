@@ -256,11 +256,15 @@ def volunteer_profile():
     import random as _random
     db = get_db()
     # Ensure column exists for older DBs
-    try:
-        db.execute("ALTER TABLE users ADD COLUMN link_code TEXT UNIQUE")
-        db.commit()
-    except Exception:
-        pass
+    for sql in (
+        "ALTER TABLE users ADD COLUMN link_code TEXT",  # SQLite can't ADD a UNIQUE column
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_link_code ON users(link_code)",
+    ):
+        try:
+            db.execute(sql)
+            db.commit()
+        except Exception:
+            pass
     user = db.execute("SELECT * FROM users WHERE id=?",
                       (session["user_id"],)).fetchone()
     if not user:
