@@ -103,9 +103,9 @@ def cartao(r, pessoas: list[Estadia], em: datetime) -> dict:
     status = pior(conta and conta.status, r["status_manual"])
     return {
         "id": r["id"], "nome": r["nome"], "nome_busca": r["nome_busca"], "grupo": r["grupo"], "unidade": r["unidade"],
-        "tipo_item": r["tipo"], "pendente": r["situacao"] == "pendente", "usa": usa,
+        "tipo_item": r["tipo"], "base": r["base"], "pendente": r["situacao"] == "pendente", "usa": usa,
         "estoque": None if estoque is None else round(estoque, 1),
-        "estimado": estoque is not None and por_dia is not None and _em_utc(r["estoque_em"]) < em,
+        "estimado": estoque is not None and estoque != r["estoque"],  # algo já foi descontado
         "contado_em": None if so_pedido else r["contado_em"],
         "precisa_contar": usa and not so_pedido and (
             r["contado_em"] is None or em - _em_utc(r["contado_em"]) > VALIDADE_DA_CONTAGEM),
@@ -119,6 +119,7 @@ def cartao(r, pessoas: list[Estadia], em: datetime) -> dict:
         "pedida": r["pedida"], "aberto": r["aberto"], "vindo": r["vindo"],
         "cede": um_decimal(_cede(r, regra, estoque, conta, status)),
         "taxa": r["taxa"], "extra_saude": r["extra_saude"], "margem": r["margem"], "fonte": r["fonte"],
+        "taxa_propria": bool(r["taxa_propria"]),
     }
 
 

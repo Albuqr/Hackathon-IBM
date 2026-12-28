@@ -76,6 +76,15 @@ def test_cada_contagem_fica_no_historico_com_o_estimado_e_no_nome_de_quem_contou
         (1500, None, c.g), (1000, 942, c.g)]
 
 
+def test_onde_ninguem_consome_o_numero_e_o_contado_e_nao_uma_estimativa(c):
+    vazio = c.cli.post("/brasil/abrigos", json={"nome": "Escola Fictícia", **POA, "capacidade": 20, "tipo": "temporario"},
+                       headers=como(c.g)).json()["id"]
+    contar(c, "Água", 800, aid=vazio)
+    c.relogio.agora += timedelta(days=1)
+    agua = next(x for x in c.cli.get(f"/brasil/abrigos/{vazio}/estoque", headers=como(c.g)).json() if x["nome"] == "Água")
+    assert (agua["estoque"], agua["estimado"]) == (800, False)
+
+
 def test_o_estoque_e_estimado_e_depois_de_dois_dias_pede_nova_contagem(c):
     contar(c, "Água", 5000)
     c.relogio.agora += timedelta(days=2)
