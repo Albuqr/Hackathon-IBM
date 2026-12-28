@@ -272,6 +272,13 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   function urgencia(x, gravar) {
     const opcoes = opcoesDeStatus(x);
     if (!opcoes.length) return null;
+    if (opcoes.length === 1) {
+      const [s] = opcoes;
+      if (x.status_manual === s) return null; // já marcado: o "Desfazer" está no cartão
+      const unico = botao(`Marcar ${NOME_STATUS[s]}`, "botao-secundario");
+      unico.addEventListener("click", () => gravar(unico, NOME_STATUS[s], ["marcar_item", { status: s }]));
+      return el("div", { class: "rotulo" }, ["Está mais urgente do que parece?", el("div", {}, [unico])]);
+    }
     return el("div", { class: "rotulo" }, [x.status_calculado ? "Está mais urgente do que parece?" : "Como está?",
       el("div", { class: "segmentado", role: "group", "aria-label": "Status" }, opcoes.map((s) => {
         const b = el("button", { type: "button", "aria-pressed": String(x.status_manual === s), texto: NOME_STATUS[s] });

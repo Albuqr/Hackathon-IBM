@@ -97,6 +97,26 @@ test("a ordem no grupo vai de Urgente a Sobrando, com os nunca contados logo dep
   assert.ok(ordem.includes("neutro"));
 });
 
+test("quando só cabe Urgente, é um botão, que some depois de marcado", async () => {
+  const page = await entrar("gestor");
+  await abrirEstoque(page, "Ginásio da Escola Estadual Fictícia", "light");
+  await page.click('.grupo-cartao[href="#sustento"]');
+  const agua = cartao(page, "Água");
+  const marcar = agua.getByRole("button", { name: "Marcar Urgente" });
+  if (!(await agua.getByLabel("Quanto há agora?").count())) await agua.locator(".item-topo-botao").click();
+  await agua.getByLabel("Quanto há agora?").fill("1500");
+  await agua.getByRole("button", { name: "Salvar" }).click();
+  await gravou(page, "Água: contagem salva");
+  assert.equal(await marcar.count(), 0); // o exemplo já vem marcado Urgente
+  await agua.getByRole("button", { name: /Desfazer/ }).click();
+  await marcar.click();
+  await agua.getByText(/^Você marcou Urgente em/).waitFor();
+  assert.equal(await marcar.count(), 0);
+  await agua.getByRole("button", { name: /Desfazer/ }).click();
+  await marcar.waitFor();
+  await page.context().close();
+});
+
 test("marcar mais urgente e desfazer", async () => {
   const page = await entrar("gestor");
   await abrirEstoque(page, "Ginásio da Escola Estadual Fictícia");
