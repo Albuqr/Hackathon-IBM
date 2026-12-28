@@ -99,7 +99,7 @@ def test_cenario_final_do_regional_pela_api(api):
     cenario = ok("POST", "abrigos", ids["gestor"], {"nome": "Abrigo do Cenário Fictício", "endereco": "Rua de Teste, 1",
                                                       "lat": -30.0346, "lon": -51.2177, "capacidade": 50, "tipo": "temporario",
                                                       "ativo": True, "sensivel": False}).json()["id"]
-    agua = ok("GET", "itens/sugestoes", ids["gestor"], q="agua").json()["exato"]
+    agua = marcacao.item_id("agua")
     ok("PUT", f"abrigos/{cenario}/estoque/{agua}/pedido", ids["gestor"], {"quantidade": 300})
     assert fila(cenario, "Água", ids["gestor"]) == [("aberto", 300)]
     aberto = pedido_do_regional(cenario, "Água", "aberto")
@@ -132,7 +132,7 @@ def test_cenario_final_do_regional_pela_api(api):
     # 11. pedido da ONG para todos os abrigos dela: vira pedido normal, que o Regional vê e pode enviar
     seus = ok("GET", "ong/abrigos", ids["ong"]).json()
     assert {a["nome"] for a in seus} == {"Abrigo da ONG Sem Gestor de Teste", GINASIO}
-    roupas = ok("GET", "itens/sugestoes", ids["gestor"], q="roupas").json()["exato"]
+    roupas = marcacao.item_id("roupas")
     r = ok("POST", "ong/pedidos", ids["ong"], {"item_id": roupas, "abrigos": [a["id"] for a in seus], "total": 10})
     assert sorted(p["quantidade"] for p in r.json()["partes"]) == [5, 5]
     da_ong = {p["abrigo_id"]: p for p in ok("GET", "regional/pedidos", ids["regional"]).json()

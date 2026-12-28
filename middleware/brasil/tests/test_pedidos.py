@@ -54,7 +54,7 @@ def cena(api):
 
 
 def item(c, nome_busca) -> int:
-    return c.cli.get("/brasil/itens/sugestoes", params={"q": nome_busca}, headers=como(c.ga)).json()["exato"]
+    return marcacao.item_id(nome_busca)
 
 
 def marcar(c, gestor, aid, nome_busca, status, quantidade=None):

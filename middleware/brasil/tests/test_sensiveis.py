@@ -92,7 +92,7 @@ def no_painel(cli, uid) -> dict[int, dict]:
 
 
 def item(cli, gestor, nome_busca) -> int:
-    return cli.get("/brasil/itens/sugestoes", params={"q": nome_busca}, headers=como(gestor)).json()["exato"]
+    return marcacao.item_id(nome_busca)
 
 
 def marcar(cli, gestor, aid, nome_busca, status, quantidade=None):

@@ -72,7 +72,7 @@ NOMES = ("Ana Fictícia Teste", "Mãe Fictícia Teste", "Bruno Fictício Teste",
 
 def item(cli, gestor, nome_busca) -> int:
     """Id do item da lista base cujo nome, sem acento, é `nome_busca`."""
-    return cli.get("/brasil/itens/sugestoes", params={"q": nome_busca}, headers=como(gestor)).json()["exato"]
+    return marcacao.item_id(nome_busca)
 
 
 def marcar(cli, gestor, aid, nome_busca, status, quantidade=None):

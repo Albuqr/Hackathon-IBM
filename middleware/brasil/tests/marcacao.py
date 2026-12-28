@@ -1,6 +1,18 @@
 """O gesto antigo "marcar status com quantidade" feito pelas rotas do estoque por cobertura (ADR 0019), para os testes que só
 precisam de um lugar pedindo, tendo ou cedendo um item."""
+from middleware.brasil import db
+from middleware.brasil.config import carregar
+
 PRECISA = ("urgente", "precisa")
+
+
+def item_id(nome_busca: str) -> int:
+    """O id do item cujo nome, sem acento, é `nome_busca`."""
+    conn = db.conectar(carregar())
+    try:
+        return conn.execute("SELECT id FROM itens WHERE nome_busca=?", (nome_busca,)).fetchone()[0]
+    finally:
+        conn.close()
 
 
 def marcar(cli, headers, aid, item_id, status, quantidade=None):
