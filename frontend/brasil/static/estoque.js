@@ -49,11 +49,12 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   const daLista = (id) => S.estoque.find((x) => x.id === id);
   const doGrupo = (g) => S.estoque.filter((x) => x.grupo === g);
   const trocar = (x) => { S.estoque = S.estoque.map((y) => (y.id === x.id ? x : y)); };
+  const linkTaxas = (texto, attrs = {}) => el("a", { class: "texto-link pequeno seta", href: `/brasil/abrigo/${abrigo.id}/taxas`, texto, ...attrs });
   const grupoAtual = () => grupos.find((g) => `#${g.id}` === location.hash);
 
   function desenhar() {
     const g = grupoAtual();
-    raiz.replaceChildren(...(g ? telaDoGrupo(g) : [cartoesDosGrupos(), aCaminho(), oQueSaiu()]));
+    raiz.replaceChildren(...(g ? telaDoGrupo(g) : [cartoesDosGrupos(), centro ? null : acoes(linkTaxas("Taxas e margem")), aCaminho(), oQueSaiu()].filter(Boolean)));
   }
   // O foco vai para o título da tela nova: o leitor de tela diz onde a pessoa está, e a página volta ao topo.
   window.addEventListener("hashchange", () => {
@@ -205,6 +206,9 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const partes = [topo];
     const pedido = textoPedidoDoItem(x) || (soPedido(x) && !x.status ? "Não precisa" : "");
     if (pedido) partes.push(el("p", { class: "item-meta", texto: pedido }));
+    if (x.falta_para_calcular === "sem_consumo") {
+      partes.push(acoes(linkTaxas("Informar o gasto por dia", { "aria-label": `Informar o gasto por dia: ${x.nome}` })));
+    }
     const sugerido = pedidoSugerido(x);
     if (sugerido) {
       const b = botao(sugerido.texto, "botao-primario", { "aria-label": `${sugerido.texto} de ${x.nome}` });
