@@ -175,18 +175,19 @@ def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, c
     falta = round((antes["pedida"] or 0) - quantidade, 6)
     conn.execute("UPDATE abrigo_estoque SET pedida=? WHERE abrigo_id=? AND item_id=?",
                  (falta if falta > 0 else None, abrigo_id, item_id))
-    precisava = antes["status"] in cartoes.PRECISA
+    precisava, marcou = antes["status"] in cartoes.PRECISA, antes["status_manual_em"]
     if centro and not so_pedido and falta <= 0 and (antes["pedida"] or not precisava):
         _marcar(conn, abrigo_id, item_id, "sobrando", agora)
-    elif antes["status_calculado"] is None and not antes["status_manual_em"] and falta <= 0 and (antes["pedida"] if precisava else antes["status"] is None):
+    elif antes["status_calculado"] is None and not marcou and falta <= 0 and (
+            antes["pedida"] if precisava else antes["status"] is None):
         _marcar(conn, abrigo_id, item_id, _sem_falta(antes, centro), agora)
     trocar_marca_pela_conta(conn, abrigo_id, item_id, agora)
     _sincronizar(conn, abrigo_id, item_id)
 
 
 def _devolver_a_origem(conn, pedido_id: int, item_id: int, quantidade: float, agora: datetime):
-    """O envio cancelado volta ao estoque da origem. Sem conta, volta como Sobrando, menos no abrigo que nesse meio-tempo
-    contou de novo e não marcou Sobrando: ele separou o que tem para si (ADR 0014). Doador: nada volta."""
+    """O envio cancelado volta ao estoque da origem. Sem conta, volta como Sobrando, menos se o gestor marcou outro
+    status (P7) ou se o abrigo, nesse meio-tempo, contou de novo: ele separou o que tem para si (ADR 0014). Doador: nada volta."""
     origem = conn.execute(SQL_ORIGEM, (pedido_id,)).fetchone()
     if not origem:
         return
@@ -194,7 +195,7 @@ def _devolver_a_origem(conn, pedido_id: int, item_id: int, quantidade: float, ag
     antes = cartoes.um(conn, lugar, item_id, agora)
     _somar(conn, lugar, item_id, quantidade, agora)
     if (cartoes.um(conn, lugar, item_id, agora)["status_calculado"] is None and antes["status"] not in cartoes.PRECISA
-            and (origem["centro"] or not antes["estoque"])):
+            and not antes["status_manual_em"] and (origem["centro"] or not antes["estoque"])):
         _marcar(conn, lugar, item_id, "sobrando", agora)
 
 
