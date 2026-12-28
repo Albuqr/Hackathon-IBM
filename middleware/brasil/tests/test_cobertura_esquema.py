@@ -38,6 +38,10 @@ def tabelas(c):
     return {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
 
 
+def dados(c):
+    return {linha for linha in c.iterdump() if linha.startswith("INSERT") and "sqlite_sequence" not in linha}
+
+
 def test_so_entram_as_sete_tabelas_e_nenhuma_outra_muda(conn):
     assert tabelas(conn) - set(ANTES) == NOVAS
     for tabela, colunas in ANTES.items():
@@ -54,11 +58,13 @@ def test_um_banco_de_antes_ganha_as_tabelas_sem_perder_nem_mudar_dado(cfg):
         INSERT INTO abrigos (id, gestor_id, nome, lat, lon, capacidade, tipo) VALUES (1, 1, 'A', -30, -51, 100, 'temporario');
         INSERT INTO abrigo_itens (abrigo_id, item_id, status, quantidade) VALUES (1, 3, 'urgente', 300);
         INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado) VALUES (1, 3, 300, 'a_caminho');""")
-    antes = {t: [tuple(r) for r in antigo.execute(f"SELECT * FROM {t}")] for t in ANTES}
+    antes = dados(antigo)
+    assert any("abrigo_itens" in linha for linha in antes)
     antigo.close()
     novo = db.conectar(cfg)
     try:
-        assert {t: [tuple(r) for r in novo.execute(f"SELECT * FROM {t}")] for t in ANTES} == antes
+        assert antes <= dados(novo)
+        assert all("itens_tipo" in linha for linha in dados(novo) - antes)
         assert tabelas(novo) == set(ANTES) | NOVAS
         assert novo.execute("SELECT COUNT(*) FROM itens_tipo").fetchone()[0] == 17
         assert novo.execute("SELECT estado FROM vista_pedidos").fetchone()[0] == "a_caminho"
