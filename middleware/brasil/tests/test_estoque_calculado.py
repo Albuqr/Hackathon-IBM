@@ -175,12 +175,12 @@ def test_consumo_informado_de_combustivel_passa_a_calcular(c):
 def test_mudar_a_taxa_ou_a_margem_nao_muda_o_que_ja_foi_consumido(c):
     contar(c, "Água", 5000)
     c.relogio.agora += timedelta(days=1)  # 5.000 − 1.116 = 3.884
-    taxas(c, {"itens": [{"item_id": item(c, "Água"), "taxa": 30, "extra_saude": 0}], "margem": 0})
+    taxas(c, {"itens": [{"item_id": item(c, "Água"), "taxa": 30, "extra_saude": 0}], "margem": 0.1})
     d = por(c, "Água", "status", {"status": None}).json()
-    assert (d["estoque"], d["consumo_dia"]) == (3884, 1800)
+    assert (d["estoque"], d["consumo_dia"]) == (3884, 1980)
     c.relogio.agora += timedelta(days=1)
     d = por(c, "Água", "status", {"status": None}).json()
-    assert d["estoque"] == 2084
+    assert d["estoque"] == 1904
     c.relogio.agora += timedelta(minutes=1)  # mudar a taxa não conta como contagem
     assert por(c, "Água", "status", {"status": None}).json()["precisa_contar"] is True
 
@@ -192,6 +192,33 @@ def test_salvar_as_taxas_sem_mudar_nada_nao_regrava_o_estoque(c):
     taxas(c, {"itens": [{"item_id": item(c, "Água"), "taxa": 15, "extra_saude": 5}], "margem": 0.2})
     taxas(c, {})
     assert sql(c, "SELECT estoque, estoque_em FROM abrigo_estoque") == [(5000, AGORA.isoformat())]
+
+
+@pytest.mark.parametrize("margem", [0.1, 1])
+def test_a_margem_vai_de_10_a_100_por_cento(c, margem):
+    assert taxas(c, {"margem": margem}).json()["margem"] == margem
+
+
+def test_cada_mudanca_de_taxa_fica_no_historico_e_a_ultima_vale(c):
+    agua, diesel = item(c, "Água"), item(c, "Diesel")
+    taxas(c, {"itens": [{"item_id": agua, "taxa": 18}, {"item_id": diesel, "taxa": 100}]})
+    c.relogio.agora += timedelta(days=1)
+    taxas(c, {"itens": [{"item_id": agua, "taxa": 20, "extra_saude": 6}]})
+    taxas(c, {"itens": [{"item_id": agua, "taxa": 20, "extra_saude": 6}]})  # nada mudou: nenhuma linha
+    d = taxas(c, {"itens": [{"item_id": agua, "taxa": None}]}).json()
+    assert (d["itens"][0]["taxa"], d["itens"][0]["extra_saude"]) == (15, 5)
+    dia1, dia2 = AGORA.isoformat(), c.relogio.agora.isoformat()
+    assert sql(c, "SELECT item_id, taxa_anterior, taxa, extra_anterior, extra_saude, por, em FROM abrigo_taxas ORDER BY id") == [
+        (agua, 15, 18, 5, 5, c.g, dia1), (diesel, None, 100, 0, 0, c.g, dia1),
+        (agua, 18, 20, 5, 6, c.g, dia2), (agua, 20, None, 6, None, c.g, dia2)]  # vazio = voltou ao padrão
+
+
+def test_cada_mudanca_de_margem_fica_no_historico_e_a_ultima_vale(c):
+    for margem in (0.3, 0.3, 0.5, None, None):
+        d = taxas(c, {"margem": margem}).json()
+    assert d["margem"] == 0.2
+    assert sql(c, "SELECT margem_anterior, margem, por, em FROM abrigo_margem ORDER BY id") == [
+        (0.2, 0.3, c.g, AGORA.isoformat()), (0.3, 0.5, c.g, AGORA.isoformat()), (0.5, None, c.g, AGORA.isoformat())]
 
 
 def test_item_repetido_na_lista_de_taxas_e_recusado(c):
@@ -213,7 +240,7 @@ def test_mandar_so_a_margem_nao_mexe_nas_taxas(c):
     assert d["margem"] == 0.3
 
 
-@pytest.mark.parametrize("corpo", [{"margem": -0.1}, {"margem": 1.5}])
+@pytest.mark.parametrize("corpo", [{"margem": -0.1}, {"margem": 0}, {"margem": 0.09}, {"margem": 1.01}])
 def test_margem_invalida(c, corpo):
     assert taxas(c, corpo).status_code == 422
 

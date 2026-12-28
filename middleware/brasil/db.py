@@ -462,21 +462,27 @@ CREATE TABLE IF NOT EXISTS estoque_contagens (
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
--- a taxa que o abrigo mudou; no combustível, o consumo do abrigo por dia
+-- cada mudança de taxa do abrigo; só se acrescenta linha, e a última do item é a que vale (taxa vazia = voltou à de
+-- fábrica). No combustível, a taxa é o consumo do abrigo por dia
 CREATE TABLE IF NOT EXISTS abrigo_taxas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
     item_id INTEGER NOT NULL REFERENCES itens(id),
-    taxa REAL NOT NULL CHECK(taxa > 0),
-    extra_saude REAL NOT NULL DEFAULT 0 CHECK(extra_saude >= 0),
+    taxa_anterior REAL,
+    taxa REAL CHECK(taxa IS NULL OR taxa > 0),
+    extra_anterior REAL,
+    extra_saude REAL CHECK(extra_saude IS NULL OR extra_saude >= 0),
     por INTEGER NOT NULL REFERENCES users(id),
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil',
-    PRIMARY KEY (abrigo_id, item_id)
+    CHECK((taxa IS NULL) = (extra_saude IS NULL))
 );
--- margem de segurança própria (0.2 = 20%); sem linha, vale a padrão
+-- cada mudança da margem de segurança (0.2 = 20%), do mesmo jeito; sem linha ou vazia, vale a padrão
 CREATE TABLE IF NOT EXISTS abrigo_margem (
-    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
-    margem REAL NOT NULL CHECK(margem >= 0),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    margem_anterior REAL,
+    margem REAL CHECK(margem IS NULL OR margem BETWEEN 0.1 AND 1),
     por INTEGER NOT NULL REFERENCES users(id),
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'

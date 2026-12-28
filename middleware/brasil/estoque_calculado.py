@@ -19,7 +19,7 @@ from .cobertura import lugar_do_gestor
 from .config import Config
 from .necessidade import GRAVIDADE, Estadia, Regra, calcular, consumo_dia, estimar, pior, um_decimal
 
-MARGEM_PADRAO = 0.2
+MARGEM_PADRAO, MARGEM_MINIMA, MARGEM_MAXIMA = 0.2, 0.1, 1  # sempre para mais: zero não pode (João, 28/12/2026)
 VALIDADE_DA_CONTAGEM = timedelta(days=2)
 COM_EXTRA = {"saude", "gestante"}
 NOMES = {"urgente": "Urgente", "precisa": "Precisa", "ok": "OK", "sobrando": "Sobrando"}
@@ -27,16 +27,16 @@ SO_PEDIDO_MSG = "Este item é só pedido: não há estoque para contar."
 SO_PEDIDO_STATUS_MSG = "Este item é só pedido: marque Urgente ou Precisa, ou desfaça."
 NAO_BAIXA_MSG = "O estoque dá {}. Você pode aumentar a urgência, mas não diminuir. Se o número está errado, conte de novo."
 
-# o item como este lugar o vê: a taxa do abrigo, senão a de fábrica. O pendente só existe para quem o criou ou já o usa
+# o item como este lugar o vê: a última taxa do abrigo, senão a de fábrica. O pendente só existe para quem o criou ou já o usa
 SQL_ITEM = """
 SELECT i.id, i.nome, i.grupo, i.unidade, t.tipo, t.base, t.situacao, t.fonte,
     COALESCE(x.taxa, t.taxa) AS taxa, CASE WHEN x.taxa IS NULL THEN t.extra_saude ELSE x.extra_saude END AS extra_saude,
     t.taxa AS taxa_padrao, t.extra_saude AS extra_padrao, COALESCE(m.margem, :padrao) AS margem,
     e.estoque, e.estoque_em, e.contado_em, e.status_manual, e.status_manual_em,
-    COALESCE(e.nao_usa, 0) AS nao_usa
+    COALESCE(e.nao_usa, 0) AS nao_usa, x.taxa IS NOT NULL AS taxa_propria, m.margem IS NOT NULL AS margem_propria
 FROM itens i JOIN itens_tipo t ON t.item_id = i.id
-LEFT JOIN abrigo_taxas x ON x.item_id = i.id AND x.abrigo_id = :lugar
-LEFT JOIN abrigo_margem m ON m.abrigo_id = :lugar
+LEFT JOIN abrigo_taxas x ON x.item_id = i.id AND x.id IN (SELECT MAX(id) FROM abrigo_taxas WHERE abrigo_id = :lugar GROUP BY item_id)
+LEFT JOIN abrigo_margem m ON m.id = (SELECT MAX(id) FROM abrigo_margem WHERE abrigo_id = :lugar)
 LEFT JOIN abrigo_estoque e ON e.item_id = i.id AND e.abrigo_id = :lugar
 WHERE (:item IS NULL OR i.id = :item)
 AND (t.situacao = 'aprovado' OR (t.situacao = 'pendente' AND (e.item_id IS NOT NULL OR i.criado_por = :quem)))
@@ -63,7 +63,7 @@ class TaxaDoItem(BaseModel):
 
 class Taxas(BaseModel):
     itens: list[TaxaDoItem] = Field([], max_length=100)
-    margem: float | None = Field(None, ge=0, le=1, allow_inf_nan=False)  # null volta ao padrão; ausente não muda
+    margem: float | None = Field(None, ge=MARGEM_MINIMA, le=MARGEM_MAXIMA, allow_inf_nan=False)  # null volta ao padrão; ausente não muda
 
     @field_validator("itens")
     @classmethod
@@ -202,39 +202,40 @@ def ler_taxas(conn, lugar: dict, u: dict) -> dict:
 
 
 def mudar_taxas(conn, lugar: dict, d: Taxas, u: dict, agora: datetime):
-    """Fixa a estimativa dos itens que mudam de consumo e só então troca as taxas e a margem."""
+    """Fixa a estimativa dos itens que mudam de consumo e só então acrescenta as linhas de taxa e margem. O que não muda
+    não gera linha."""
     lid, em = lugar["id"], agora.isoformat()
     itens = {r["id"]: r for r in _itens(conn, lugar, u)}
-    novas = {}
+    novas = {}  # item → (taxa, extra) a gravar; (None, None) volta à de fábrica
     for t in d.itens:
         r = itens.get(t.item_id)
         if r is None or not _editavel(r):
             raise HTTPException(422, "A taxa deste item não pode ser mudada")
         if t.extra_saude and r["base"] == "abrigo":
             raise HTTPException(422, "Este item não tem consumo a mais por saúde")
-        extra = r["extra_padrao"] if t.taxa is None or t.extra_saude is None else t.extra_saude
-        novas[r["id"]] = (r["taxa_padrao"] if t.taxa is None else t.taxa, extra)
-    margem = MARGEM_PADRAO if d.margem is None else d.margem
+        if t.taxa is None:
+            if r["taxa_propria"]:
+                novas[r["id"]] = (None, None)
+            continue
+        nova = (t.taxa, r["extra_padrao"] if t.extra_saude is None else t.extra_saude)
+        if nova != (r["taxa"], r["extra_saude"]):
+            novas[r["id"]] = nova
+    atual = next(iter(itens.values()))
+    muda_margem = "margem" in d.model_fields_set and (
+        bool(atual["margem_propria"]) if d.margem is None else d.margem != atual["margem"])
     estadias = _estadias(conn, lid)
     for r in itens.values():
-        muda = ("margem" in d.model_fields_set and margem != r["margem"]
-                or novas.get(r["id"], (r["taxa"], r["extra_saude"])) != (r["taxa"], r["extra_saude"]))
-        if muda and r["tipo"] == "consumo_dia" and r["estoque"] is not None:
+        if (muda_margem or r["id"] in novas) and r["tipo"] == "consumo_dia" and r["estoque"] is not None:
             conn.execute("UPDATE abrigo_estoque SET estoque=?, estoque_em=? WHERE abrigo_id=? AND item_id=?",
                          (_estimado(r, estadias, agora), em, lid, r["id"]))
-    for t in d.itens:
-        if t.taxa is None:
-            conn.execute("DELETE FROM abrigo_taxas WHERE abrigo_id=? AND item_id=?", (lid, t.item_id))
-            continue
-        conn.execute("""INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa, extra_saude, por, em) VALUES (?,?,?,?,?,?)
-                        ON CONFLICT(abrigo_id, item_id) DO UPDATE SET taxa=excluded.taxa, extra_saude=excluded.extra_saude,
-                        por=excluded.por, em=excluded.em""", (lid, t.item_id, *novas[t.item_id], u["id"], em))
-    if "margem" in d.model_fields_set and d.margem is None:
-        conn.execute("DELETE FROM abrigo_margem WHERE abrigo_id=?", (lid,))
-    elif d.margem is not None:
-        conn.execute("""INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (?,?,?,?)
-                        ON CONFLICT(abrigo_id) DO UPDATE SET margem=excluded.margem, por=excluded.por, em=excluded.em""",
-                     (lid, d.margem, u["id"], em))
+    for item_id, (taxa, extra) in novas.items():
+        antes = itens[item_id]
+        conn.execute("""INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa_anterior, taxa, extra_anterior, extra_saude, por, em)
+                        VALUES (?,?,?,?,?,?,?,?)""",
+                     (lid, item_id, antes["taxa"], taxa, antes["extra_saude"], extra, u["id"], em))
+    if muda_margem:
+        conn.execute("INSERT INTO abrigo_margem (abrigo_id, margem_anterior, margem, por, em) VALUES (?,?,?,?,?)",
+                     (lid, atual["margem"], d.margem, u["id"], em))
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
