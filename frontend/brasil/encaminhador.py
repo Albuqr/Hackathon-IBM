@@ -66,13 +66,15 @@ POLITICA: dict[str, Regra] = {
     "editar_abrigo": Regra("PUT", "/abrigos/{abrigo_id}", ("gestor_abrigo",)),
     "mapa_abrigo": Regra("GET", "/abrigos/{abrigo_id}/mapa", ("gestor_abrigo",)),
     "dev_verificar_abrigo": Regra("POST", "/dev/abrigos/{abrigo_id}/verificar", ("gestor_abrigo",)),
-    # estoque e necessidades do abrigo (ADR 0007) e do centro (ADR 0013)
-    "sugerir_itens": Regra("GET", "/itens/sugestoes", GEREM_LUGAR),
+    # estoque e necessidades do abrigo (ADR 0019) e do centro (ADR 0013)
     "grupos_itens": Regra("GET", "/itens/grupos", GEREM_LUGAR),
     "criar_item": Regra("POST", "/itens", GEREM_LUGAR),
     "estoque_abrigo": Regra("GET", "/abrigos/{abrigo_id}/estoque", GEREM_LUGAR),
-    "atualizar_estoque": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}", GEREM_LUGAR),
-    "remover_estoque": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}", GEREM_LUGAR),
+    "contar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/contagem", GEREM_LUGAR),
+    "marcar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/status", GEREM_LUGAR),
+    "pedir_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido", GEREM_LUGAR),
+    "cancelar_pedido_item": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido", GEREM_LUGAR),
+    "usar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/uso", GEREM_LUGAR),
     # abrigados (ADR 0006): só o gestor de abrigo; a API confere o dono
     "registrar_chegada": Regra("POST", "/abrigos/{abrigo_id}/chegadas", ("gestor_abrigo",)),
     "pessoas_abrigo": Regra("GET", "/abrigos/{abrigo_id}/pessoas", ("gestor_abrigo",)),

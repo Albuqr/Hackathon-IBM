@@ -31,7 +31,8 @@ O gestor marcava Urgente, Precisa, OK ou Sobrando por conta própria, e `abrigo_
 - **Dois status à mão.** O que veio da cópia, ou que o sistema pôs ao pedir, vale até a primeira contagem, chegada ou taxa que permita calcular. O que o gestor marcou no sistema novo vale até ele desfazer (P7), mesmo depois de contar ou de receber tudo. `status_manual_em` distingue os dois: só a marca do gestor tem data. Exceções: Sobrando que chega a zero deixa de ser Sobrando, e o centro atendido vira Sobrando (ADR 0013).
 - **O que a origem cede:** o abrigo, só o que passa de 7 dias ou de 120% das pessoas; o item sem conta, só se o gestor marcou Sobrando; o centro, tudo o que tem.
 - **ONG** só vê e pede item aprovado. O abrigo que marcou "Não usamos" fica de fora só para aquele item: nada é gravado nele, e o resultado do pedido diz "Não usa este item". O total dividido igual é repartido só entre os que usam. Mudar um pedido que já existe não muda o status, para ela não deduzir quanto o abrigo já pedia.
-- **Leitura única:** `cartoes.py` monta o item para o gestor, o Regional, o relatório e a ONG. A ONG só recebe o status.
+- **"Outro item"** vale na hora no lugar que criou. Nome parecido pede confirmação antes de criar, sem mostrar o item pendente de outro lugar. Se o nome já existe e espera aprovação, o lugar passa a usar o mesmo item. A busca de itens saiu.
+- **Leitura única:** `cartoes.py` monta o item para o gestor, o Regional, o relatório e a ONG. A ONG só recebe o status. Quantas pessoas entram na conta, inclusive com saúde ou gestante, só vai para o gestor do abrigo: nem o Regional nem a ONG recebem (João, 28 de dezembro de 2026).
 
 ## Consequences
 - O número na tela é arredondado para baixo: 0,97 dia aparece como "0,9 dia", nunca como "1 dia" num item Urgente.

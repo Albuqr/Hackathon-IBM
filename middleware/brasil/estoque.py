@@ -7,7 +7,6 @@ Duplicados: o mesmo nome normalizado reaproveita o item que existe; nomes pareci
 sinalizados pelo agente `itens_duplicados` (regra local em `orquestracao`), nunca unidos nem renomeados.
 """
 import difflib
-import sqlite3
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +15,7 @@ from pydantic import BaseModel, Field
 from . import db, orquestracao
 from .abrigos import PAPEL
 from .acesso import GEREM_CENTROS, Acesso
+from .cobertura import lugar_do_gestor
 from .config import Config
 from .texto import normalizar
 
@@ -25,16 +25,21 @@ GRUPOS = {
     "energia_mobilidade": "Energia e Mobilidade",
     "estrutura_ativos": "Estrutura e Ativos",
 }
-LIMITE_SUGESTOES = 10
 LIMITE_DUPLICADOS = 5
 SEMELHANCA = 0.8
 _VAZIAS = {"a", "o", "as", "os", "de", "da", "do", "das", "dos", "e", "em", "para", "com"}
 
 SQL_ITEM = "SELECT id, nome, grupo, unidade, so_necessidade FROM itens WHERE id=?"
-SQL_TODOS = "SELECT id, nome, grupo, unidade, so_necessidade FROM itens ORDER BY id"
-SQL_SUGESTOES = (
-    "SELECT id, nome, grupo, unidade, so_necessidade FROM itens WHERE instr(nome_busca, ?) > 0 "
-    "ORDER BY instr(nome_busca, ?) = 1 DESC, instr(' ' || nome_busca, ' ' || ?) > 0 DESC, nome_busca LIMIT ?"
+# o pendente de outro lugar não aparece entre os parecidos: só o de quem o criou ou o que este lugar já usa
+SQL_VISIVEIS = (
+    "SELECT i.id, i.nome, i.grupo, i.unidade, i.so_necessidade FROM itens i JOIN itens_tipo t ON t.item_id = i.id "
+    "LEFT JOIN abrigo_estoque e ON e.item_id = i.id AND e.abrigo_id = ? "
+    "WHERE t.situacao = 'aprovado' OR (t.situacao = 'pendente' AND (i.criado_por = ? OR e.item_id IS NOT NULL)) ORDER BY i.id"
+)
+# o item pendente passa a existir no lugar que o pediu; o aprovado já existe em todos
+SQL_USAR_PENDENTE = (
+    "INSERT INTO abrigo_estoque (abrigo_id, item_id) SELECT ?, item_id FROM itens_tipo WHERE item_id = ? AND situacao = 'pendente' "
+    "ON CONFLICT(abrigo_id, item_id) DO UPDATE SET nao_usa = 0"
 )
 
 
@@ -93,10 +98,10 @@ def grupos() -> list[dict]:
     return [{"id": k, "nome": v} for k, v in GRUPOS.items()]
 
 
-def possiveis_duplicados(cfg: Config, conn, nome: str, excluir: int | None = None) -> list[dict]:
+def possiveis_duplicados(cfg: Config, conn, nome: str, abrigo_id: int | None, u: dict) -> list[dict]:
     """Pergunta ao agente `itens_duplicados` (regra local; outro provedor cai para o local)."""
-    todos = [_item(r) for r in conn.execute(SQL_TODOS) if r["id"] != excluir]
-    res = orquestracao.executar(cfg, "itens_duplicados", nome, {"itens": todos})
+    itens = [_item(r) for r in conn.execute(SQL_VISIVEIS, (abrigo_id, u["id"]))]
+    res = orquestracao.executar(cfg, "itens_duplicados", nome, {"itens": itens})
     return list(res.dados or [])[:LIMITE_DUPLICADOS]
 
 
@@ -106,6 +111,8 @@ class NovoItem(BaseModel):
     grupo: Literal["sustento", "profissionais", "energia_mobilidade", "estrutura_ativos"]
     unidade: str = Field(min_length=1, max_length=30)
     so_necessidade: bool | None = None  # vale só em Energia e Mobilidade (veículo = só pedido)
+    abrigo_id: int | None = None  # o abrigo ou centro onde o item passa a valer na hora
+    mesmo_assim: bool = False  # já viu os parecidos e quer criar
 
 
 def _so_necessidade(d: NovoItem) -> int:
@@ -120,54 +127,39 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     gestor = acesso.exige_confirmado(PAPEL, *GEREM_CENTROS)
 
-    def conectar():
-        return db.conectar(cfg)
-
     @r.get("/itens/grupos")
     def grupos_itens(u: dict = Depends(gestor)):
         return grupos()
 
-    @r.get("/itens/sugestoes")
-    def sugerir_itens(q: str = "", u: dict = Depends(gestor)):
-        """Enquanto a pessoa digita: itens cujo nome contém o texto (começo primeiro) e os possíveis duplicados."""
-        busca = normalizar(q)[:80]
-        if not busca:
-            return {"itens": [], "exato": None, "possiveis_duplicados": []}
-        conn = conectar()
-        try:
-            itens = [_item(x) for x in conn.execute(SQL_SUGESTOES, (busca, busca, busca, LIMITE_SUGESTOES))]
-            exato = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
-            dup = possiveis_duplicados(cfg, conn, q) if len(busca) >= 2 else []
-            return {"itens": itens, "exato": exato["id"] if exato else None, "possiveis_duplicados": dup}
-        finally:
-            conn.close()
-
     @r.post("/itens")
     def criar_item(d: NovoItem, u: dict = Depends(gestor)):
-        """Cria um item para todos os abrigos. Mesmo nome normalizado → devolve o que já existe (`existente`)."""
+        """ "Outro item": funciona na hora no lugar que criou e nasce pendente para os outros (ADR 0019). Mesmo nome
+        normalizado → devolve o que já existe (`existente`). Nome parecido → `item` vem vazio, com os parecidos, até a pessoa
+        confirmar com `mesmo_assim`."""
         nome = " ".join(d.nome.split())
         busca = normalizar(nome)
         if len(busca) < 2:
             raise HTTPException(422, "Informe o nome do item")
-        conn = conectar()
+        conn = db.conectar(cfg)
         try:
-            existe = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
-            if existe:
-                return {"item": _item(conn.execute(SQL_ITEM, (existe["id"],)).fetchone()), "existente": True,
-                        "possiveis_duplicados": []}
-            dup = possiveis_duplicados(cfg, conn, nome)
-            try:
-                cur = conn.execute(
+            conn.execute("BEGIN IMMEDIATE")
+            if d.abrigo_id is not None:
+                lugar_do_gestor(conn, d.abrigo_id, u)
+            achado = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
+            if achado:
+                item_id = achado["id"]
+            else:
+                parecidos = [] if d.mesmo_assim else possiveis_duplicados(cfg, conn, nome, d.abrigo_id, u)
+                if parecidos:
+                    return {"item": None, "existente": False, "possiveis_duplicados": parecidos}
+                item_id = conn.execute(
                     "INSERT INTO itens (nome, nome_busca, grupo, unidade, so_necessidade, criado_por) VALUES (?,?,?,?,?,?)",
-                    (nome, busca, d.grupo, " ".join(d.unidade.split()), _so_necessidade(d), u["id"]))
-                conn.execute("INSERT INTO itens_tipo (item_id, tipo) VALUES (?, 'so_pedido')", (cur.lastrowid,))  # pendente (ADR 0019)
-                conn.commit()
-            except sqlite3.IntegrityError:  # corrida entre dois gestores criando o mesmo nome
-                existe = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
-                return {"item": _item(conn.execute(SQL_ITEM, (existe["id"],)).fetchone()), "existente": True,
-                        "possiveis_duplicados": []}
-            return {"item": _item(conn.execute(SQL_ITEM, (cur.lastrowid,)).fetchone()), "existente": False,
-                    "possiveis_duplicados": dup}
+                    (nome, busca, d.grupo, " ".join(d.unidade.split()), _so_necessidade(d), u["id"])).lastrowid
+                conn.execute("INSERT INTO itens_tipo (item_id, tipo) VALUES (?, 'so_pedido')", (item_id,))  # pendente
+            if d.abrigo_id is not None:
+                conn.execute(SQL_USAR_PENDENTE, (d.abrigo_id, item_id))
+            conn.commit()
+            return {"item": _item(conn.execute(SQL_ITEM, (item_id,)).fetchone()), "existente": bool(achado), "possiveis_duplicados": []}
         finally:
             conn.close()
 

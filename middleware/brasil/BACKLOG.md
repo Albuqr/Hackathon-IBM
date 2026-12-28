@@ -212,3 +212,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** a versão nova copia `abrigo_itens` uma vez e não escreve mais nela. Se a antiga voltar, ou rodar junto,
   lê dados parados, pode reabrir pedidos já recebidos, e o que ela gravar se perde.
 - **Quem decide / o que destrava:** o João autoriza a publicação, com o backup conferido.
+
+## 34. Barra da água: mostrar o que está a caminho
+- **O quê:** no cartão do item, a barra mostra só o estoque. O que está a caminho apareceria como um trecho mais claro.
+- **Por quê:** o gestor vê de relance se o que já vem resolve a falta. Pedido pelo João (2026-12-28).
+- **Quem decide / o que destrava:** nada. Não bloqueia deploy.

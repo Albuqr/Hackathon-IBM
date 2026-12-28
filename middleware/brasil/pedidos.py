@@ -362,7 +362,7 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
         raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
     agora = cartoes.agora()
     _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"], bool(lugar["centro"]), agora)
-    saida = {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": cartoes.um(conn, abrigo_id, p["item_id"], agora)}
+    saida = {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": cartoes.um(conn, abrigo_id, p["item_id"], agora, do_gestor=True)}
     conn.commit()
     return saida
 

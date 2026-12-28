@@ -396,10 +396,9 @@ def test_catalogo_de_itens_abre_para_regional_confirmado_e_admin_e_fecha_para_pe
     c = cena
     h = como(c.ids[perfil])
     respostas = [c.cli.get("/brasil/itens/grupos", headers=h),
-                 c.cli.get("/brasil/itens/sugestoes", params={"q": "agua"}, headers=h),
                  c.cli.post("/brasil/itens", json={"nome": "Fraldas fictícias", "grupo": "sustento", "unidade": "pacotes"},
                             headers=h)]
-    assert [r.status_code for r in respostas] == [status] * 3
+    assert [r.status_code for r in respostas] == [status] * 2
 
 
 def municipio_do_centro(c, quem, onde="poa"):
@@ -732,7 +731,7 @@ NAO_DEVOLVEM_LUGAR = {
     ("POST", "/brasil/crises/{crisis_id}/notificar"), ("GET", "/brasil/notificacoes"), ("GET", "/brasil/distribuicao"),
     ("GET", "/brasil/previsoes"), ("GET", "/brasil/abrigos/municipio"), ("GET", "/brasil/centros/municipio"),
     ("GET", "/brasil/itens/grupos"),
-    ("GET", "/brasil/itens/sugestoes"), ("POST", "/brasil/itens"), ("GET", "/brasil/admin/regionais"),
+    ("POST", "/brasil/itens"), ("GET", "/brasil/admin/regionais"),
     ("POST", "/brasil/admin/regionais/{uid}/confirmar"), ("GET", "/brasil/regional/eu"), ("GET", "/brasil/municipios"),
     ("GET", "/brasil/regional/municipios"), ("GET", "/brasil/saude"), ("GET", "/brasil/malha"), ("POST", "/brasil/login"),
     ("POST", "/brasil/cadastro"), ("POST", "/brasil/cadastro/regional"), ("POST", "/brasil/dev/usuario/{perfil}"),

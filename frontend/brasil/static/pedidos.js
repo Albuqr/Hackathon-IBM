@@ -37,13 +37,6 @@ export const textoSaida = (s) => `${quantoDe(s)} · ${s.destino}`;
 export const avisoSaidasIndisponiveis = (lista) =>
   (lista === null ? "Não deu para carregar o que saiu. Recarregue a página." : null);
 
-// Q8/Q16: depois da chegada, o item que continua Urgente ou Precisa sem quantidade pede ao gestor para conferir.
-export function avisoChegada(p, item) {
-  if (!item || !PRIORIDADE.includes(item.status) || item.quantidade != null) return null;
-  const verbo = Number(p.quantidade) === 1 ? "Chegou" : "Chegaram";
-  return `${verbo} ${quantoDe(p)}. Ainda precisa?`;
-}
-
 // null: a página não conseguiu carregar os a caminho; [] é só "nenhum a caminho".
 export const avisoPedidosIndisponiveis = (lista) =>
   (lista === null ? "Não deu para carregar os pedidos a caminho. Recarregue a página." : null);

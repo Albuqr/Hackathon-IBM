@@ -546,10 +546,15 @@ def test_estoque_com_api_fora_mostra_aviso(front, logar):
 def test_politica_do_estoque_para_gestor_de_abrigo_regional_e_admin():
     from importlib import import_module
     pol = import_module("brasil.encaminhador").POLITICA
-    for nome in ("sugerir_itens", "grupos_itens", "criar_item", "estoque_abrigo", "atualizar_estoque", "remover_estoque"):
+    do_item = {"contar_item": ("PUT", "contagem"), "marcar_item": ("PUT", "status"), "pedir_item": ("PUT", "pedido"),
+               "cancelar_pedido_item": ("DELETE", "pedido"), "usar_item": ("PUT", "uso")}
+    for nome in ("grupos_itens", "criar_item", "estoque_abrigo", *do_item):
         assert set(pol[nome].papeis) == {"gestor_abrigo", "gestor_regional", "admin"}, nome
-    assert (pol["atualizar_estoque"].metodo, pol["atualizar_estoque"].caminho) == ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}")
-    assert pol["remover_estoque"].metodo == "DELETE"
+    for nome, (metodo, fim) in do_item.items():
+        assert (pol[nome].metodo, pol[nome].caminho) == (metodo, "/abrigos/{abrigo_id}/estoque/{item_id}/" + fim)
+    assert not {"sugerir_itens", "atualizar_estoque", "remover_estoque"} & set(pol)  # saíram com a ADR 0019
+
+
 # ── pessoas do abrigo (ADR 0006) ─────────────────────────────────────
 def test_pessoas_do_abrigo_mostra_lotacao_etapas_e_escopo_da_busca(front, logar):
     cli, api = front

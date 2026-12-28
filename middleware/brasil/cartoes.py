@@ -91,8 +91,9 @@ def _cede(r, regra: Regra, estoque: float | None, conta, status: str | None) -> 
     return excedente(regra, estoque, conta) if conta else estoque
 
 
-def cartao(r, pessoas: list[Estadia], em: datetime) -> dict:
-    """O estoque de item só pedido (o pendente que já tinha um) fica guardado, fora daqui."""
+def cartao(r, pessoas: list[Estadia], em: datetime, do_gestor: bool = False) -> dict:
+    """O estoque de item só pedido (o pendente que já tinha um) fica guardado, fora daqui. `do_gestor`: leva também quantas
+    pessoas entram na conta, inclusive com saúde ou gestante; só as rotas do próprio lugar pedem isso."""
     regra, so_pedido = _regra(r), r["tipo"] == "so_pedido"
     la = [e for e in pessoas if e.entrada <= em and (e.saida is None or e.saida > em)]
     com_extra = sum(e.extra for e in la)
@@ -101,11 +102,12 @@ def cartao(r, pessoas: list[Estadia], em: datetime) -> dict:
     por_dia = consumo_dia(regra, len(la), com_extra)
     usa = not r["nao_usa"]
     status = pior(conta and conta.status, r["status_manual"])
+    na_conta = {"pessoas": len(la), "pessoas_extra": com_extra} if do_gestor else {}
     return {
         "id": r["id"], "nome": r["nome"], "nome_busca": r["nome_busca"], "grupo": r["grupo"], "unidade": r["unidade"],
-        "tipo_item": r["tipo"], "pendente": r["situacao"] == "pendente", "usa": usa,
+        "tipo_item": r["tipo"], "base": r["base"], "pendente": r["situacao"] == "pendente", "usa": usa,
         "estoque": None if estoque is None else round(estoque, 1),
-        "estimado": estoque is not None and por_dia is not None and _em_utc(r["estoque_em"]) < em,
+        "estimado": estoque is not None and estoque != r["estoque"],  # algo já foi descontado
         "contado_em": None if so_pedido else r["contado_em"],
         "precisa_contar": usa and not so_pedido and (
             r["contado_em"] is None or em - _em_utc(r["contado_em"]) > VALIDADE_DA_CONTAGEM),
@@ -119,18 +121,20 @@ def cartao(r, pessoas: list[Estadia], em: datetime) -> dict:
         "pedida": r["pedida"], "aberto": r["aberto"], "vindo": r["vindo"],
         "cede": um_decimal(_cede(r, regra, estoque, conta, status)),
         "taxa": r["taxa"], "extra_saude": r["extra_saude"], "margem": r["margem"], "fonte": r["fonte"],
+        "taxa_propria": bool(r["taxa_propria"]), **na_conta,
     }
 
 
-def por_lugar(conn, lugares, em: datetime, usados: bool = True, quem: int | None = None) -> dict[int, list[dict]]:
+def por_lugar(conn, lugares, em: datetime, usados: bool = True, quem: int | None = None,
+              do_gestor: bool = False) -> dict[int, list[dict]]:
     """Os cartões de cada lugar, por nome; `usados` deixa só os itens que ele já contou, marcou ou pediu."""
     saida: dict[int, list[dict]] = {lugar: [] for lugar in lugares}
     pessoas = estadias(conn, saida)
     for r in linhas(conn, saida, quem=quem, usados=usados):
-        saida[r["lugar_id"]].append(cartao(r, pessoas[r["lugar_id"]], em))
+        saida[r["lugar_id"]].append(cartao(r, pessoas[r["lugar_id"]], em, do_gestor))
     return saida
 
 
-def um(conn, lugar_id: int, item_id: int, em: datetime) -> dict:
+def um(conn, lugar_id: int, item_id: int, em: datetime, do_gestor: bool = False) -> dict:
     """O cartão de um item que existe, neste lugar."""
-    return cartao(linhas(conn, [lugar_id], item_id)[0], estadias(conn, [lugar_id])[lugar_id], em)
+    return cartao(linhas(conn, [lugar_id], item_id)[0], estadias(conn, [lugar_id])[lugar_id], em, do_gestor)

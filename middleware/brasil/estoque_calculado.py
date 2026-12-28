@@ -70,7 +70,7 @@ def _pessoas(conn, lugar: dict) -> list:
 
 
 def _cartao(conn, lugar: dict, r, agora: datetime) -> dict:
-    return cartoes.cartao(r, _pessoas(conn, lugar), agora)
+    return cartoes.cartao(r, _pessoas(conn, lugar), agora, do_gestor=True)
 
 
 # ── gravação (quem chama abre a transação e dá o commit) ──────────────
@@ -194,7 +194,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             lugar_do_gestor(conn, abrigo_id, u)
-            return cartoes.por_lugar(conn, [abrigo_id], cartoes.agora(), usados=False, quem=u["id"])[abrigo_id]
+            return cartoes.por_lugar(conn, [abrigo_id], cartoes.agora(), usados=False, quem=u["id"], do_gestor=True)[abrigo_id]
         finally:
             conn.close()
 

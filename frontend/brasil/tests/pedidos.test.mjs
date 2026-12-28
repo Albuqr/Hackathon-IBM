@@ -1,7 +1,7 @@
 // Funções puras dos pedidos (frontend/brasil/static/pedidos.js). Rodar: node --test frontend/brasil/tests/pedidos.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoChegada, avisoPedidosIndisponiveis, avisoMudou,
+import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoPedidosIndisponiveis, avisoMudou,
   avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio, fonteDe, textoSaida, avisoSaidasIndisponiveis, textoConfirmarCancelamento,
   faltaParaCancelar } from "../static/pedidos.js";
 
@@ -86,37 +86,6 @@ test("profissional ou veículo não tem origem de abrigo (só doador ou órgão)
 test("sem nenhum abrigo com sobra, nenhuma origem", () => {
   assert.deepEqual(origensPossiveis(pedido(), []), []);
   assert.deepEqual(origensPossiveis(pedido(), [abrigo(20, "Origem")]), []);
-});
-
-test("aviso da chegada quando o item continua Urgente ou Precisa sem quantidade", () => {
-  for (const status of ["urgente", "precisa"]) {
-    assert.equal(avisoChegada(pedido({ quantidade: 200 }), { status, quantidade: null }), "Chegaram 200 litros de Água. Ainda precisa?", status);
-  }
-  assert.equal(avisoChegada(pedido({ quantidade: 2.5, unidade: "litros" }), { status: "precisa", quantidade: null }),
-    "Chegaram 2,5 litros de Água. Ainda precisa?");
-});
-
-test("sem aviso quando o item ficou com quantidade, OK, Sobrando ou saiu da lista", () => {
-  const p = pedido();
-  assert.equal(avisoChegada(p, { status: "urgente", quantidade: 100 }), null);
-  assert.equal(avisoChegada(p, { status: "precisa", quantidade: 100 }), null);
-  assert.equal(avisoChegada(p, { status: "ok", quantidade: null }), null);
-  assert.equal(avisoChegada(p, { status: "ok", quantidade: 150 }), null);
-  assert.equal(avisoChegada(p, { status: "sobrando", quantidade: null }), null);
-  assert.equal(avisoChegada(p, null), null);
-});
-
-test("aviso da chegada de 1 unidade usa o verbo no singular e a unidade no singular", () => {
-  assert.equal(avisoChegada(pedido({ quantidade: 1, unidade: "veículos", item_nome: "Ambulância" }), { status: "precisa", quantidade: null }),
-    "Chegou 1 veículo de Ambulância. Ainda precisa?");
-  assert.equal(avisoChegada(pedido({ quantidade: 1, unidade: "litros" }), { status: "urgente", quantidade: null }),
-    "Chegou 1 litro de Água. Ainda precisa?");
-});
-
-test("aviso da chegada de outra quantidade segue no plural, inclusive 0,5 e 2", () => {
-  const sem = { status: "urgente", quantidade: null };
-  assert.equal(avisoChegada(pedido({ quantidade: 2, unidade: "veículos", item_nome: "Ambulância" }), sem), "Chegaram 2 veículos de Ambulância. Ainda precisa?");
-  assert.equal(avisoChegada(pedido({ quantidade: 0.5, unidade: "litros" }), sem), "Chegaram 0,5 litros de Água. Ainda precisa?");
 });
 
 test("aviso de que os pedidos a caminho não carregaram só quando a lista é null, não quando está vazia", () => {
