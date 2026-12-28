@@ -9,7 +9,7 @@ Provider-specific files (`CLAUDE.md`, `.gemini/settings.json`) only point here.
 - Prefer deleting over adding. Prefer boring, well-documented technology.
 
 ## How work flows
-Stages, gates and artifacts are in `docs/pipeline.md`. Each stage skill orchestrates Matt Pocock's skills (vendored in `.agents/skills/`, MIT) and adds a gate.
+Stages and artifacts are in the table below; each stage's gate is in its `SKILL.md`. Each stage skill orchestrates Matt Pocock's skills (vendored in `.agents/skills/`, MIT) and adds a gate.
 Never skip a gate. If a gate fails, go back one stage. Gates are process controls, not proof of quality; humans are mandatory at the gates of stages 0, 1, 2, 3 and 6.
 
 
@@ -29,9 +29,9 @@ Never skip a gate. If a gate fails, go back one stage. Gates are process control
 
 ## Rules every agent follows (same behaviour on every provider)
 1. **Read before you write.** Load the stage `SKILL.md` and the previous stage's artifact first.
-2. **Cite or flag.** Any factual claim used for a decision needs a tier A–B source (`docs/research/sources.md`) or is marked `[UNVERIFIED]`.
+2. **Cite or flag.** Any factual claim used for a decision needs a tier A–B source (tiers in the `research-sources` skill) or is marked `[UNVERIFIED]`.
 3. **Facts are yours, decisions are the human's.** Look facts up instead of asking; ask about decisions, with a recommended answer.
-4. **Use the CLI for state, not prose.** `suite feature`, `suite stage`, `suite check` own the stage board and the mechanical gate checks; never hand-edit the status table. Write next action and open questions in `.suite/stage.md` before ending a session.
+4. **Use the CLI for state, not prose.** `suite feature`, `suite stage`, `suite check` own the stage board and the mechanical gate checks; never hand-edit the status table. If `suite` is not installed, check the gate items in the stage `SKILL.md` by hand and say so. Write next action and open questions in `.suite/stage.md` before ending a session.
 9. **Code before AI.** If a step is deterministic (counting, parsing, checking, formatting, running tools), use or add a `suite` command instead of doing it with the model.
 5. **Stay in your lane.** One agent = one stage at a time. Don't rewrite another stage's artifact; add a "Change request" section.
 6. **Report honestly.** Failing tests, skipped steps, unverified claims are stated plainly.

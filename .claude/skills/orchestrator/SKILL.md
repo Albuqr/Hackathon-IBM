@@ -7,7 +7,7 @@ description: Coordinate multiple agents across providers (Claude, GPT/Codex, Gem
 
 ## Procedure
 1. Run `suite stage` (creates nothing; `suite init` / `suite feature` create the board). Also read `suite.config.json`.
-2. The current stage is the first one whose gate has not passed (`docs/pipeline.md`). Run `suite check <n>` for the mechanical part, then open the artifact and judge the rest. Don't trust a status line.
+2. The current stage is the first one whose gate has not passed (stage table in `AGENTS.md`). Run `suite check <n>` for the mechanical part, then open the artifact and judge the rest. Don't trust a status line.
 3. See who can take work with `suite route <skill>` (installed, below `switchAt` % of the 5-hour and weekly windows, rotating by least recently used). No provider is the default: build, review and tests may go to any of them.
 4. Dispatch with the uniform runner, which gives every provider the identical envelope:
    `suite run <skill> "<task>"` (the pool picks and falls through on failure), `--provider <name>` to pin, `--provider all` to run on every eligible provider in parallel (cross-review, tests, second opinion), `--not <name>` to exclude

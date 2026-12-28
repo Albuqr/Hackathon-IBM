@@ -10,7 +10,7 @@ Decisions in this suite rest on **human-authored, trustworthy sources**, not on 
 ## Procedure
 1. **Frame** the question as one decision: "Should we X or Y, given constraints Z?" Write it at the top of the note.
 2. **Search** with the tools you have (web search, docs fetch). Run ≥ 3 independent queries.
-3. **Rank** every source with the tiers in `docs/research/sources.md`:
+3. **Rank** every source with these tiers:
    - **A** — standards, official docs, peer-reviewed research, primary data (ISO, W3C, IETF, vendor docs, DORA report, NN/g studies).
    - **B** — recognized practitioners with track record, reputable engineering blogs with data.
    - **C** — aggregators, SEO blogs, forum posts, AI-generated pages. **Never sole support for a decision.**
