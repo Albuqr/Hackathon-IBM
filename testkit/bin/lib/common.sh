@@ -6,7 +6,13 @@ KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PROJECT_ROOT="${TESTKIT_PROJECT_ROOT:-$(cd "$KIT_DIR/.." && pwd)}"
 export KIT_DIR PROJECT_ROOT TESTKIT_PROJECT_ROOT="$PROJECT_ROOT"
 
-PYTHON_BIN="${PYTHON_BIN:-$(command -v python3 || command -v python || true)}"
+# No Windows, o `python3` do PATH pode ser o atalho da Microsoft Store: só vale o que roda de verdade.
+find_python() {
+  local c
+  for c in python3 python; do "$c" -c '' >/dev/null 2>&1 && { command -v "$c"; return; }; done
+  return 0
+}
+PYTHON_BIN="${PYTHON_BIN:-$(find_python)}"
 if [[ -z "$PYTHON_BIN" ]]; then
   echo "[testkit] Python 3 é necessário para ler a configuração." >&2
   exit 2

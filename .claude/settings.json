@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "if command -v suite >/dev/null 2>&1; then suite hook session-start; fi" }
+        ]
+      }
+    ]
+  }
+}
