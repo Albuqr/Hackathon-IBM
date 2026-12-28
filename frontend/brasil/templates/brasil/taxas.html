@@ -1,0 +1,25 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Taxas · {{ a.nome }} · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p style="margin-bottom:16px"><a class="voltar" href="{{ url_for('brasil.abrigo_estoque', aid=a.id) }}">‹ Estoque</a></p>
+  <div class="pagina-cabeca">
+    <h1>Taxas</h1>
+    <p>{{ a.nome }}. O sistema usa estes valores para calcular para quantos dias o estoque dá. A mudança vale a partir de agora: o que já foi consumido não muda.</p>
+  </div>
+  <p class="aviso" id="msg" role="status" tabindex="-1" hidden></p>
+  {% if taxas %}<div id="taxas"><p class="dica">Carregando…</p></div>
+  {% else %}<p class="aviso" role="alert">Não foi possível carregar as taxas agora. Tente de novo.</p>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}
+{% if taxas %}
+<script id="br-taxas" type="application/json">{{ {"abrigo_id": a.id, "taxas": taxas}|tojson }}</script>
+<script type="module">
+import { iniciarTaxas } from "{{ url_for('brasil.static', filename='taxas.js') }}";
+const dados = JSON.parse(document.getElementById("br-taxas").textContent);
+iniciarTaxas(document.getElementById("taxas"), { msg: document.getElementById("msg"), ...dados });
+</script>
+{% endif %}
+{% endblock %}

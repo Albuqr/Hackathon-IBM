@@ -555,6 +555,46 @@ def test_politica_do_estoque_para_gestor_de_abrigo_regional_e_admin():
     assert not {"sugerir_itens", "atualizar_estoque", "remover_estoque"} & set(pol)  # saíram com a ADR 0019
 
 
+TAXAS = {"margem": 0.2, "margem_padrao": 0.2, "itens": [{"id": 1, "nome": "Água", "unidade": "litros", "base": "pessoa", "taxa": 15,
+         "extra_saude": 5, "taxa_padrao": 15, "extra_padrao": 5, "fonte": "Padrão Sphere"}]}
+
+
+def test_taxas_do_abrigo_trazem_os_dados_e_o_link_para_o_estoque(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos/4/taxas")] = (200, TAXAS)  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    html = cli.get("/brasil/abrigo/4/taxas").get_data(as_text=True)
+    import json, re
+    dados = json.loads(re.search(r'<script id="br-taxas" type="application/json">(.*?)</script>', html, re.S).group(1))
+    assert dados == {"abrigo_id": 4, "taxas": TAXAS}
+    assert "taxas.js" in html and 'href="/brasil/abrigo/4/estoque"' in html and "Ginásio Fictício" in html
+
+
+def test_taxas_so_para_o_gestor_do_proprio_abrigo(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    assert cli.get("/brasil/abrigo/77/taxas").status_code == 404  # a API respondeu 404
+    for papel in ("volunteer", "org", "admin", "gestor_regional"):
+        logar(cli, papel)
+        n = len(api.chamadas)
+        assert cli.get("/brasil/abrigo/4/taxas").status_code == 403 and len(api.chamadas) == n
+
+
+def test_taxas_com_api_fora_mostra_aviso_e_nenhum_formulario(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos/4/taxas")] = (503, {"detail": "fora"})
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    html = cli.get("/brasil/abrigo/4/taxas").get_data(as_text=True)
+    assert "Não foi possível carregar as taxas agora" in html and "taxas.js" not in html
+
+
+def test_politica_das_taxas_so_para_gestor_de_abrigo():
+    from importlib import import_module
+    assert import_module("brasil.encaminhador").POLITICA["mudar_taxas"][:3] == ("PUT", "/abrigos/{abrigo_id}/taxas", ("gestor_abrigo",))
+
+
 # ── pessoas do abrigo (ADR 0006) ─────────────────────────────────────
 def test_pessoas_do_abrigo_mostra_lotacao_etapas_e_escopo_da_busca(front, logar):
     cli, api = front

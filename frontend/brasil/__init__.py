@@ -344,6 +344,17 @@ def abrigo_estoque(aid):
     return _pagina_do_estoque(a)
 
 
+@bp.route("/abrigo/<int:aid>/taxas")
+@exige_login("gestor_abrigo")
+def abrigo_taxas(aid):
+    """Taxas de consumo e margem do abrigo (ADR 0019). Abrigo de outro gestor: a API responde 404."""
+    st, a = como_eu("GET", f"/abrigos/{aid}")
+    if st != 200:
+        nao_veio(st)
+    st_t, taxas = como_eu("GET", f"/abrigos/{aid}/taxas")
+    return render_template("brasil/taxas.html", a=a, taxas=taxas if st_t == 200 else None)
+
+
 @bp.route("/abrigo/<int:aid>/pessoas")
 @exige_login("gestor_abrigo")
 def abrigo_pessoas(aid):

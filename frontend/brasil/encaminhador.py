@@ -75,6 +75,7 @@ POLITICA: dict[str, Regra] = {
     "pedir_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido", GEREM_LUGAR),
     "cancelar_pedido_item": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido", GEREM_LUGAR),
     "usar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/uso", GEREM_LUGAR),
+    "mudar_taxas": Regra("PUT", "/abrigos/{abrigo_id}/taxas", ("gestor_abrigo",)),  # o centro não consome
     # abrigados (ADR 0006): só o gestor de abrigo; a API confere o dono
     "registrar_chegada": Regra("POST", "/abrigos/{abrigo_id}/chegadas", ("gestor_abrigo",)),
     "pessoas_abrigo": Regra("GET", "/abrigos/{abrigo_id}/pessoas", ("gestor_abrigo",)),

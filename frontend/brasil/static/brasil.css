@@ -670,6 +670,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .item-barra .trilho { flex: 1; height: 6px; border-radius: 3px; background: var(--linha-suave); overflow: hidden; }
 .item-barra i { display: block; height: 100%; background: currentColor; }
 .item-marca { font-size: 14px; }
+.taxas { display: grid; gap: 12px; max-width: 720px; }
+.taxa { display: grid; gap: 8px; }
+.taxas input, .taxas .botao { min-height: 44px; }
 .item-corpo { display: grid; gap: 20px; padding-top: 16px; border-top: 1px solid var(--linha-suave); }
 .item-form { display: grid; gap: 12px; justify-items: start; }
 .item-form > .rotulo, .item-form > .interruptor, .item-form > .duplicado, .item-form > .item-form { width: 100%; }
