@@ -159,15 +159,18 @@ def test_o_gestor_ve_o_pedido_da_ong_e_pode_tirar_ou_corrigir(cena):
 
 
 # ── 25 e 26: Q45 ───────────────────────────────────────────────────────
-@pytest.mark.parametrize("status, pede, efeito, fica", [
+@pytest.mark.parametrize("status, pede, gravado, fica", [
     ("precisa", 60, "mantido", ("precisa", 100)), ("urgente", 60, "mantido", ("urgente", 100)),
     ("precisa", 250, "aumentado", ("precisa", 250)), ("urgente", 250, "aumentado", ("urgente", 250)),
     ("precisa", 100, "mantido", ("precisa", 100))])
-def test_o_maior_fica_e_urgente_continua_urgente(cena, status, pede, efeito, fica):
+def test_o_maior_fica_e_a_ong_nao_sabe_qual_era(cena, status, pede, gravado, fica):
     marcar(cena, cena.ga, cena.a, status, 100)
     r = pedir(cena, por_abrigo(cena, a=pede))
-    assert r.status_code == 200 and r.json()["partes"][0]["efeito"] == efeito
+    assert r.status_code == 200 and r.json()["partes"][0]["efeito"] == "ja_pedido"
     assert r.json()["partes"][0]["quantidade"] == pede  # o que a ONG pediu, mesmo se `mantido`
+    assert situacao(cena).json()[0]["partes"][0]["efeito"] == "ja_pedido"
+    assert "mantido" not in r.text + situacao(cena).text and "aumentado" not in r.text + situacao(cena).text
+    assert consulta(cena.rotas, "SELECT efeito FROM ong_pedido_partes") == [(gravado,)]  # no banco, o efeito real
     assert linha(cena, cena.a) == fica
 
 
@@ -176,7 +179,7 @@ def test_com_40_a_caminho_pedir_250_deixa_o_aberto_em_210(cena):
     pid = abertos_id = consulta(cena.rotas, "SELECT id FROM pedidos WHERE abrigo_id=?", (cena.a,))[0][0]
     assert cena.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": 40, "fonte": DOADOR},
                          headers=como(cena.reg)).status_code == 200
-    assert pedir(cena, por_abrigo(cena, a=250)).json()["partes"][0]["efeito"] == "aumentado"
+    assert pedir(cena, por_abrigo(cena, a=250)).json()["partes"][0]["efeito"] == "ja_pedido"
     assert sorted(abertos(cena, cena.a)) == [("a_caminho", 40), ("aberto", 210)]
     assert abertos_id
 

@@ -23,6 +23,9 @@ LIMITE_QUANTIDADE = 1_000_000_000
 LIMITE_PEDIDOS = 50
 BARRADO_MSG = "O item já está atendido ou sobrando nestes abrigos; tire-os do pedido e repita."
 
+# o que a ONG lê no lugar do efeito gravado: `mantido` e `aumentado` diriam se o abrigo já pedia mais ou menos que ela (Q43)
+EFEITO_PUBLICO = {"mantido": "ja_pedido", "aumentado": "ja_pedido"}
+
 SQL_ITEM = "SELECT id, nome, unidade FROM itens WHERE id=?"
 SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
 SQL_STATUS = "SELECT status FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
@@ -118,7 +121,8 @@ def pedir(conn, d: Pedido, u: dict):
             pedidos.gravar_na_transacao(conn, a, item["id"], status, quantidades[a])
         conn.execute("INSERT INTO ong_pedido_partes (ong_pedido_id, abrigo_id, quantidade, efeito) VALUES (?,?,?,?)",
                      (pid, a, quantidades[a], efeito))
-        partes.append({"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"], "quantidade": quantidades[a], "efeito": efeito})
+        partes.append({"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"], "quantidade": quantidades[a],
+                       "efeito": EFEITO_PUBLICO.get(efeito, efeito)})
     conn.commit()
     return {"id": pid, "item": dict(item), "criado_em": agora, "partes": partes}
 
@@ -137,7 +141,7 @@ def situacao(conn, u: dict) -> list[dict]:
         else:
             parte = {"abrigo_id": None, "abrigo_nome": None, "item_status": None, "fase": None, "saiu": True}
         p["partes"].append({"abrigo_id": parte.pop("abrigo_id"), "abrigo_nome": parte.pop("abrigo_nome"),
-                            "quantidade": r["quantidade"], "efeito": r["efeito"], **parte})
+                            "quantidade": r["quantidade"], "efeito": EFEITO_PUBLICO.get(r["efeito"], r["efeito"]), **parte})
     return list(saida.values())
 
 

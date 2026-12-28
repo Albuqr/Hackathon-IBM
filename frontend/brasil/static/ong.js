@@ -5,7 +5,7 @@ import { el, acao, avisar, comConfirmacao, comUnidade, data, porNome, NOME_STATU
 export const CONVITE_ESTADO = { pendente: "Pendente", aceito: "Aceito", recusado: "Recusado", expirado: "Vencido", cancelado: "Cancelado",
   encerrado: "Encerrado" };
 export const FASE = { aberto: "Aberto", a_caminho: "A caminho", recebido: "Recebido" };
-export const EFEITO = { criado: "Criado", aumentado: "Aumentado", mantido: "Mantido" };
+export const EFEITO = { criado: "Criado", ja_pedido: "O abrigo já pedia: vale a maior quantidade" };
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // A contagem vem pronta do servidor ("0", "menos de 5", "12"): a tela nunca tenta adivinhar o número escondido.
@@ -251,6 +251,9 @@ export async function iniciarPedido({ msg, itemSel, lista, modos, total, enviar,
 }
 
 // ---------- tela do gestor: o abrigo que está numa ONG ----------
+// O abrigo trazido só sai da ONG: a gestão dele nunca passa para ela (ADR 0018).
+export const saidasDoGestor = (relacao) => (relacao === "trazido" ? ["ong"] : ["gestao"]);
+
 export function iniciarGestaoNaOng(raiz, { msg, abrigoId, ong, relacao, presentes, painel }) {
   const nome = ong?.nome || "a ONG";
   let confirmar = presentes > 0;  // quem leu o aviso com o número já confirmou; sem gente, o servidor ainda pode pedir
@@ -267,8 +270,9 @@ export function iniciarGestaoNaOng(raiz, { msg, abrigoId, ong, relacao, presente
       if (!r.ok) return r.erro;
       location.href = `${painel}?saiu=1`;
     } });
-  raiz.append(gestao.botao, gestao.caixa);
-  if (relacao === "trazido") {
+  const saidas = saidasDoGestor(relacao);
+  if (saidas.includes("gestao")) raiz.append(gestao.botao, gestao.caixa);
+  if (saidas.includes("ong")) {
     const ongSair = comConfirmacao({ rotulo: "Sair da ONG", classes: BTN, confirmar: "Sair da ONG", fazendo: "Saindo…",
       aviso: `${nome} deixa de ver este abrigo, inclusive nos pedidos antigos dela. Você continua como gestor e nada mais muda. Sair da ONG?`,
       fazer: async () => {
