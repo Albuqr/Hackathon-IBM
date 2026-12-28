@@ -187,6 +187,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                 cur = conn.execute(
                     "INSERT INTO itens (nome, nome_busca, grupo, unidade, so_necessidade, criado_por) VALUES (?,?,?,?,?,?)",
                     (nome, busca, d.grupo, " ".join(d.unidade.split()), _so_necessidade(d), u["id"]))
+                conn.execute("INSERT INTO itens_tipo (item_id, tipo) VALUES (?, 'so_pedido')", (cur.lastrowid,))  # pendente (ADR 0019)
                 conn.commit()
             except sqlite3.IntegrityError:  # corrida entre dois gestores criando o mesmo nome
                 existe = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
