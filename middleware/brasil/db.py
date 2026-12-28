@@ -392,6 +392,125 @@ CREATE TABLE IF NOT EXISTS ong_pedido_partes (
     origem TEXT DEFAULT 'brasil',
     PRIMARY KEY (ong_pedido_id, abrigo_id)
 );
+-- estoque por cobertura (ADR 0019). O tipo de cada item e a taxa de fábrica, com a fonte; taxa vazia = sem conta, status à mão
+CREATE TABLE IF NOT EXISTS itens_tipo (
+    item_id INTEGER PRIMARY KEY REFERENCES itens(id),
+    tipo TEXT NOT NULL CHECK(tipo IN ('consumo_dia','por_pessoa','so_pedido')),
+    base TEXT CHECK(base IS NULL OR base IN ('pessoa','abrigo')),
+    taxa REAL CHECK(taxa IS NULL OR taxa > 0),
+    extra_saude REAL NOT NULL DEFAULT 0 CHECK(extra_saude >= 0),
+    fonte TEXT,
+    situacao TEXT NOT NULL DEFAULT 'pendente' CHECK(situacao IN ('pendente','aprovado','juntado')),
+    juntado_em INTEGER REFERENCES itens(id),
+    decidido_por INTEGER REFERENCES users(id),
+    decidido_em TEXT,
+    origem TEXT DEFAULT 'brasil',
+    CHECK((tipo = 'so_pedido') = (base IS NULL)),
+    CHECK(tipo != 'so_pedido' OR taxa IS NULL),
+    CHECK(tipo != 'por_pessoa' OR base = 'pessoa'),
+    CHECK(juntado_em != item_id),
+    CHECK((situacao = 'juntado') = (juntado_em IS NOT NULL))
+);
+-- INSERT OR IGNORE, como a lista base: roda em toda subida e nunca muda o que já foi decidido
+WITH base(nome_busca, tipo, base, taxa, extra_saude, fonte) AS (VALUES
+    ('agua', 'consumo_dia', 'pessoa', 15, 5, 'Padrão Sphere: mínimo de 15 L por pessoa por dia'),
+    ('alimentos', 'consumo_dia', 'pessoa', NULL, 0, NULL),
+    ('cesta basica', 'consumo_dia', 'pessoa', NULL, 0, NULL),
+    ('gasolina', 'consumo_dia', 'abrigo', NULL, 0, NULL),
+    ('etanol', 'consumo_dia', 'abrigo', NULL, 0, NULL),
+    ('diesel', 'consumo_dia', 'abrigo', NULL, 0, NULL),
+    ('avgas', 'consumo_dia', 'abrigo', NULL, 0, NULL),
+    ('colchoes', 'por_pessoa', 'pessoa', 1, 0, 'Um por pessoa'),
+    ('cobertores', 'por_pessoa', 'pessoa', 1, 0, 'Um por pessoa'),
+    ('roupas', 'por_pessoa', 'pessoa', NULL, 0, NULL),
+    ('equipe de saude', 'so_pedido', NULL, NULL, 0, NULL),
+    ('bombeiros', 'so_pedido', NULL, NULL, 0, NULL),
+    ('policia', 'so_pedido', NULL, NULL, 0, NULL),
+    ('carro', 'so_pedido', NULL, NULL, 0, NULL),
+    ('caminhao', 'so_pedido', NULL, NULL, 0, NULL),
+    ('ambulancia', 'so_pedido', NULL, NULL, 0, NULL),
+    ('ferramentas', 'so_pedido', NULL, NULL, 0, NULL))
+INSERT OR IGNORE INTO itens_tipo (item_id, tipo, base, taxa, extra_saude, fonte, situacao)
+SELECT i.id, b.tipo, b.base, b.taxa, b.extra_saude, b.fonte, 'aprovado' FROM base b JOIN itens i ON i.nome_busca = b.nome_busca;
+-- item criado por gestor: só pedido, até um Regional aprovar
+INSERT OR IGNORE INTO itens_tipo (item_id, tipo) SELECT id, 'so_pedido' FROM itens;
+-- o item no abrigo ou centro: `estoque` é o que havia em `estoque_em`; `pedida` é o que se pediu e ainda não chegou
+CREATE TABLE IF NOT EXISTS abrigo_estoque (
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    item_id INTEGER NOT NULL REFERENCES itens(id),
+    estoque REAL CHECK(estoque IS NULL OR estoque >= 0),
+    estoque_em TEXT,
+    contado_em TEXT,
+    contado_por INTEGER REFERENCES users(id),
+    status_manual TEXT CHECK(status_manual IS NULL OR status_manual IN ('urgente','precisa','ok','sobrando')),
+    status_manual_em TEXT,
+    pedida REAL CHECK(pedida IS NULL OR pedida > 0),
+    nao_usa INTEGER NOT NULL DEFAULT 0 CHECK(nao_usa IN (0,1)),
+    atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP,
+    origem TEXT DEFAULT 'brasil',
+    PRIMARY KEY (abrigo_id, item_id),
+    CHECK((estoque IS NULL) = (estoque_em IS NULL))
+);
+-- cada contagem real, no nome de quem contou; nunca se apaga nem se muda linha
+CREATE TABLE IF NOT EXISTS estoque_contagens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    item_id INTEGER NOT NULL REFERENCES itens(id),
+    quantidade REAL NOT NULL CHECK(quantidade >= 0),
+    estimado_antes REAL,
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- a taxa que o abrigo mudou; no combustível, o consumo do abrigo por dia
+CREATE TABLE IF NOT EXISTS abrigo_taxas (
+    abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
+    item_id INTEGER NOT NULL REFERENCES itens(id),
+    taxa REAL NOT NULL CHECK(taxa > 0),
+    extra_saude REAL NOT NULL DEFAULT 0 CHECK(extra_saude >= 0),
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil',
+    PRIMARY KEY (abrigo_id, item_id)
+);
+-- margem de segurança própria (0.2 = 20%); sem linha, vale a padrão
+CREATE TABLE IF NOT EXISTS abrigo_margem (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    margem REAL NOT NULL CHECK(margem >= 0),
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- envio que sai de um abrigo (ADR 0020): em `pedidos` ele é 'a_caminho'; sem `saiu_em`, ainda aguarda a saída.
+-- vencido no prazo: `expirou_em`, e ele fica mesmo se o destino depois disser que chegou (aí `saiu_em` segue vazio)
+CREATE TABLE IF NOT EXISTS pedido_saidas (
+    pedido_id INTEGER PRIMARY KEY REFERENCES pedidos(id),
+    urgente INTEGER NOT NULL CHECK(urgente IN (0,1)),
+    prazo TEXT NOT NULL,
+    saiu_em TEXT,
+    saiu_por INTEGER REFERENCES users(id),
+    expirou_em TEXT,
+    origem TEXT DEFAULT 'brasil',
+    CHECK(saiu_em IS NULL OR expirou_em IS NULL)
+);
+-- o "Chegou" com a quantidade real: a diferença para a enviada fica registrada
+CREATE TABLE IF NOT EXISTS pedido_recebimentos (
+    pedido_id INTEGER PRIMARY KEY REFERENCES pedidos(id),
+    enviada REAL NOT NULL CHECK(enviada > 0),
+    recebida REAL NOT NULL CHECK(recebida >= 0),
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- `pedidos` com o estado de verdade: o CHECK de pedidos.estado não aceita 'aguardando_saida', e mudá-lo recriaria a tabela
+CREATE VIEW IF NOT EXISTS vista_pedidos AS
+SELECT p.id, p.abrigo_id, p.item_id, p.quantidade,
+    CASE WHEN p.estado = 'a_caminho' AND s.pedido_id IS NOT NULL AND s.saiu_em IS NULL
+        THEN 'aguardando_saida' ELSE p.estado END AS estado,
+    p.fonte_tipo, p.fonte_abrigo_id, p.fonte_nome, p.enviado_por, p.escalado_por, p.criado_em, p.enviado_em,
+    p.escalado_em, p.recebido_em, p.fechado_em, p.origem,
+    s.urgente AS saida_urgente, s.prazo AS saida_prazo, s.saiu_em, s.expirou_em AS saida_expirou_em
+FROM pedidos p LEFT JOIN pedido_saidas s ON s.pedido_id = p.id;
 -- índices medidos (ADR 0016): cada um serve as consultas da linha de cima dele. O merge só copia tabelas; o banco unido os
 -- ganha quando a API o abre
 -- o pedido aberto e o que está a caminho de um item (pedidos._sincronizar)

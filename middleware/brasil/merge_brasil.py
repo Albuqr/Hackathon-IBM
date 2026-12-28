@@ -54,6 +54,14 @@ REFERENCIAS = {
     "ong_convites": {"ong_id": "users", "abrigo_id": "abrigos", "gestor_id": "users"},
     "ong_pedidos": {"ong_id": "users", "item_id": "itens"},
     "ong_pedido_partes": {"ong_pedido_id": "ong_pedidos", "abrigo_id": "abrigos"},  # sem id próprio: chave composta remapeada
+    # estoque por cobertura (ADR 0019) e saída do envio (ADR 0020); só estoque_contagens tem id próprio
+    "itens_tipo": {"item_id": "itens", "juntado_em": "itens", "decidido_por": "users"},
+    "abrigo_estoque": {"abrigo_id": "abrigos", "item_id": "itens", "contado_por": "users"},
+    "estoque_contagens": {"abrigo_id": "abrigos", "item_id": "itens", "por": "users"},
+    "abrigo_taxas": {"abrigo_id": "abrigos", "item_id": "itens", "por": "users"},
+    "abrigo_margem": {"abrigo_id": "abrigos", "por": "users"},
+    "pedido_saidas": {"pedido_id": "pedidos", "saiu_por": "users"},
+    "pedido_recebimentos": {"pedido_id": "pedidos", "por": "users"},
 }
 # tabela com id próprio e uma coluna UNIQUE: a linha que já existe no Crisis é reaproveitada (ADR 0007)
 CHAVE_NATURAL = {"itens": "nome_busca"}
@@ -62,7 +70,9 @@ ORDEM = ["campaigns", "campaign_volunteers", "crisis_associations", "missions", 
          "abrigos", "centros", "abrigo_crises", "itens", "abrigo_itens", "familias", "abrigados",
          "buscas_abrigados_log", "buscas_abrigados_resultados", "regionais", "regional_municipios", "abrigo_regional", "abrigo_verificacoes",
          "regional_municipios_log", "abrigo_aprovacoes", "abrigo_aprovacoes_log", "pedidos",
-         "pedido_cancelamentos", "ong_abrigos", "ong_convites", "ong_pedidos", "ong_pedido_partes"]
+         "pedido_cancelamentos", "ong_abrigos", "ong_convites", "ong_pedidos", "ong_pedido_partes",
+         "itens_tipo", "abrigo_estoque", "estoque_contagens", "abrigo_taxas", "abrigo_margem", "pedido_saidas",
+         "pedido_recebimentos"]
 
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
