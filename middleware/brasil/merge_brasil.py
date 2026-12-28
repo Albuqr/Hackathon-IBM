@@ -54,7 +54,7 @@ REFERENCIAS = {
     "ong_convites": {"ong_id": "users", "abrigo_id": "abrigos", "gestor_id": "users"},
     "ong_pedidos": {"ong_id": "users", "item_id": "itens"},
     "ong_pedido_partes": {"ong_pedido_id": "ong_pedidos", "abrigo_id": "abrigos"},  # sem id próprio: chave composta remapeada
-    # estoque por cobertura (ADR 0019) e saída do envio (ADR 0020); só estoque_contagens tem id próprio
+    # estoque por cobertura (ADR 0019) e saída do envio (ADR 0020); têm id próprio: contagens, taxas e margem
     "itens_tipo": {"item_id": "itens", "juntado_em": "itens", "decidido_por": "users"},
     "abrigo_estoque": {"abrigo_id": "abrigos", "item_id": "itens", "contado_por": "users"},
     "estoque_contagens": {"abrigo_id": "abrigos", "item_id": "itens", "por": "users"},

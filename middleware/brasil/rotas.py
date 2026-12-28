@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, ingestao, inteligencia, malha,
+from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, estoque_calculado, ingestao, inteligencia, malha,
                noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
 from .acesso import Acesso
 from .config import carregar
@@ -25,6 +25,7 @@ router.include_router(inteligencia.criar_router(CFG, ACESSO))
 router.include_router(abrigos.criar_router(CFG, ACESSO))
 router.include_router(centros.criar_router(CFG, ACESSO))  # ADR 0013
 router.include_router(estoque.criar_router(CFG, ACESSO))  # ADR 0007
+router.include_router(estoque_calculado.criar_router(CFG, ACESSO))  # ADR 0019
 router.include_router(abrigados.criar_router(CFG, ACESSO))  # ADR 0006
 router.include_router(regionais.criar_router(CFG, ACESSO))  # ADR 0010
 router.include_router(cobertura.criar_router(CFG, ACESSO))  # ADR 0011

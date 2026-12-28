@@ -163,7 +163,8 @@ def test_o_estoque_por_cobertura_entra_no_merge_com_tudo_remapeado(bancos):
     b.execute("""INSERT INTO abrigo_estoque (abrigo_id, item_id, estoque, estoque_em, contado_em, contado_por, pedida)
                  VALUES (1, ?, 1500, ?, ?, 4, 200)""", (agua, t, t))
     b.execute("INSERT INTO estoque_contagens (abrigo_id, item_id, quantidade, por, em) VALUES (1, ?, 1500, 4, ?)", (agua, t))
-    b.execute("INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa, por, em) VALUES (1, ?, 18, 4, ?)", (agua, t))
+    b.executemany("INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa_anterior, taxa, extra_saude, por, em) "
+                  "VALUES (1, ?, ?, ?, 5, 4, ?)", [(agua, 15, 17, t), (agua, 17, 18, t)])
     b.execute("INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (1, 0.3, 4, ?)", (t,))
     pedido = b.execute("INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado) VALUES (1, ?, 200, 'recebido')",
                        (agua,)).lastrowid
@@ -188,7 +189,8 @@ def test_o_estoque_por_cobertura_entra_no_merge_com_tudo_remapeado(bancos):
     assert um("SELECT item_id, juntado_em, decidido_por FROM itens_tipo WHERE situacao='juntado'") == (novo2, agua2, g)
     assert um("SELECT abrigo_id, item_id, estoque, contado_por, pedida FROM abrigo_estoque") == (aid, agua2, 1500, g, 200)
     assert um("SELECT abrigo_id, item_id, quantidade, por FROM estoque_contagens") == (aid, agua2, 1500, g)
-    assert um("SELECT abrigo_id, item_id, taxa, por FROM abrigo_taxas") == (aid, agua2, 18, g)
+    assert linhas(crisis, "SELECT abrigo_id, item_id, taxa, por FROM abrigo_taxas ORDER BY id") == [  # a última é a que vale
+        (aid, agua2, 17, g), (aid, agua2, 18, g)]
     assert um("SELECT abrigo_id, margem, por FROM abrigo_margem") == (aid, 0.3, g)
     assert um("SELECT pedido_id, urgente, saiu_por FROM pedido_saidas") == (ped2, 1, g)
     assert um("SELECT pedido_id, enviada, recebida, por FROM pedido_recebimentos") == (ped2, 200, 160, g)

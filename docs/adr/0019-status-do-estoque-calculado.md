@@ -23,6 +23,9 @@ O gestor marcava Urgente, Precisa, OK ou Sobrando por conta própria, e `abrigo_
 - **Sem conta possível** (sem taxa, nunca contado, ninguém registrado, só pedido), vale o status marcado à mão.
 - **Estimativa contínua:** o estoque da última contagem menos o consumo de cada pessoa enquanto ela esteve no abrigo.
 - **Sugestão de pedido:** o que falta para 7 dias, ou para uma unidade por pessoa, menos o que já está vindo, para cima, de 10 em 10 a partir de 100.
+- **Contagem:** vale por 2 dias, fica para sempre no histórico, no nome de quem contou, e zera a estimativa.
+- **Taxas do abrigo:** só água e combustíveis, mais a margem, de 10% a 100%: ela é sempre para mais (João, 28 de dezembro de 2026). Mudar uma delas fixa antes a estimativa dos itens afetados, para não mudar o que já foi consumido. Cada mudança é uma linha nova, com o valor anterior, o novo, quem e quando; a última linha é a que vale, e nenhuma é apagada.
+- **Item pendente** só aparece para quem o criou e no lugar que já o usa. O estoque que ele já tinha fica guardado, fora da tela, até a aprovação (João, 28 de dezembro de 2026).
 
 ## Consequences
 - O número na tela é arredondado para baixo: 0,97 dia aparece como "0,9 dia", nunca como "1 dia" num item Urgente.

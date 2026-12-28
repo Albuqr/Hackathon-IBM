@@ -115,8 +115,9 @@ def test_abrir_de_novo_nao_desfaz_uma_decisao_e_poe_na_fila_o_item_de_gestor(cfg
     "INSERT INTO abrigo_estoque (abrigo_id, item_id, estoque) VALUES (1, 1, 5)",  # estoque sem a hora não dá para estimar
     "INSERT INTO abrigo_estoque (abrigo_id, item_id, pedida) VALUES (1, 1, 0)",
     "INSERT INTO abrigo_estoque (abrigo_id, item_id, status_manual) VALUES (1, 1, 'pessimo')",
-    "INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa, por, em) VALUES (1, 1, 0, 1, :t)",
-    "INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (1, -0.1, 1, :t)",  # a margem é sempre para mais
+    "INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa, extra_saude, por, em) VALUES (1, 1, 0, 0, 1, :t)",
+    "INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (1, 0, 1, :t)",  # a margem é sempre para mais
+    "INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (1, 1.1, 1, :t)",
     "INSERT INTO pedido_saidas (pedido_id, urgente, prazo, saiu_em, expirou_em) VALUES (1, 1, :t, :t, :t)",
     "INSERT INTO pedido_recebimentos (pedido_id, enviada, recebida, por, em) VALUES (1, 200, -1, 1, :t)",
     "UPDATE itens_tipo SET tipo='consumo_dia', base=NULL WHERE item_id=1",
