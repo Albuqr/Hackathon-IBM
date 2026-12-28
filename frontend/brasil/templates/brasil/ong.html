@@ -1,6 +1,7 @@
 {% extends "brasil/base.html" %}
 {% block titulo %}Painel da ONG · Crisis Monitor Brasil{% endblock %}
 {% set cores = {'meteorological': 'meteorologico', 'wildfire': 'queimada', 'hydrological': 'hidrologico', 'drought': 'seca', 'geological': 'geologico', 'seismic': 'geologico'} %}
+{% set tipos = {'meteorologico': 'Meteorológico', 'queimada': 'Queimada', 'hidrologico': 'Hidrológico', 'seca': 'Seca', 'geologico': 'Geológico', 'outros': 'Outro tipo'} %}
 {% set pedem = (p.campanhas or [])|selectattr('proximo_passo')|rejectattr('proximo_passo.tipo', 'equalto', 'aguardar')|list %}
 {% set lacunas = p.lacunas_perto or [] %}
 {% block principal %}
@@ -22,7 +23,7 @@
       <ul class="lista">{% for l in lacunas %}
         <li><div class="item-texto">
             <span class="item-titulo"><i class="ponto-tipo" style="background:var(--tipo-{{ cores.get(l.crisis_type, 'outros') }})"></i>{{ l.title }}</span>
-            <span class="item-meta">{{ (l.distancia_km|string ~ ' km · ') if l.distancia_km is not none }}severidade {{ l.severity }} · {{ l.voluntarios }} de {{ l.meta }} voluntários</span>
+            <span class="item-meta">{{ tipos[cores.get(l.crisis_type, 'outros')] }} · {{ (l.distancia_km|string ~ ' km · ') if l.distancia_km is not none }}severidade {{ l.severity }} · {{ l.voluntarios }} de {{ l.meta }} voluntários</span>
             {% if l.verificacao == 'nao_verificada' %}<span class="selo selo-nv">Não verificada</span>{% endif %}</div>
           <a class="pilula contorno" href="{{ url_for('brasil.ong_nova', crise=l.crisis_id) }}">Criar campanha</a></li>{% endfor %}
       </ul>

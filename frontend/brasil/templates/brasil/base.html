@@ -71,7 +71,7 @@
     <main class="principal" id="conteudo">{% block principal %}{% endblock %}</main>
   </div>
 
-  {% set rodape %}{% block legenda_rodape %}{% include "brasil/_legenda.html" %}{% endblock %}{% endset %}
+  {% set rodape %}{% block legenda_rodape %}{% endblock %}{% endset %}
   {% if rodape|trim %}
   <footer class="statusbar">
     {{ rodape }}

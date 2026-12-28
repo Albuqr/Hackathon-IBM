@@ -190,7 +190,8 @@ def test_ac_014_1_paginas_renderizam_no_shell_com_o_menu_do_perfil(front, logar,
                                                     "target_volunteers": 10, "selecionados": 0, "confirmados": 0, "urgency": "media"})
     api.respostas[("GET", "/previsoes")] = (200, {"dados": [], "texto": "", "avisos": [], "provedor": "local"})
     html = cli.get(url).get_data(as_text=True)
-    assert 'class="app' in html and "statusbar" in html and "cliente.js" in html
+    assert 'class="app' in html and "cliente.js" in html
+    assert ("statusbar" in html) == url.endswith("/mapa")  # o rodapé só tem a legenda de crises, que é do mapa
     assert ("Minhas campanhas" in html) == (papel == "volunteer")
     assert (">Nova campanha<" in html) == (papel == "org")
     assert ('href="/brasil/admin"' in html) == (papel == "admin")
@@ -310,7 +311,7 @@ def test_avatar_em_toda_pagina_e_nome_repetido_so_fora_de_meu_abrigo(front, loga
     assert '<span class="avatar" aria-hidden="true">T</span>' in html and '<span class="quem-nome">Teste</span>' in html
 
 
-def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_nas_outras(front, logar):
+def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_do_mapa(front, logar):
     cli, api = front
     logar(cli, "gestor_abrigo", uid=9)
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
@@ -320,6 +321,32 @@ def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_nas_outras(front
     assert html.index('id="crises-perto"') < html.index('class="status-legenda"')
     html = cli.get("/brasil/mapa").get_data(as_text=True)
     assert html.count('class="status-legenda"') == 1 and "status-legenda" in html[html.index('<footer class="statusbar">'):]
+
+
+@pytest.mark.parametrize("papel, url", [("gestor_abrigo", "/brasil/abrigo/4/estoque"), ("gestor_abrigo", "/brasil/abrigo/4/pessoas"),
+                                        ("gestor_abrigo", "/brasil/abrigo?novo=1"), ("volunteer", "/brasil/campanhas"),
+                                        ("volunteer", "/brasil/perfil"), ("org", "/brasil/ong"), ("org", "/brasil/ong/nova"),
+                                        ("admin", "/brasil/admin"), ("admin", "/brasil/previsoes")])
+def test_tela_sem_mapa_nao_mostra_a_legenda_de_crises(front, logar, papel, url):
+    cli, api = front
+    logar(cli, papel, uid=9)
+    api.respostas[("GET", "/usuarios/9")] = (200, {"id": 9, "name": "Ana Fictícia", "skills": [], "radius_km": 100, "available": 1})
+    api.respostas[("GET", "/abrigos/4/estoque")] = (200, [])
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
+    r = cli.get(url)
+    assert r.status_code == 200 and "status-legenda" not in r.get_data(as_text=True)
+
+
+def test_painel_da_ong_diz_o_tipo_da_crise_por_escrito(front, logar):
+    """A cor do ponto sozinha não diz nada: a legenda só existe no mapa."""
+    cli, api = front
+    logar(cli, "org", uid=3)
+    lacuna = {"crisis_id": "c1", "title": "Chuva fictícia", "severity": 4, "distancia_km": 12, "voluntarios": 1, "meta": 5}
+    api.respostas[("GET", "/ong/3/painel")] = (200, {"campanhas": [], "habilidades": {}, "lacunas_perto": [
+        {**lacuna, "crisis_type": "hydrological"}, {**lacuna, "crisis_type": "drought"}]})
+    html = cli.get("/brasil/ong").get_data(as_text=True)
+    assert "Hidrológico · 12 km" in html and "Seca · 12 km" in html
 
 
 def test_abrigo_sem_coordenadas_nao_tem_legenda_nem_no_rodape(front, logar):
