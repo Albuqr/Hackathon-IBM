@@ -1,0 +1,31 @@
+# ADR 0019: status do estoque calculado por cobertura
+
+Status: aceita · 2026-12-28 · substitui o status marcado à mão da ADR 0007 e o "marcar é pedir" da ADR 0012
+
+## Context
+O gestor marcava Urgente, Precisa, OK ou Sobrando por conta própria, e `abrigo_itens.quantidade` guardava ou o que o abrigo tem ou o que falta, conforme o status. João decidiu em 28 de dezembro de 2026 que o status é calculado pelos dias de cobertura, e que o gestor só pode aumentar a urgência. Para isso, estoque e pedido precisam existir ao mesmo tempo.
+
+## Options considered
+| Option | Pros | Cons | Fit |
+|---|---|---|---|
+| Tabelas novas ao lado das atuais, conta num módulo puro e estimativa na leitura | nenhuma tabela muda; cada regra é um teste curto; nada roda em segundo plano | `abrigo_itens` fica parada no banco até ser apagada com autorização | atende (escolhida) |
+| Colunas novas em `abrigo_itens` e `itens` | menos tabelas | o banco não tem passo de `ALTER`: a coluna não chegaria aos bancos que já existem | não atende |
+| Tarefa diária que desconta o consumo | número pronto para ler | mais um processo para vigiar; se ele para, o estoque fica errado sem aviso | pior |
+
+## Decision
+- **Tabelas:** `itens_tipo`, `abrigo_estoque`, `estoque_contagens`, `abrigo_taxas` e `abrigo_margem`. `pedido_saidas`, `pedido_recebimentos` e a vista `vista_pedidos` entram junto no esquema, e a ADR 0020 decide o uso delas.
+- **Três tipos de item:** consumido por dia, um por pessoa e só pedido. Item criado por gestor é só pedido até um Regional aprovar.
+- **A conta** fica em `necessidade.py`, sem banco e sem relógio:
+  - consumo por dia = (presentes × taxa + pessoas com saúde ou gestantes × extra) × (1 + margem);
+  - por dia: Urgente abaixo de 1 dia, Precisa abaixo de 3, OK até 7, Sobrando acima;
+  - por pessoa: Urgente abaixo de 80% das pessoas, Precisa abaixo de 100%, OK até 120%, Sobrando acima. A margem não entra.
+- **Taxas de fábrica:** água 15 L por pessoa por dia, mais 5 L para saúde ou gestante, do padrão Sphere. Colchões e cobertores, um por pessoa. Alimentos, cesta básica e roupas ficam sem taxa até João dar o valor com a fonte. Combustível usa o consumo que o abrigo informar.
+- **Sem conta possível** (sem taxa, nunca contado, ninguém registrado, só pedido), vale o status marcado à mão.
+- **Estimativa contínua:** o estoque da última contagem menos o consumo de cada pessoa enquanto ela esteve no abrigo.
+- **Sugestão de pedido:** o que falta para 7 dias, ou para uma unidade por pessoa, menos o que já está vindo, para cima, de 10 em 10 a partir de 100.
+
+## Consequences
+- O número na tela é arredondado para baixo: 0,97 dia aparece como "0,9 dia", nunca como "1 dia" num item Urgente.
+- Registrar uma entrada ou saída com data passada muda a estimativa, porque a conta usa as datas de presença.
+- Mudar uma taxa de fábrica no código não muda um banco que já a tem: a lista entra com `INSERT OR IGNORE`, para nunca desfazer uma decisão.
+- A vista também usa `IF NOT EXISTS`: mudá-la depois pede `DROP VIEW`, com autorização.

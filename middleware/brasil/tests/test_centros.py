@@ -1313,7 +1313,7 @@ def banco_de_antes(banco):
     conn.execute("DROP VIEW IF EXISTS vista_abrigos")
     conn.commit()
     conn.close()
-    assert vistas_do_arquivo(banco) == set()
+    assert not vistas_do_arquivo(banco) & {"vista_abrigos", "vista_lugares"}
     db._prontos.clear()  # a API que sobe de novo abre o arquivo como quem nunca o abriu
     return banco, abrigo, centro
 
