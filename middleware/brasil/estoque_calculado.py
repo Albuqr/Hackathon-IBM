@@ -79,7 +79,6 @@ def contar(conn, lugar: dict, item_id: int, quantidade: float, u: dict, agora: d
     r = _item(conn, lugar, u, item_id)
     if r["tipo"] == "so_pedido":
         raise HTTPException(422, SO_PEDIDO_MSG)
-    antes = _cartao(conn, lugar, r, agora)
     em = agora.isoformat()
     conn.execute("INSERT INTO estoque_contagens (abrigo_id, item_id, quantidade, estimado_antes, por, em) VALUES (?,?,?,?,?,?)",
                  (lugar["id"], item_id, quantidade, cartoes.estimado(r, _pessoas(conn, lugar), agora), u["id"], em))
@@ -88,7 +87,7 @@ def contar(conn, lugar: dict, item_id: int, quantidade: float, u: dict, agora: d
            VALUES (?,?,?,?,?,?,?) ON CONFLICT(abrigo_id, item_id) DO UPDATE SET estoque=excluded.estoque,
            estoque_em=excluded.estoque_em, contado_em=excluded.contado_em, contado_por=excluded.contado_por, nao_usa=0,
            atualizado_em=excluded.atualizado_em""", (lugar["id"], item_id, quantidade, em, em, u["id"], em))
-    pedidos.trocar_marca_pela_conta(conn, lugar["id"], item_id, antes, agora)
+    pedidos.trocar_marca_pela_conta(conn, lugar["id"], item_id, agora)
     pedidos.fechar_se_sobrando(conn, lugar["id"], item_id, agora)
 
 
@@ -165,7 +164,7 @@ def mudar_taxas(conn, lugar: dict, d: Taxas, u: dict, agora: datetime):
         conn.execute("""INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa_anterior, taxa, extra_anterior, extra_saude, por, em)
                         VALUES (?,?,?,?,?,?,?,?)""",
                      (lid, item_id, antes["taxa"], taxa, antes["extra_saude"], extra, u["id"], em))
-        pedidos.trocar_marca_pela_conta(conn, lid, item_id, cartoes.cartao(antes, pessoas, agora), agora)
+        pedidos.trocar_marca_pela_conta(conn, lid, item_id, agora)
     if muda_margem:
         conn.execute("INSERT INTO abrigo_margem (abrigo_id, margem_anterior, margem, por, em) VALUES (?,?,?,?,?)",
                      (lid, atual["margem"], d.margem, u["id"], em))

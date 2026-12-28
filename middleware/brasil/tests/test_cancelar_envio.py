@@ -453,6 +453,6 @@ def test_cancelar_e_receber_ao_mesmo_tempo_so_um_vale_e_o_estoque_fica_de_um_lad
     assert sorted(respostas.values()) == [200, 409]
     sem_falta = "ok" if nome_busca in ("alimentos", "roupas") else None  # sem taxa, a conta nunca vem
     esperado = {"cancelar": ([("aberto", 300), ("cancelado", 300)], ("sobrando", 300), ("urgente", 300)),
-                "receber": ([("recebido", 300)], (sem_falta, 0), (sem_falta, 300))}
+                "receber": ([("recebido", 300)], (sem_falta, 0), ("urgente", None))}  # a marca do gestor fica
     vencedor = next(quem for quem, status in respostas.items() if status == 200)
     assert (fila(c, c.gb, c.b, nome_busca), estoque(c, c.ga, c.a)[nome], estoque(c, c.gb, c.b)[nome]) == esperado[vencedor]

@@ -77,7 +77,7 @@ def _dividir(total: float, ids: list[int]) -> dict[int, float]:
 
 def _plano(c: dict, q: float) -> str:
     """Q45 revisto (P3): o efeito num abrigo. 'barrado' quando o item está Sobrando, ou OK com estoque conhecido."""
-    if c["usa"] and (c["status"] == "sobrando" or (c["status"] == "ok" and c["estoque"] is not None)):
+    if (c["status"] == "sobrando" or (c["status"] == "ok" and c["estoque"] is not None)):
         return "barrado"
     if c["pedida"] is None:
         return "criado"
@@ -92,22 +92,28 @@ def pedir(conn, d: Pedido, u: dict):
         raise HTTPException(404, "Item não encontrado")
     pedidos_ids = [p.abrigo_id for p in d.partes] if d.partes is not None else d.abrigos
     abrigos = {a: abrigo_da_ong(conn, a, u) for a in sorted(pedidos_ids)}  # 404 igual para todo abrigo fora do escopo
+    hora = cartoes.agora()
+    cartao = {a: cartoes.um(conn, a, item["id"], hora) for a in abrigos}
+    usam = [a for a in abrigos if cartao[a]["usa"]]  # quem marcou "Não usamos" fica de fora, só para este item
     if d.partes is not None:
         quantidades = {p.abrigo_id: p.quantidade for p in d.partes}
         modo, total = "por_abrigo", None
     else:
-        quantidades = _dividir(d.total, pedidos_ids)
+        quantidades = _dividir(d.total, usam) if usam else {}
         modo, total = "igual", d.total
-    hora = cartoes.agora()
-    planos = {a: _plano(cartoes.um(conn, a, item["id"], hora), quantidades[a]) for a in abrigos}
+    planos = {a: _plano(cartao[a], quantidades[a]) for a in usam}
     barrados = [{"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"]} for a, efeito in planos.items() if efeito == "barrado"]
     if barrados:
         conn.rollback()
         return JSONResponse({"detail": BARRADO_MSG, "abrigos": barrados}, status_code=409)
+    partes = [{"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"], "quantidade": None, "efeito": "nao_usa"}
+              for a in abrigos if a not in planos]
+    if not planos:
+        conn.rollback()
+        return {"id": None, "item": dict(item), "criado_em": None, "partes": partes}
     agora = hora.isoformat()
     pid = conn.execute("INSERT INTO ong_pedidos (ong_id, item_id, modo, total, criado_em) VALUES (?,?,?,?,?)",
                        (u["id"], item["id"], modo, total, agora)).lastrowid
-    partes = []
     for a, efeito in planos.items():
         if efeito != "mantido":
             pedidos.pedir(conn, a, item["id"], quantidades[a], hora)
@@ -116,7 +122,7 @@ def pedir(conn, d: Pedido, u: dict):
         partes.append({"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"], "quantidade": quantidades[a],
                        "efeito": EFEITO_PUBLICO.get(efeito, efeito)})
     conn.commit()
-    return {"id": pid, "item": dict(item), "criado_em": agora, "partes": partes}
+    return {"id": pid, "item": dict(item), "criado_em": agora, "partes": sorted(partes, key=lambda p: p["abrigo_id"])}
 
 
 def situacao(conn, u: dict) -> list[dict]:

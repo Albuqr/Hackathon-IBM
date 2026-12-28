@@ -117,7 +117,8 @@ def mundo(cena):
     marcar(c, c.gb, c.b, "alimentos", "urgente", 100)
     assert enviar(c, c.reg, pedido(c, c.gb, c.b, "alimentos", "aberto")["id"], 100, DOADOR).status_code == 200  # a caminho
     marcar(c, c.gb, c.b, "colchoes", "urgente", 10)
-    enviar_e_receber(c, 10, DOADOR, "colchoes")  # recebido agora; o item volta a OK
+    enviar_e_receber(c, 10, DOADOR, "colchoes")  # recebido agora
+    test_pedidos.desfazer(c, c.gb, c.b, "colchoes")  # atendido: o gestor desfaz a própria marca
     marcar(c, c.gb, c.b, "cesta basica", "precisa")  # sem quantidade: sem pedido
     marcar(c, c.gb, c.b, "equipe de saude", "urgente", 2)  # aberto
     marcar(c, c.gb, c.b, "gasolina", "precisa")
@@ -163,7 +164,7 @@ def test_conta_itens_urgentes_e_que_precisa_por_grupo_sem_somar_quantidades(mund
         "sustento": {"urgente": 2, "precisa": 1},  # água (300 litros) e alimentos (100 kg) contam 1 cada; cesta básica
         "profissionais": {"urgente": 1, "precisa": 0},
         "energia_mobilidade": {"urgente": 0, "precisa": 1},
-        "estrutura_ativos": {"urgente": 0, "precisa": 1}}  # os colchões chegaram e voltaram a OK
+        "estrutura_ativos": {"urgente": 0, "precisa": 1}}  # os colchões chegaram e a marca foi desfeita
 
 
 def test_conta_pedidos_abertos_com_escalados_a_caminho_e_recebidos(mundo):

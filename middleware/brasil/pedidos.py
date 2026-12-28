@@ -108,9 +108,9 @@ def refazer(conn, abrigo_id: int):
 
 
 def _marcar(conn, abrigo_id: int, item_id: int, status: str | None, agora: datetime):
-    em = agora.isoformat()
-    conn.execute("UPDATE abrigo_estoque SET status_manual=?, status_manual_em=?, atualizado_em=? WHERE abrigo_id=? AND item_id=?",
-                 (status, em if status else None, em, abrigo_id, item_id))
+    """O status que o sistema põe, sem a data de quem marca: não é a marca do gestor (`estoque_calculado.marcar`)."""
+    conn.execute("UPDATE abrigo_estoque SET status_manual=?, status_manual_em=NULL, atualizado_em=? WHERE abrigo_id=? AND item_id=?",
+                 (status, agora.isoformat(), abrigo_id, item_id))
 
 
 def pedir(conn, abrigo_id: int, item_id: int, quantidade: float, agora: datetime):
@@ -151,9 +151,10 @@ def _somar(conn, abrigo_id: int, item_id: int, quantidade: float, agora: datetim
            atualizado_em=excluded.atualizado_em""", (abrigo_id, item_id, max(0.0, round(antes + quantidade, 6)), em, em))
 
 
-def trocar_marca_pela_conta(conn, abrigo_id: int, item_id: int, antes: dict, agora: datetime):
-    """O status à mão de um item sem conta não era aumento de urgência: quando a conta passa a ser possível, vale ela."""
-    if antes["status_calculado"] is None and cartoes.um(conn, abrigo_id, item_id, agora)["status_calculado"]:
+def trocar_marca_pela_conta(conn, abrigo_id: int, item_id: int, agora: datetime):
+    """O status que veio da cópia ou do sistema vale até haver conta. O que o gestor marcou vale até ele desfazer (P7)."""
+    c = cartoes.um(conn, abrigo_id, item_id, agora)
+    if c["status_calculado"] and c["status_manual"] and not c["status_manual_em"]:
         _marcar(conn, abrigo_id, item_id, None, agora)
 
 
@@ -164,9 +165,9 @@ def _sem_falta(c: dict, centro: bool) -> str | None:
 
 
 def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool, agora: datetime):
-    """O estoque sobe e o pedido cai no que chegou; o que passa do pedido só sobe o estoque. O item que não tinha conta e foi
-    atendido deixa de ser Urgente ou Precisa; no centro, que existe para redistribuir, vira Sobrando (ADR 0013). Num item
-    com conta, a urgência que o gestor aumentou continua até ele desfazer (P7)."""
+    """O estoque sobe e o pedido cai no que chegou; o que passa do pedido só sobe o estoque. O item sem conta que foi atendido
+    deixa de ser Urgente ou Precisa, menos se foi o gestor que marcou: aí vale até ele desfazer (P7). No centro, que existe
+    para redistribuir, vira Sobrando (ADR 0013)."""
     antes = cartoes.um(conn, abrigo_id, item_id, agora)
     so_pedido = antes["tipo_item"] == "so_pedido"
     if not so_pedido:
@@ -177,9 +178,9 @@ def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, c
     precisava = antes["status"] in cartoes.PRECISA
     if centro and not so_pedido and falta <= 0 and (antes["pedida"] or not precisava):
         _marcar(conn, abrigo_id, item_id, "sobrando", agora)
-    elif antes["status_calculado"] is None and falta <= 0 and (antes["pedida"] if precisava else antes["status"] is None):
+    elif antes["status_calculado"] is None and not antes["status_manual_em"] and falta <= 0 and (antes["pedida"] if precisava else antes["status"] is None):
         _marcar(conn, abrigo_id, item_id, _sem_falta(antes, centro), agora)
-    trocar_marca_pela_conta(conn, abrigo_id, item_id, antes, agora)
+    trocar_marca_pela_conta(conn, abrigo_id, item_id, agora)
     _sincronizar(conn, abrigo_id, item_id)
 
 

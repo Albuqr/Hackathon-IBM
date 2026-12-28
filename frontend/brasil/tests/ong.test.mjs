@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { textoContagem, selosDoAbrigo, avisoSemGestor, ordenarAbrigos, textoDaParte, estadoDaParte, textoDoPedido,
-  abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO, EFEITO, saidasDoGestor } from "../static/ong.js";
+  abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO, EFEITO, saidasDoGestor, textoDoEfeito, tituloDoResultado } from "../static/ong.js";
 
 const abrigo = (id, nome, extra = {}) => ({ id, nome, sem_gestor: false, verificado: false, sensivel: false, ativo: true, relacao: "criado", ...extra });
 
@@ -66,7 +66,14 @@ test("o gestor só sai da gestão do abrigo criado pela ONG; o trazido só sai d
 });
 
 test("o efeito do pedido não diz se o abrigo já pedia mais ou menos que a ONG", () => {
-  assert.deepEqual(Object.keys(EFEITO), ["criado", "ja_pedido"]);
+  assert.deepEqual(Object.keys(EFEITO), ["criado", "ja_pedido", "nao_usa"]);
+});
+
+test("o abrigo que não usa o item aparece no resultado sem quantidade", () => {
+  assert.equal(textoDoEfeito({ quantidade: null, efeito: "nao_usa" }, "litros"), "Não usa este item");
+  assert.equal(textoDoEfeito({ quantidade: 50, efeito: "criado" }, "litros"), "50 litros · Criado");
+  assert.equal(tituloDoResultado({ id: 7, item: { nome: "Água" } }), "Pedido enviado: Água");
+  assert.equal(tituloDoResultado({ id: null, item: { nome: "Água" } }), "Nada foi pedido: Água");
 });
 
 test("estados do convite em português", () => {

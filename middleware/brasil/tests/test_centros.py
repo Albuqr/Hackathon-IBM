@@ -578,7 +578,7 @@ def test_ambulancia_que_chega_no_centro_com_a_linha_tirada_nao_entra_na_lista(ce
     pytest.param(None, 200, (None, 200), id="fora da lista volta com o que chegou"),
     pytest.param(("ok", None), 200, ("ok", 200), id="OK sem quantidade ganha o que chegou"),
     pytest.param(("ok", 100), 200, ("ok", 300), id="OK com quantidade soma e continua OK"),
-    pytest.param(("urgente", 100), 300, (None, 300), id="Urgente mais que atendida fica com tudo"),
+    pytest.param(("urgente", 100), 300, ("urgente", None), id="Urgente mais que atendida: a marca do gestor fica"),
 ])
 def test_o_que_chega_num_abrigo_segue_a_regra_de_sempre(cena, antes, x, depois):
     c = cena

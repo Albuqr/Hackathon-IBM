@@ -243,6 +243,44 @@ def test_o_status_nao_diz_a_ong_se_o_abrigo_pedia_mais_ou_menos(cena, quantidade
     assert situacao(cena).json()[0]["partes"][0]["item_status"] is None
 
 
+# ── o abrigo que marcou "Não usamos" fica de fora, só para aquele item ──
+def nao_usar(c, quem, abrigo):
+    r = c.cli.put(f"/brasil/abrigos/{abrigo}/estoque/{c.agua}/uso", json={"usa": False}, headers=como(quem))
+    assert r.status_code == 200, r.text
+
+
+def test_pedido_da_ong_nao_reativa_o_item_que_o_abrigo_nao_usa(cena):
+    c = cena
+    marcar(c, c.ga, c.a, "sobrando", 777)
+    nao_usar(c, c.ga, c.a)
+    r = pedir(c, por_abrigo(c, a=50, b=60))
+    assert r.status_code == 200, r.text
+    fora, dentro = r.json()["partes"]
+    assert set(fora) == set(dentro) and (fora["abrigo_id"], fora["efeito"], fora["quantidade"]) == (c.a, "nao_usa", None)
+    assert (dentro["abrigo_id"], dentro["efeito"], dentro["quantidade"]) == (c.b, "criado", 60)
+    assert "777" not in r.text and "sobrando" not in r.text
+    agua = next(i for i in c.cli.get(f"/brasil/abrigos/{c.a}/estoque", headers=como(c.ga)).json() if i["id"] == c.agua)
+    assert (agua["usa"], agua["pedida"], agua["estoque"]) == (False, None, 777)
+    assert [p["abrigo_id"] for p in situacao(c).json()[0]["partes"]] == [c.b]
+
+
+def test_dividir_igual_reparte_so_entre_quem_usa_o_item(cena):
+    c = cena
+    nao_usar(c, c.ga, c.a)
+    r = pedir(c, {"item_id": c.agua, "abrigos": [c.a, c.b], "total": 100})
+    assert [(p["abrigo_id"], p["quantidade"]) for p in r.json()["partes"]] == [(c.a, None), (c.b, 100)]
+
+
+def test_se_nenhum_abrigo_usa_o_item_nada_e_pedido(cena):
+    c = cena
+    nao_usar(c, c.ga, c.a)
+    antes = instantaneo(c)
+    r = pedir(c, por_abrigo(c, a=50))
+    assert r.status_code == 200 and r.json()["id"] is None
+    assert [p["efeito"] for p in r.json()["partes"]] == ["nao_usa"]
+    assert instantaneo(c) == antes
+
+
 # ── 27: tudo ou nada ───────────────────────────────────────────────────
 def test_falha_no_terceiro_abrigo_desfaz_os_dois_primeiros(cena, monkeypatch):
     from middleware.brasil import ong_pedidos

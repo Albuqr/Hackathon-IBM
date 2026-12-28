@@ -66,6 +66,10 @@ def tirar(c, gestor, aid, nome_busca):
     assert r.status_code == 200, r.text
 
 
+def desfazer(c, gestor, aid, nome_busca):
+    marcacao.desfazer(c.cli, como(gestor), aid, item(c, nome_busca))
+
+
 def estoque(c, gestor, aid) -> dict:
     """{nome do item: (status, quantidade)} como o gestor vê."""
     r = c.cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(gestor))
@@ -200,16 +204,20 @@ def test_doador_nao_mexe_em_nenhum_estoque_ao_enviar_e_o_destino_so_muda_ao_rece
     assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 500)
     assert fila(c, c.gb, c.b, "agua") == [("a_caminho", 300)]
     assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"]).status_code == 200
+    assert estoque(c, c.gb, c.b)["Água"] == ("urgente", None)  # a marca é do gestor
+    desfazer(c, c.gb, c.b, "agua")
     assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
     assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 500)
 
 
 # ── 4. o que faltava chega inteiro ─────────────────────────
-def test_receber_exatamente_o_que_faltava_tira_a_urgencia_e_guarda_o_que_chegou(cena):
+def test_receber_exatamente_o_que_faltava_guarda_o_que_chegou_e_a_marca_do_gestor_fica(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     agua_sobrando_na_origem(c, 500)
     enviar_e_receber(c, 300, de_abrigo(c.a))
+    assert estoque(c, c.gb, c.b)["Água"] == ("urgente", None)  # a marca é do gestor
+    desfazer(c, c.gb, c.b, "agua")
     assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
     assert estados(c, c.gb, c.b, "agua") == ["recebido"]
 
@@ -223,6 +231,8 @@ def test_pedido_reduzido_com_o_envio_a_caminho_para_em_zero_e_tudo_o_que_chegou_
     marcar(c, c.gb, c.b, "agua", "urgente", 100)  # em trânsito o gestor reduz o que precisa
     assert estados(c, c.gb, c.b, "agua") == ["a_caminho"]  # 100 - 300 a caminho: nada fica aberto
     assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"]).status_code == 200
+    assert estoque(c, c.gb, c.b)["Água"] == ("urgente", None)  # a marca é do gestor
+    desfazer(c, c.gb, c.b, "agua")
     assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
@@ -305,6 +315,7 @@ def test_ambulancia_de_doador_nao_mexe_em_estoque_ao_enviar_e_a_necessidade_cai_
 def test_ambulancia_recebida_ate_zerar_some_da_lista_do_abrigo(cena):
     c = cena
     marcar(c, c.gb, c.b, "ambulancia", "precisa", 2)
+    desfazer(c, c.gb, c.b, "ambulancia")  # só o pedido, sem marca do gestor
     enviar_e_receber(c, 2, DOADOR, "ambulancia")
     assert "Ambulância" not in estoque(c, c.gb, c.b)
     assert estados(c, c.gb, c.b, "ambulancia") == ["recebido"]
@@ -420,6 +431,8 @@ def test_receber_duas_vezes_409_e_o_estoque_so_muda_uma_vez(cena):
     pid = a_caminho_para_o_destino(c)
     assert receber(c, c.gb, c.b, pid).status_code == 200
     assert receber(c, c.gb, c.b, pid).status_code == 409
+    assert estoque(c, c.gb, c.b)["Água"] == ("urgente", None)  # a marca é do gestor
+    desfazer(c, c.gb, c.b, "agua")
     assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
@@ -808,7 +821,9 @@ def test_receber_exatamente_o_que_faltava_devolve_o_que_chegou(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
-    assert item_agora(receber_a_caminho(c)) == (None, 300)
+    assert item_agora(receber_a_caminho(c)) == ("urgente", None)  # a marca é do gestor
+    desfazer(c, c.gb, c.b, "agua")
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
 def test_receber_mais_do_que_faltava_devolve_tudo_o_que_chegou(cena):
@@ -816,7 +831,9 @@ def test_receber_mais_do_que_faltava_devolve_tudo_o_que_chegou(cena):
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
     marcar(c, c.gb, c.b, "agua", "urgente", 100)  # em trânsito o gestor reduz o que precisa
-    assert item_agora(receber_a_caminho(c)) == (None, 300)
+    assert item_agora(receber_a_caminho(c)) == ("urgente", None)  # a marca é do gestor
+    desfazer(c, c.gb, c.b, "agua")
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
 @pytest.mark.parametrize("status,antes,depois", [("ok", 50, 150), ("sobrando", 40, 140), ("ok", None, 100)])
@@ -847,6 +864,7 @@ def test_ambulancia_que_nao_se_usa_continua_sem_status_nem_quantidade(cena):
 def test_ambulancia_recebida_ate_zerar_fica_sem_status_nem_quantidade(cena):
     c = cena
     marcar(c, c.gb, c.b, "ambulancia", "precisa", 1)
+    desfazer(c, c.gb, c.b, "ambulancia")  # só o pedido, sem marca do gestor
     enviar(c, c.reg, pedido(c, c.gb, c.b, "ambulancia", "aberto")["id"], 1, DOADOR)
     assert item_agora(receber_a_caminho(c, "ambulancia")) == (None, None)
 

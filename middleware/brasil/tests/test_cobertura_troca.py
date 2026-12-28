@@ -157,11 +157,61 @@ def test_contagem_que_deixa_sobrando_fecha_o_resto_e_as_outras_nao(c):
     assert abertos(c) == [("fechado", 800)]
 
 
-def test_a_primeira_contagem_com_conta_troca_o_status_a_mao_e_as_seguintes_respeitam_o_aumento(c):
+def copiar(c, nome, status, quantidade=None):
+    """Um item do sistema antigo, trazido pela cópia ao abrir o banco."""
+    conn = db.conectar(c.rotas.CFG)
+    conn.execute("INSERT INTO abrigo_itens (abrigo_id, item_id, status, quantidade, atualizado_em) VALUES (?,?,?,?,?)",
+                 (c.aid, item(c, nome), status, quantidade, "2026-12-01T10:00:00+00:00"))
+    conn.commit()
+    conn.close()
+    db._prontos.clear()
+
+
+def informar_consumo(c, nome, taxa):
+    base.taxas(c, {"itens": [{"item_id": item(c, nome), "taxa": taxa}]})
+    return cartao(c, nome)
+
+
+def test_status_da_copia_vale_ate_a_primeira_contagem_que_permita_calcular(c):
+    copiar(c, "Água", "urgente")
+    assert (cartao(c, "Água")["status"], cartao(c, "Água")["status_manual_em"]) == ("urgente", None)
+    d = contar(c, "Água", 5000).json()
+    assert (d["status_manual"], d["status"]) == (None, "ok")
+
+
+def test_status_da_copia_vale_ate_a_primeira_chegada_que_permita_calcular(c):
+    copiar(c, "Água", "urgente", 500)
+    d = chegou(c, envio(c, "Água", 200))
+    assert (d["status_manual"], d["status"], d["pedida"]) == (None, "urgente", 300)  # 200 L dão para menos de 1 dia
+    assert contar(c, "Água", 100000).json()["status"] == "sobrando"
+    assert [e for e, _ in abertos(c) if e == "aberto"] == []
+
+
+def test_status_da_copia_vale_ate_a_primeira_taxa_que_permita_calcular(c):
+    copiar(c, "Diesel", "ok", 5000)
+    assert cartao(c, "Diesel")["status_manual"] == "ok"
+    d = informar_consumo(c, "Diesel", 100)
+    assert (d["status_manual"], d["status"]) == (None, "sobrando")
+
+
+def test_status_marcado_pelo_gestor_vale_ate_ele_desfazer_mesmo_com_contagem_chegada_ou_taxa(c):
+    pedir(c, "Água", 300)
     por(c, "Água", "status", {"status": "urgente"})
+    d = chegou(c, envio(c, "Água", 300))
+    assert (d["status"], d["pedida"]) == ("urgente", None)
+    d = contar(c, "Água", 5000).json()
+    assert (d["status_calculado"], d["status"]) == ("ok", "urgente") and d["status_manual_em"]
+    assert por(c, "Água", "status", {"status": None}).json()["status"] == "ok"
+
+    contar(c, "Diesel", 5000)
+    por(c, "Diesel", "status", {"status": "urgente"})
+    d = informar_consumo(c, "Diesel", 100)
+    assert (d["status_calculado"], d["status"]) == ("sobrando", "urgente")
+
+
+def test_o_precisa_que_veio_so_de_pedir_nao_e_marca_do_gestor(c):
+    assert pedir(c, "Água", 300).json()["status"] == "precisa"
     assert contar(c, "Água", 5000).json()["status"] == "ok"
-    por(c, "Água", "status", {"status": "urgente"})
-    assert contar(c, "Água", 5000).json()["status"] == "urgente"
 
 
 def test_nao_usamos_fecha_o_pedido_e_pedir_traz_o_item_de_volta(c):
@@ -204,25 +254,6 @@ def test_urgencia_aumentada_num_item_com_conta_continua_depois_da_chegada(c):
     por(c, "Água", "status", {"status": "urgente"})
     pedir(c, "Água", 200)
     assert chegou(c, envio(c, "Água", 200))["status"] == "urgente"  # até o gestor desfazer (P7)
-
-
-def test_chegada_parcial_que_torna_a_conta_possivel_troca_o_status_a_mao(c):
-    pedir(c, "Água", 500)
-    por(c, "Água", "status", {"status": "urgente"})
-    d = chegou(c, envio(c, "Água", 200))
-    assert (d["status_manual"], d["status"], d["pedida"]) == (None, "urgente", 300)  # 200 L dão para menos de 1 dia
-    assert contar(c, "Água", 100000).json()["status"] == "sobrando"
-    assert [e for e, _ in abertos(c) if e == "aberto"] == []
-
-
-def test_informar_o_consumo_do_combustivel_troca_o_status_a_mao(c):
-    contar(c, "Diesel", 5000)
-    por(c, "Diesel", "status", {"status": "ok"})
-    base.taxas(c, {"itens": [{"item_id": item(c, "Diesel"), "taxa": 100}]})
-    assert cartao(c, "Diesel")["status"] == "sobrando"
-    por(c, "Diesel", "status", {"status": "urgente"})
-    base.taxas(c, {"itens": [{"item_id": item(c, "Diesel"), "taxa": 90}]})
-    assert cartao(c, "Diesel")["status"] == "urgente"  # aumento sobre um item já calculado continua
 
 
 # ── o que a origem cede ───────────────────────────────────────────────

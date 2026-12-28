@@ -28,9 +28,9 @@ O gestor marcava Urgente, Precisa, OK ou Sobrando por conta própria, e `abrigo_
 - **Item pendente** só aparece para quem o criou e no lugar que já o usa. O estoque que ele já tinha fica guardado, fora da tela, até a aprovação (João, 28 de dezembro de 2026).
 - **Cópia de `abrigo_itens`:** roda sozinha ao abrir o banco e nunca muda uma linha que já existe. OK e Sobrando com quantidade viram estoque; Urgente e Precisa com quantidade viram pedido e status à mão. Ferramentas com estoque não são copiadas, porque o item passou a ser só pedido. OK de um item com conta possível não vira status à mão, para não esconder depois uma sobra calculada.
 - **Pedir:** `pedida` é tudo o que falta chegar, e `aberto = pedida − o que já vem`. Marcar Urgente não pede mais. O pedido só diminui sozinho: na chegada, sem passar de zero, e quando uma contagem ou uma marca deixa o item Sobrando. O que passa do pedido só sobe o estoque.
-- **Status à mão de item sem conta** não é aumento de urgência: a primeira contagem, chegada ou taxa que torna a conta possível o substitui. A urgência aumentada num item já calculado vale até o gestor desfazer.
+- **Dois status à mão.** O que veio da cópia, ou que o sistema pôs ao pedir, vale até a primeira contagem, chegada ou taxa que permita calcular. O que o gestor marcou no sistema novo vale até ele desfazer (P7), mesmo depois de contar ou de receber tudo. `status_manual_em` distingue os dois: só a marca do gestor tem data. Exceções: Sobrando que chega a zero deixa de ser Sobrando, e o centro atendido vira Sobrando (ADR 0013).
 - **O que a origem cede:** o abrigo, só o que passa de 7 dias ou de 120% das pessoas; o item sem conta, só se o gestor marcou Sobrando; o centro, tudo o que tem.
-- **ONG** só vê e pede item aprovado. Mudar um pedido que já existe não muda o status, para ela não deduzir quanto o abrigo já pedia.
+- **ONG** só vê e pede item aprovado. O abrigo que marcou "Não usamos" fica de fora só para aquele item: nada é gravado nele, e o resultado do pedido diz "Não usa este item". O total dividido igual é repartido só entre os que usam. Mudar um pedido que já existe não muda o status, para ela não deduzir quanto o abrigo já pedia.
 - **Leitura única:** `cartoes.py` monta o item para o gestor, o Regional, o relatório e a ONG. A ONG só recebe o status.
 
 ## Consequences

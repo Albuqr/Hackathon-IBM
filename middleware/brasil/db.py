@@ -443,7 +443,7 @@ CREATE TABLE IF NOT EXISTS abrigo_estoque (
     contado_em TEXT,
     contado_por INTEGER REFERENCES users(id),
     status_manual TEXT CHECK(status_manual IS NULL OR status_manual IN ('urgente','precisa','ok','sobrando')),
-    status_manual_em TEXT,
+    status_manual_em TEXT,  -- quando o gestor marcou; vazio = veio da cópia ou do sistema, e a conta o substitui
     pedida REAL CHECK(pedida IS NULL OR pedida > 0),
     nao_usa INTEGER NOT NULL DEFAULT 0 CHECK(nao_usa IN (0,1)),
     atualizado_em TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -454,9 +454,9 @@ CREATE TABLE IF NOT EXISTS abrigo_estoque (
 -- cópia de `abrigo_itens`, que ninguém mais lê nem escreve. Linha que já existe nunca muda, então repetir não faz nada.
 -- OK com conta possível não vira status à mão (esconderia uma sobra calculada); Ferramentas passou a ser só pedido
 INSERT OR IGNORE INTO abrigo_estoque
-    (abrigo_id, item_id, estoque, estoque_em, contado_em, status_manual, status_manual_em, pedida, atualizado_em)
+    (abrigo_id, item_id, estoque, estoque_em, contado_em, status_manual, pedida, atualizado_em)
 SELECT abrigo_id, item_id, tinha, CASE WHEN tinha IS NOT NULL THEN em END, CASE WHEN tinha IS NOT NULL THEN em END,
-    marcado, CASE WHEN marcado IS NOT NULL THEN em END, pediu, em
+    marcado, pediu, em
 FROM (SELECT a.abrigo_id, a.item_id,
         COALESCE(strftime('%Y-%m-%dT%H:%M:%S+00:00', a.atualizado_em), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')) AS em,
         CASE WHEN a.status IN ('ok','sobrando') THEN a.quantidade END AS tinha,

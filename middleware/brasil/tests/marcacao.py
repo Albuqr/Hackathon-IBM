@@ -17,6 +17,12 @@ def marcar(cli, headers, aid, item_id, status, quantidade=None):
         assert r.status_code == 200, (acao, r.text)
 
 
+def desfazer(cli, headers, aid, item_id):
+    """O gestor desfaz a própria marca: ela não sai sozinha, nem quando chega tudo o que faltava (P7)."""
+    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{item_id}/status", json={"status": None}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
 def resumido(c: dict) -> tuple:
     """(status, quantidade): o que falta chegar em Urgente/Precisa; senão, o que há."""
     return c["status"], c["pedida"] if c["status"] in PRECISA else c["estoque"]
