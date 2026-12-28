@@ -1,0 +1,9 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}{{ titulo }} · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <div class="pagina-cabeca"><h1>{{ titulo }}</h1><p>{{ texto }}</p></div>
+  <div class="acoes">{% if entrar %}<a class="botao botao-primario" href="{{ url_for('brasil.entrar') }}">Entrar de novo</a>{% else %}<a class="botao botao-primario" href="{{ url_for('brasil.inicio') }}">Voltar ao início</a>{% endif %}</div>
+</div></div>
+{% endblock %}
