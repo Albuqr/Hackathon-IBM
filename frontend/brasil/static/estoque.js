@@ -6,9 +6,10 @@
 import { el, acao, avisar, toast, data, comUnidade, porNome, seloEstado, NOME_STATUS } from "./cliente.js";
 import { PRIORIDADE, textoPedido, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida, avisoSaidasIndisponiveis } from "./pedidos.js";
 import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, opcoesDeStatus,
-  textoPedidoDoItem, contaPorExtenso, avisoChegada } from "./itens.js";
+  textoPedidoDoItem, textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "./itens.js";
 
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
+const UNIDADES = ["litros", "kg", "unidades", "peças", "cestas", "pessoas", "veículos"];
 const UNIDADE = { sustento: "unidades", profissionais: "pessoas", energia_mobilidade: "litros", estrutura_ativos: "unidades" };
 // dois desenhos por grupo, os do deck, em traços de 24 × 24
 const DESENHOS = {
@@ -37,6 +38,7 @@ const campoNumero = (valor, unidade, min = "0") => {
   const campo = el("input", { type: "number", min, step: "any", inputmode: "decimal", value: valor == null ? "" : String(valor) });
   return { campo, caixa: el("div", { class: "com-unidade" }, [campo, el("span", { texto: unidade })]) };
 };
+const recolhido = (titulo, corpo) => el("details", { class: "recolhe" }, [el("summary", { texto: titulo }), el("div", { class: "recolhe-corpo" }, corpo)]);
 // "" → null; o resto como número (o navegador já recusa letras)
 const lido = (campo) => (campo.value.trim() === "" ? null : Number(campo.value));
 
@@ -209,7 +211,9 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       b.addEventListener("click", () => gravar(b, "pedido feito", ["pedir_item", { quantidade: sugerido.quantidade }]));
       partes.push(acoes(b));
     }
-    if (x.status_manual_em) {
+    // o item só pedido, aberto, já tem o próprio formulário
+    if (pedeQuantidade(x) && !(aberto && soPedido(x))) partes.push(pedirAgora(x, gravar, falha));
+    if (x.status_manual_em && !centro) { // no centro o status é sempre à mão: quem muda é o seletor "Como está?"
       const desfazer = link("Desfazer", { "aria-label": `Desfazer a marca de ${x.nome}` });
       desfazer.addEventListener("click", () => gravar(desfazer, "marca desfeita", ["marcar_item", { status: null }]));
       partes.push(el("p", { class: "item-marca" }, [`Você marcou ${NOME_STATUS[x.status_manual]} em ${data(x.status_manual_em)}. `, desfazer]));
@@ -239,9 +243,8 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const conta = contaPorExtenso(x);
     return el("div", { class: "item-corpo" }, [
       nota,
-      ...(soPedido(x) ? [precisa(x, gravar, falha)] : [contagem(x, gravar, falha), pedir(x, gravar, falha), urgencia(x, gravar)]),
-      conta.length ? el("details", { class: "recolhe" }, [el("summary", { texto: "Como calculamos" }),
-        el("div", { class: "recolhe-corpo" }, conta.map((t) => el("p", { class: "dica", texto: t })))]) : null,
+      ...(soPedido(x) ? [precisa(x, gravar, falha)] : [contagem(x, gravar, falha), pedeQuantidade(x) ? null : pedir(x, gravar, falha), urgencia(x, gravar)]),
+      conta.length ? recolhido("Como calculamos", conta.map((t) => el("p", { class: "dica", texto: t }))) : null,
       acoes(naoUsa)]);
   }
 
@@ -256,17 +259,27 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     } }, [el("label", { class: "rotulo" }, ["Quanto há agora?", caixa]), salvar]);
   }
 
-  function pedir(x, gravar, falha) {
-    const { campo, caixa } = campoNumero(x.pedida ?? pedidoSugerido(x)?.quantidade, x.unidade);
-    const enviar = botao(x.pedida == null ? "Pedir" : "Mudar pedido", "botao-secundario", { type: "submit" });
-    const cancelar = x.aberto > 0 ? link("Cancelar pedido") : null;
-    cancelar?.addEventListener("click", () => gravar(cancelar, "pedido cancelado", ["cancelar_pedido_item"]));
+  function formPedido(x, { valor, rotulo, texto, tipo, jaVem = 0, cancelar = null }, gravar, falha) {
+    const { campo, caixa } = campoNumero(valor, x.unidade);
+    const enviar = botao(texto, tipo, { type: "submit", "aria-label": `${texto}: ${x.nome}` });
     return el("form", { class: "item-form", novalidate: true, onsubmit: (e) => {
       e.preventDefault();
       const n = lido(campo);
       if (!(n > 0)) { falha(campo, "Informe quanto pedir."); return; }
-      gravar(enviar, "pedido feito", ["pedir_item", { quantidade: n }]);
-    } }, [el("label", { class: "rotulo" }, [x.vindo > 0 ? "Quanto falta chegar, com o que já está a caminho?" : "Quanto pedir?", caixa]), enviar, cancelar]);
+      gravar(enviar, "pedido feito", ["pedir_item", { quantidade: n + jaVem }]);
+    } }, [el("label", { class: "rotulo" }, [rotulo, caixa]), enviar, cancelar]);
+  }
+  // No cartão fechado: o que já vem não entra no número digitado, então soma aqui.
+  const pedirAgora = (x, gravar, falha) =>
+    formPedido(x, { rotulo: "Quanto pedir?", texto: "Pedir", tipo: "botao-primario", jaVem: x.vindo }, gravar, falha);
+
+  function pedir(x, gravar, falha) {
+    const sugerido = pedidoSugerido(x);
+    const cancelar = x.aberto > 0 ? link("Cancelar pedido") : null;
+    cancelar?.addEventListener("click", () => gravar(cancelar, "pedido cancelado", ["cancelar_pedido_item"]));
+    return recolhido(x.pedida != null ? "Mudar pedido" : sugerido ? "Pedir outra quantidade" : "Fazer um pedido", [formPedido(x, {
+      valor: x.pedida ?? sugerido?.quantidade, rotulo: textoPedidoTotal(x) || "Quanto pedir?",
+      texto: x.pedida == null ? "Pedir" : "Salvar pedido", tipo: "botao-secundario", cancelar }, gravar, falha)]);
   }
 
   function urgencia(x, gravar) {
@@ -317,7 +330,10 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const fechar = () => { caixa.hidden = true; quemAbriu.hidden = false; quemAbriu.focus(); };
     const nome = el("input", { maxlength: "80", autocomplete: "off", required: true });
     const grupo = el("select", {}, grupos.map((x) => el("option", { value: x.id, texto: x.nome, selected: x.id === g.id })));
-    const unidade = el("input", { maxlength: "30", autocomplete: "off", value: UNIDADE[g.id] || "", required: true });
+    const unidade = el("select", {}, [...UNIDADES.map((u) => el("option", { value: u, texto: u })), el("option", { value: "", texto: "outra" })]);
+    const outraUnidade = el("input", { maxlength: "30", autocomplete: "off" });
+    const caixaOutra = el("label", { class: "rotulo", hidden: true }, ["Qual unidade?", outraUnidade]);
+    const qualUnidade = () => unidade.value || outraUnidade.value.trim();
     const veiculo = el("input", { type: "checkbox" });
     const caixaVeiculo = el("label", { class: "interruptor" }, [el("span", { texto: "É veículo?" }), veiculo]);
     const notaPedido = el("p", { class: "dica", texto: NOTA_PEDIDO });
@@ -329,19 +345,21 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       const energia = grupo.value === "energia_mobilidade";
       caixaVeiculo.hidden = !energia;
       notaPedido.hidden = !(grupo.value === "profissionais" || (energia && veiculo.checked));
-      if (!unidadeMexida) unidade.value = energia && veiculo.checked ? "veículos" : UNIDADE[grupo.value] || "";
+      if (!unidadeMexida) unidade.value = energia && veiculo.checked ? "veículos" : UNIDADE[grupo.value] || "unidades";
+      caixaOutra.hidden = unidade.value !== "";
     }
-    unidade.addEventListener("input", () => { unidadeMexida = true; });
+    unidade.addEventListener("change", () => { unidadeMexida = true; ajustar(); });
     grupo.addEventListener("change", ajustar);
     veiculo.addEventListener("change", ajustar);
     // O nome mudou: os parecidos eram do nome anterior.
     nome.addEventListener("input", () => { parecidos.hidden = true; criar.hidden = false; });
 
     async function enviar(quem, mesmoAssim) {
-      if (nome.value.trim().length < 2 || !unidade.value.trim()) { erro.textContent = "Informe o nome e a unidade."; nome.focus(); return; }
+      const semNome = nome.value.trim().length < 2;
+      if (semNome || !qualUnidade()) { erro.textContent = "Informe o nome e a unidade."; (semNome ? nome : outraUnidade).focus(); return; }
       const rotulo = quem.textContent;
       quem.disabled = true; quem.textContent = "Criando…"; erro.textContent = "";
-      const r = await acao("criar_item", { corpo: { nome: nome.value.trim(), grupo: grupo.value, unidade: unidade.value.trim(),
+      const r = await acao("criar_item", { corpo: { nome: nome.value.trim(), grupo: grupo.value, unidade: qualUnidade(),
         so_necessidade: grupo.value === "energia_mobilidade" ? veiculo.checked : null, abrigo_id: abrigo.id, mesmo_assim: mesmoAssim } });
       quem.disabled = false; quem.textContent = rotulo;
       if (!r.ok) { erro.textContent = r.erro; quem.focus(); return; }
@@ -372,7 +390,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     caixa.replaceChildren(el("h3", { texto: "Outro item" }), el("form", { class: "item-form", novalidate: true,
       onsubmit: (e) => { e.preventDefault(); if (!criar.hidden) enviar(criar, false); } }, [
       el("label", { class: "rotulo" }, ["Nome do item", nome]), el("label", { class: "rotulo" }, ["Grupo", grupo]), caixaVeiculo, notaPedido,
-      el("label", { class: "rotulo" }, ["Unidade", unidade]), parecidos, erro,
+      el("label", { class: "rotulo" }, ["Unidade", unidade]), caixaOutra, parecidos, erro,
       acoes(criar, link("Cancelar", { onclick: fechar }))]));
     ajustar();
     caixa.hidden = false;

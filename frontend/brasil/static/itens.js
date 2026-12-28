@@ -6,6 +6,8 @@ import { PRIORIDADE } from "./pedidos.js";
 export const ORDEM = ["urgente", "precisa", "ok", "sobrando"];  // do pior para o melhor
 const numero = (n) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(n);
 export const soPedido = (x) => x.tipo_item === "so_pedido";
+// alimentos, cesta, roupas: ninguém deu um valor de referência, então nunca há conta
+const semTaxa = (x) => !soPedido(x) && x.base !== "abrigo" && x.taxa == null;
 const falta = (x) => PRIORIDADE.includes(x.status);
 
 // Urgente, sem status (nunca contado), Precisa, OK, Sobrando; no fim, o só pedido que ninguém pediu. Não mexe na lista.
@@ -25,7 +27,7 @@ export function resumoDoGrupo(itens) {
 
 export function textoEstoque(x) {
   if (soPedido(x)) return "";
-  if (x.estoque == null) return "Conte para começar";
+  if (x.estoque == null) return semTaxa(x) ? "" : "Conte para começar";
   const q = comUnidade(x.estoque, x.unidade);
   return x.estimado ? `~${q}, estimado` : q;
 }
@@ -33,11 +35,11 @@ export function textoEstoque(x) {
 const FALTA_PARA_CALCULAR = {
   sem_pessoas: "Registre as pessoas do abrigo para calcular",
   sem_consumo: "Falta informar quanto o abrigo gasta por dia",
-  sem_taxa: "Sem valor de referência: marque como está",
 };
 export function textoCobertura(x) {
   if (x.dias != null) return `Dá para ${numero(x.dias)} ${x.dias < 2 ? "dia" : "dias"}`;
   if (x.parte != null) return `Para ${Math.floor(x.parte * 100 + 1e-6)}% das pessoas`;
+  if (semTaxa(x)) return "Sem cálculo automático. Marque se falta ou sobra.";
   return FALTA_PARA_CALCULAR[x.falta_para_calcular] || "";
 }
 
@@ -51,6 +53,14 @@ export function pedidoSugerido(x) {
   return { texto: `${x.pedida == null ? "Pedir" : "Pedir mais"} ${comUnidade(resto, x.unidade)}`, quantidade: x.sugestao + x.vindo };
 }
 
+// Sem conta não há sugestão: o cartão fechado pede a quantidade, até haver um pedido.
+export const pedeQuantidade = (x) => falta(x) && !x.status_calculado && x.pedida == null;
+
+export function textoPedidoTotal(x) {
+  const partes = [[x.aberto, "em aberto"], [x.vindo, "a caminho"]].filter(([n]) => n > 0).map(([n, onde]) => `${numero(n)} ${onde}`);
+  return partes.length ? `Pedido total: ${partes.join(" + ")}` : "";
+}
+
 export function textoPedidoDoItem(x) {
   const vindo = x.vindo > 0 ? `${comUnidade(x.vindo, x.unidade)} a caminho` : "";
   return x.aberto > 0 ? [`Pedido: ${comUnidade(x.aberto, x.unidade)} em aberto`, vindo].filter(Boolean).join(", ") : vindo;
@@ -62,16 +72,19 @@ export function opcoesDeStatus(x) {
   return x.status_calculado ? ORDEM.slice(0, ORDEM.indexOf(x.status_calculado)) : ORDEM;
 }
 
+// Uma linha por passo, com os números. A margem é a diferença entre o resultado da API e a soma, para a conta sempre fechar.
 export function contaPorExtenso(x) {
   if (x.alvo == null) return [];
   const de = (n) => comUnidade(n, x.unidade);
+  const vezes = (n, quem, taxa) => `${numero(n)} ${n === 1 ? "pessoa" : "pessoas"}${quem} × ${de(taxa)} = ${de(n * taxa)}`;
   const fonte = x.taxa_propria ? (x.base === "abrigo" ? [] : ["Este abrigo mudou o valor de referência."]) : x.fonte ? [`Fonte: ${x.fonte}.`] : [];
-  if (x.tipo_item === "por_pessoa") return [`Cada pessoa precisa de ${de(x.taxa)}.`, `Para todas as pessoas do abrigo: ${de(x.alvo)}.`, ...fonte];
-  const margem = `${numero(x.margem * 100)}% de margem`;
-  const gasto = x.base === "abrigo" ? [`O abrigo informou o gasto por dia. Com ${margem}, são ${de(x.consumo_dia)} por dia.`]
-    : [`Cada pessoa usa ${de(x.taxa)} por dia${x.extra_saude ? `, e quem é gestante ou tem problema de saúde, mais ${de(x.extra_saude)}` : ""}.`,
-      `Com ${margem}, o abrigo usa ${de(x.consumo_dia)} por dia.`];
-  return [...gasto, `Para 7 dias, são ${de(x.alvo)}.`, ...fonte];
+  if (x.tipo_item === "por_pessoa") return [vezes(x.pessoas, "", x.taxa), ...fonte];
+  const doAbrigo = x.base === "abrigo", extra = doAbrigo ? 0 : x.extra_saude;
+  const soma = doAbrigo ? x.taxa : x.pessoas * x.taxa + x.pessoas_extra * extra;
+  return [...(doAbrigo ? [`Gasto informado pelo abrigo: ${de(soma)} por dia`] : [vezes(x.pessoas, "", x.taxa)]),
+    ...(extra ? [vezes(x.pessoas_extra, " com saúde ou gestante", extra), `Soma: ${de(soma)} por dia`] : []),
+    `Margem de ${numero(x.margem * 100)}%: + ${de(x.consumo_dia - soma)}`, `Resultado: ${de(x.consumo_dia)} por dia`,
+    `Para 7 dias: ${de(x.alvo)}`, ...fonte];
 }
 
 // Chegou tudo o que faltava, mas a marca do gestor só sai quando ele desfaz (P7): a tela pergunta se ainda vale.

@@ -72,7 +72,11 @@ test("contar a água calcula os dias, e o pedido sai em um toque", async () => {
   await page.click('.grupo-cartao[href="#sustento"]');
   const agua = cartao(page, "Água");
   await agua.locator(".item-topo-botao").click();
-  if (await agua.getByRole("button", { name: "Cancelar pedido" }).count()) {
+  assert.equal(await agua.getByRole("button", { name: "Cancelar pedido" }).isVisible(), false); // recolhido em "Mudar pedido"
+  if (await agua.getByText("Mudar pedido", { exact: true }).count()) {
+    await agua.getByText("Mudar pedido", { exact: true }).click();
+    await agua.getByLabel("Pedido total: 300 em aberto + 200 a caminho").waitFor();
+    await conferirTela(page);
     await agua.getByRole("button", { name: "Cancelar pedido" }).click();
     await gravou(page, "Água: pedido cancelado");
   }
@@ -83,6 +87,9 @@ test("contar a água calcula os dias, e o pedido sai em um toque", async () => {
   await agua.getByRole("button", { name: /^Pedir [\d.]+ litros de Água$/ }).click();
   await agua.getByText(/^Pedido: [\d.]+ litros em aberto/).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id.startsWith("item-")), true);
+  await agua.getByText("Como calculamos").click();
+  await agua.getByText(/^\d+ pessoas? com saúde ou gestante × 5 litros = /).waitFor();
+  await agua.getByText(/^Resultado: [\d.,]+ litros por dia$/).waitFor();
   assert.deepEqual(page.erros, []);
 });
 
@@ -125,6 +132,12 @@ test("marcar mais urgente e desfazer", async () => {
   await cesta.locator(".item-topo-botao").click();
   await cesta.getByRole("button", { name: "Urgente", exact: true }).click();
   await cesta.getByText(/^Você marcou Urgente em/).waitFor();
+  await cesta.locator(".item-topo-botao").click(); // fechado, o cartão continua com o "Pedir"
+  assert.equal(await cesta.getByLabel("Quanto há agora?").count(), 0);
+  await cesta.getByLabel("Quanto pedir?").fill("25");
+  await cesta.getByRole("button", { name: "Pedir: Cesta básica" }).click();
+  await cesta.getByText("Pedido: 25 cestas em aberto").waitFor();
+  assert.equal(await cesta.getByLabel("Quanto pedir?").count(), 0);
   await cesta.getByRole("button", { name: "Desfazer a marca de Cesta básica" }).click();
   await cesta.getByText(/^Você marcou/).waitFor({ state: "detached" });
   assert.deepEqual(page.erros, []);
@@ -173,7 +186,11 @@ test("'Outro item' parecido oferece o existente; criado, vale aqui na hora; o Vo
   await foto(page, "parecido-390");
   await conferirTela(page);
   await page.getByLabel("Nome do item").fill("Fralda Fictícia");
-  await page.getByLabel("Unidade").fill("pacotes");
+  await page.getByLabel(/^Unidade/).selectOption({ label: "outra" });
+  await page.getByRole("button", { name: "Criar item" }).click();
+  await page.getByText("Informe o nome e a unidade.").waitFor();
+  await page.getByLabel("Qual unidade?").fill("pacotes");
+  await conferirTela(page);
   await page.getByRole("button", { name: "Criar item" }).click();
   await cartao(page, "Fralda Fictícia").getByText("Item novo: espera a aprovação de um Regional").waitFor();
   await page.goBack();
@@ -188,7 +205,7 @@ test("o centro usa a mesma tela, sem dias nem conta", async () => {
   await page.click('.grupo-cartao[href="#sustento"]');
   await cartao(page, "Água").locator(".item-topo-botao").click();
   await page.getByText("Como está?").waitFor();
-  assert.doesNotMatch(await page.textContent("#estoque"), /Dá para|das pessoas|Registre as pessoas/);
+  assert.doesNotMatch(await page.textContent("#estoque"), /Dá para|das pessoas|Registre as pessoas|Você marcou|Desfazer/);
   await foto(page, "centro-1280");
   await conferirTela(page);
 });

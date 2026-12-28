@@ -2,15 +2,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ordenarItens, resumoDoGrupo, textoEstoque, textoCobertura, textoContar, pedidoSugerido, opcoesDeStatus, textoPedidoDoItem,
-  contaPorExtenso, avisoChegada } from "../static/itens.js";
+  textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "../static/itens.js";
 
 // Um cartão como a API devolve; o padrão é a água do exemplo do desenho.
 const item = (extra = {}) => ({ id: 1, nome: "Água", grupo: "sustento", unidade: "litros", tipo_item: "consumo_dia", usa: true, estoque: 1500,
   estimado: true, contado_em: "2026-12-28T10:00:00+00:00", precisa_contar: false, falta_para_calcular: null, status: "precisa",
   status_calculado: "precisa", status_manual: null, status_manual_em: null, dias: 1.3, parte: null, consumo_dia: 1116, alvo: 7812,
-  sugestao: 6320, pedida: null, aberto: 0, vindo: 0, taxa: 15, extra_saude: 5, margem: 0.2, fonte: "Sphere", base: "pessoa", taxa_propria: false, ...extra });
+  sugestao: 6320, pedida: null, aberto: 0, vindo: 0, taxa: 15, extra_saude: 5, margem: 0.2, fonte: "Sphere", base: "pessoa", taxa_propria: false, pessoas: 60, pessoas_extra: 6, ...extra });
 const nunca = (nome) => item({ nome, estoque: null, contado_em: null, precisa_contar: true, falta_para_calcular: "nunca_contado", status: null,
   status_calculado: null, dias: null, consumo_dia: null, alvo: null, sugestao: null });
+const semTaxa = (extra) => ({ ...nunca("Cesta básica"), unidade: "cestas", estimado: false, falta_para_calcular: "sem_taxa", taxa: null, extra_saude: 0, ...extra });
 const soPedido = (extra) => item({ nome: "Ambulância", unidade: "veículos", tipo_item: "so_pedido", estoque: null, contado_em: null, estimado: false,
   status: null, status_calculado: null, dias: null, consumo_dia: null, alvo: null, sugestao: null, taxa: null, ...extra });
 
@@ -36,6 +37,8 @@ test("estoque estimado leva o til; o contado agora, não", () => {
   assert.equal(textoEstoque(item()), "~1.500 litros, estimado");
   assert.equal(textoEstoque(item({ estimado: false })), "1.500 litros");
   assert.equal(textoEstoque(nunca("X")), "Conte para começar");
+  assert.equal(textoEstoque(semTaxa({ estoque: null })), "");
+  assert.equal(textoEstoque(semTaxa({ estoque: 30 })), "30 cestas");
 });
 
 test("cobertura em dias ou em parte das pessoas, sempre para baixo; sem conta, diz o que falta", () => {
@@ -46,7 +49,8 @@ test("cobertura em dias ou em parte das pessoas, sempre para baixo; sem conta, d
   const sem = (falta) => textoCobertura(item({ dias: null, falta_para_calcular: falta }));
   assert.equal(sem("sem_pessoas"), "Registre as pessoas do abrigo para calcular");
   assert.equal(sem("sem_consumo"), "Falta informar quanto o abrigo gasta por dia");
-  assert.equal(sem("sem_taxa"), "Sem valor de referência: marque como está");
+  assert.equal(textoCobertura(semTaxa()), "Sem cálculo automático. Marque se falta ou sobra.");
+  assert.equal(textoCobertura(semTaxa({ falta_para_calcular: null })), "Sem cálculo automático. Marque se falta ou sobra.");  // no centro
   assert.equal(sem("nunca_contado"), "");  // o estoque já diz "Conte para começar"
   assert.equal(sem(null), "");
 });
@@ -73,19 +77,39 @@ test("com conta só dá para aumentar a urgência; sem conta valem os quatro; s�
   assert.deepEqual(opcoesDeStatus(soPedido()), []);
 });
 
+test("sem conta e em falta, o cartão pede a quantidade; com conta, já pedido ou sem falta, não", () => {
+  for (const status of ["urgente", "precisa"]) {
+    assert.equal(pedeQuantidade(semTaxa({ status })), true);
+    assert.equal(pedeQuantidade(soPedido({ status })), true);
+  }
+  assert.equal(pedeQuantidade(semTaxa({ status: "urgente", pedida: 40, aberto: 40 })), false);
+  for (const x of [semTaxa(), semTaxa({ status: "ok" }), semTaxa({ status: "sobrando" }), item({ status: "urgente" })]) assert.equal(pedeQuantidade(x), false);
+});
+
+test("o pedido total soma o que está em aberto e o que está a caminho", () => {
+  assert.equal(textoPedidoTotal(item({ pedida: 500, aberto: 300, vindo: 200 })), "Pedido total: 300 em aberto + 200 a caminho");
+  assert.equal(textoPedidoTotal(item({ pedida: 1300, aberto: 1300 })), "Pedido total: 1.300 em aberto");
+  assert.equal(textoPedidoTotal(item({ vindo: 200 })), "Pedido total: 200 a caminho");
+  assert.equal(textoPedidoTotal(item()), "");
+});
+
 test("o que foi pedido: em aberto e a caminho", () => {
   assert.equal(textoPedidoDoItem(item()), "");
   assert.equal(textoPedidoDoItem(item({ pedida: 1000, aberto: 800, vindo: 200 })), "Pedido: 800 litros em aberto, 200 litros a caminho");
   assert.equal(textoPedidoDoItem(item({ vindo: 200 })), "200 litros a caminho");
 });
 
-test("a conta por extenso diz taxa, margem, consumo, alvo e fonte", () => {
-  assert.deepEqual(contaPorExtenso(item()), ["Cada pessoa usa 15 litros por dia, e quem é gestante ou tem problema de saúde, mais 5 litros.",
-    "Com 20% de margem, o abrigo usa 1.116 litros por dia.", "Para 7 dias, são 7.812 litros.", "Fonte: Sphere."]);
-  assert.deepEqual(contaPorExtenso(item({ nome: "Colchões", unidade: "unidades", tipo_item: "por_pessoa", taxa: 1, consumo_dia: null, alvo: 60 })),
-    ["Cada pessoa precisa de 1 unidade.", "Para todas as pessoas do abrigo: 60 unidades.", "Fonte: Sphere."]);
+test("a conta mostra os números: pessoas, saúde ou gestante, soma, margem e resultado", () => {
+  assert.deepEqual(contaPorExtenso(item()), ["60 pessoas × 15 litros = 900 litros", "6 pessoas com saúde ou gestante × 5 litros = 30 litros",
+    "Soma: 930 litros por dia", "Margem de 20%: + 186 litros", "Resultado: 1.116 litros por dia", "Para 7 dias: 7.812 litros", "Fonte: Sphere."]);
+  assert.equal(contaPorExtenso(item({ pessoas: 1, pessoas_extra: 1 }))[1], "1 pessoa com saúde ou gestante × 5 litros = 5 litros");
+  assert.deepEqual(contaPorExtenso(item({ extra_saude: 0, taxa: 20, consumo_dia: 1440, alvo: 10080, taxa_propria: true })),
+    ["60 pessoas × 20 litros = 1.200 litros", "Margem de 20%: + 240 litros", "Resultado: 1.440 litros por dia", "Para 7 dias: 10.080 litros",
+      "Este abrigo mudou o valor de referência."]);
+  assert.deepEqual(contaPorExtenso(item({ nome: "Colchões", unidade: "unidades", tipo_item: "por_pessoa", taxa: 1, extra_saude: 0, consumo_dia: null, alvo: 60 })),
+    ["60 pessoas × 1 unidade = 60 unidades", "Fonte: Sphere."]);
   assert.deepEqual(contaPorExtenso(item({ nome: "Diesel", taxa: 100, extra_saude: 0, consumo_dia: 120, alvo: 840, fonte: null, base: "abrigo", taxa_propria: true })),
-    ["O abrigo informou o gasto por dia. Com 20% de margem, são 120 litros por dia.", "Para 7 dias, são 840 litros."]);
+    ["Gasto informado pelo abrigo: 100 litros por dia", "Margem de 20%: + 20 litros", "Resultado: 120 litros por dia", "Para 7 dias: 840 litros"]);
   assert.deepEqual(contaPorExtenso(nunca("X")), []);
 });
 

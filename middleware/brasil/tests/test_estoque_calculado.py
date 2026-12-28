@@ -76,6 +76,26 @@ def test_cada_contagem_fica_no_historico_com_o_estimado_e_no_nome_de_quem_contou
         (1500, None, c.g), (1000, 942, c.g)]
 
 
+def test_so_o_gestor_do_abrigo_recebe_quantas_pessoas_entram_na_conta(c):
+    """O número de pessoas com saúde ou gestante é do abrigo: o Regional e a ONG não o recebem (João, 28/12/2026)."""
+    d = contar(c, "Água", 1500).json()
+    assert (d["pessoas"], d["pessoas_extra"]) == (60, 6)
+    lista = c.cli.get(f"/brasil/abrigos/{c.aid}/estoque", headers=como(c.g)).json()
+    assert next((x["pessoas"], x["pessoas_extra"]) for x in lista if x["nome"] == "Água") == (60, 6)
+    regional = c.cli.post("/brasil/dev/usuario/regional").json()["id"]
+    c.cli.put("/brasil/regional/municipios", json={"municipios": [4314902]}, headers=como(regional))
+    painel = c.cli.get("/brasil/regional/painel", headers=como(regional))
+    assert "Ginásio Fictício" in painel.text
+    for texto in (painel.text, c.cli.get("/brasil/regional/relatorio", headers=como(regional)).text):
+        assert "pessoas_extra" not in texto
+    assert c.cli.get(f"/brasil/abrigos/{c.aid}/estoque", headers=como(regional)).status_code == 404
+    conn = db.conectar(c.rotas.CFG)
+    try:  # quem lê os cartões para outra tela não recebe o número sem pedir
+        assert all("pessoas_extra" not in x for x in cartoes.por_lugar(conn, [c.aid], AGORA)[c.aid])
+    finally:
+        conn.close()
+
+
 def test_onde_ninguem_consome_o_numero_e_o_contado_e_nao_uma_estimativa(c):
     vazio = c.cli.post("/brasil/abrigos", json={"nome": "Escola Fictícia", **POA, "capacidade": 20, "tipo": "temporario"},
                        headers=como(c.g)).json()["id"]
