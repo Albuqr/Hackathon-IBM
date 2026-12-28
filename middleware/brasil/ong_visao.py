@@ -30,7 +30,10 @@ SQL_CONVITES = (
     "WHERE ong_id=? AND tipo='gestao' AND abrigo_id IS NOT NULL AND estado IN ('pendente','aceito') "
     "AND (estado='pendente' OR encerrado_em IS NULL) ORDER BY id"
 )
-SQL_ITENS = "SELECT id, nome, grupo, unidade, so_necessidade FROM itens ORDER BY nome_busca"
+SQL_ITENS = (
+    "SELECT i.id, i.nome, i.grupo, i.unidade, i.so_necessidade FROM itens i JOIN itens_tipo t ON t.item_id = i.id "
+    "WHERE t.situacao = 'aprovado' ORDER BY i.nome_busca"
+)
 
 
 def contagem(n: int) -> dict:

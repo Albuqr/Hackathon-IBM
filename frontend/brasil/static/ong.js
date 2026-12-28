@@ -5,7 +5,10 @@ import { el, acao, avisar, comConfirmacao, comUnidade, data, porNome, NOME_STATU
 export const CONVITE_ESTADO = { pendente: "Pendente", aceito: "Aceito", recusado: "Recusado", expirado: "Vencido", cancelado: "Cancelado",
   encerrado: "Encerrado" };
 export const FASE = { aberto: "Aberto", a_caminho: "A caminho", recebido: "Recebido" };
-export const EFEITO = { criado: "Criado", ja_pedido: "O abrigo já pedia: vale a maior quantidade" };
+export const EFEITO = { criado: "Criado", ja_pedido: "O abrigo já pedia: vale a maior quantidade", nao_usa: "Não usa este item" };
+export const textoDoEfeito = (p, unidade) => [p.quantidade == null ? "" : comUnidade(p.quantidade, unidade), EFEITO[p.efeito] || p.efeito]
+  .filter(Boolean).join(" · ");
+export const tituloDoResultado = (r) => `${r.id ? "Pedido enviado" : "Nada foi pedido"}: ${r.item.nome}`;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // A contagem vem pronta do servidor ("0", "menos de 5", "12"): a tela nunca tenta adivinhar o número escondido.
@@ -227,9 +230,9 @@ export async function iniciarPedido({ msg, itemSel, lista, modos, total, enviar,
       const afetados = abrigosDoConflito(r.status, r.dados);
       if (afetados.length) { mostrarConflito(afetados, r.erro); return "Nada foi pedido. Tire esses abrigos e confirme de novo."; }
       if (!r.ok) return r.erro;
-      resultado.replaceChildren(el("h3", { texto: `Pedido enviado: ${r.dados.item.nome}` }), el("ul", { class: "lista" }, r.dados.partes.map((p) =>
+      resultado.replaceChildren(el("h3", { texto: tituloDoResultado(r.dados) }), el("ul", { class: "lista" }, r.dados.partes.map((p) =>
         el("li", {}, [el("span", { class: "item-titulo", texto: p.abrigo_nome }),
-          el("span", { class: "item-meta", texto: `${comUnidade(p.quantidade, r.dados.item.unidade)} · ${EFEITO[p.efeito] || p.efeito}` })]))));
+          el("span", { class: "item-meta", texto: textoDoEfeito(p, r.dados.item.unidade) })]))));
       resultado.hidden = false;
       fecharCaixa();
       carregarEnviados();

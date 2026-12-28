@@ -26,9 +26,16 @@ O gestor marcava Urgente, Precisa, OK ou Sobrando por conta própria, e `abrigo_
 - **Contagem:** vale por 2 dias, fica para sempre no histórico, no nome de quem contou, e zera a estimativa.
 - **Taxas do abrigo:** só água e combustíveis, mais a margem, de 10% a 100%: ela é sempre para mais (João, 28 de dezembro de 2026). Mudar uma delas fixa antes a estimativa dos itens afetados, para não mudar o que já foi consumido. Cada mudança é uma linha nova, com o valor anterior, o novo, quem e quando; a última linha é a que vale, e nenhuma é apagada.
 - **Item pendente** só aparece para quem o criou e no lugar que já o usa. O estoque que ele já tinha fica guardado, fora da tela, até a aprovação (João, 28 de dezembro de 2026).
+- **Cópia de `abrigo_itens`:** roda sozinha ao abrir o banco e nunca muda uma linha que já existe. OK e Sobrando com quantidade viram estoque; Urgente e Precisa com quantidade viram pedido e status à mão. Ferramentas com estoque não são copiadas, porque o item passou a ser só pedido. OK de um item com conta possível não vira status à mão, para não esconder depois uma sobra calculada.
+- **Pedir:** `pedida` é tudo o que falta chegar, e `aberto = pedida − o que já vem`. Marcar Urgente não pede mais. O pedido só diminui sozinho: na chegada, sem passar de zero, e quando uma contagem ou uma marca deixa o item Sobrando. O que passa do pedido só sobe o estoque.
+- **Dois status à mão.** O que veio da cópia, ou que o sistema pôs ao pedir, vale até a primeira contagem, chegada ou taxa que permita calcular. O que o gestor marcou no sistema novo vale até ele desfazer (P7), mesmo depois de contar ou de receber tudo. `status_manual_em` distingue os dois: só a marca do gestor tem data. Exceções: Sobrando que chega a zero deixa de ser Sobrando, e o centro atendido vira Sobrando (ADR 0013).
+- **O que a origem cede:** o abrigo, só o que passa de 7 dias ou de 120% das pessoas; o item sem conta, só se o gestor marcou Sobrando; o centro, tudo o que tem.
+- **ONG** só vê e pede item aprovado. O abrigo que marcou "Não usamos" fica de fora só para aquele item: nada é gravado nele, e o resultado do pedido diz "Não usa este item". O total dividido igual é repartido só entre os que usam. Mudar um pedido que já existe não muda o status, para ela não deduzir quanto o abrigo já pedia.
+- **Leitura única:** `cartoes.py` monta o item para o gestor, o Regional, o relatório e a ONG. A ONG só recebe o status.
 
 ## Consequences
 - O número na tela é arredondado para baixo: 0,97 dia aparece como "0,9 dia", nunca como "1 dia" num item Urgente.
 - Registrar uma entrada ou saída com data passada muda a estimativa, porque a conta usa as datas de presença.
 - Mudar uma taxa de fábrica no código não muda um banco que já a tem: a lista entra com `INSERT OR IGNORE`, para nunca desfazer uma decisão.
+- Depois da troca não se volta à versão antiga: ela leria `abrigo_itens` como estava e poderia reabrir um pedido já recebido. Na publicação, a versão antiga para antes de a nova começar, com backup conferido.
 - A vista também usa `IF NOT EXISTS`: mudá-la depois pede `DROP VIEW`, com autorização.

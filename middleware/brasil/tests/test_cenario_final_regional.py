@@ -6,6 +6,8 @@ abrigos, relatório, painel e busca por nome. Cada etapa afirma só o essencial;
 Dados fictícios."""
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
+from . import marcacao
+
 ELDORADO = 4306767
 DOADOR = {"tipo": "doador", "nome": "Doador Fictício"}
 CASA, GINASIO, ESCOLA, ELDORADO_ESCOLA = ("Casa de Acolhimento de Teste", "Ginásio Municipal de Teste",
@@ -42,7 +44,7 @@ def test_cenario_final_do_regional_pela_api(api):
         return p
 
     def estoque(aid, quem) -> dict:
-        return {x["nome"]: (x["status"], x["quantidade"]) for x in ok("GET", f"abrigos/{aid}/estoque", quem).json()}
+        return marcacao.em_uso(ok("GET", f"abrigos/{aid}/estoque", quem).json())
 
     def busca(quem, nome) -> list[dict]:
         return ok("POST", "regional/busca", quem, {"nome": nome}).json()["resultados"]
@@ -98,7 +100,7 @@ def test_cenario_final_do_regional_pela_api(api):
                                                       "lat": -30.0346, "lon": -51.2177, "capacidade": 50, "tipo": "temporario",
                                                       "ativo": True, "sensivel": False}).json()["id"]
     agua = ok("GET", "itens/sugestoes", ids["gestor"], q="agua").json()["exato"]
-    ok("PUT", f"abrigos/{cenario}/estoque/{agua}", ids["gestor"], {"status": "urgente", "quantidade": 300})
+    ok("PUT", f"abrigos/{cenario}/estoque/{agua}/pedido", ids["gestor"], {"quantidade": 300})
     assert fila(cenario, "Água", ids["gestor"]) == [("aberto", 300)]
     aberto = pedido_do_regional(cenario, "Água", "aberto")
     ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"], {"quantidade": 100, "fonte": DOADOR})

@@ -29,6 +29,12 @@
 3. Cadastre o domínio na Stadia antes do deploy (veja "Mapa do Crisis").
 4. Depois do deploy, todo mundo entra de novo uma vez. O login exige HTTPS.
 
+**Checklist de publicação do estoque novo (não há volta depois da troca):**
+1. Pare a API antiga. A versão antiga e a nova nunca rodam ao mesmo tempo.
+2. Faça o backup do banco do Brasil e confira que ele abre e tem os mesmos pedidos e itens.
+3. Só então suba a versão nova. Ela copia o estoque sozinha na primeira abertura.
+4. Não volte à versão antiga: ela lê a tabela antiga, parada, e pode reabrir pedidos já recebidos. Um problema se corrige com uma versão nova.
+
 **Como rodar local agora:** `CRISIS_MODO_DEV=1` dispensa as chaves. Para o login de teste, também `BRASIL_DEV_LOGIN=1`. Os comandos completos estão em `middleware/brasil/README.md`.
 
 **Testes** (`main` em `cd98ea0`): 772 testes Python e 44 Node passando.

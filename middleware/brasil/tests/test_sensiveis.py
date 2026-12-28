@@ -15,6 +15,8 @@ from middleware.brasil import db
 from middleware.brasil.config import carregar
 from middleware.brasil.merge_brasil import _preparar_crisis, unir
 
+from . import marcacao
+
 POA, CANOAS, ESTEIO, ELDORADO = 4314902, 4304606, 4307708, 4306767
 PONTOS = {  # um ponto dentro de cada município (IBGE)
     "poa": {"lat": -30.0346, "lon": -51.2177},
@@ -94,9 +96,7 @@ def item(cli, gestor, nome_busca) -> int:
 
 
 def marcar(cli, gestor, aid, nome_busca, status, quantidade=None):
-    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{item(cli, gestor, nome_busca)}",
-                json={"status": status, "quantidade": quantidade}, headers=como(gestor))
-    assert r.status_code == 200, r.text
+    marcacao.marcar(cli, como(gestor), aid, item(cli, gestor, nome_busca), status, quantidade)
 
 
 def pedido_aberto(cli, gestor, aid, nome_busca) -> int:
@@ -204,7 +204,7 @@ def test_sensivel_sem_aprovacao_nao_serve_de_origem_e_a_sobra_dele_fica_intacta(
     assert (de_sensivel.status_code, de_sensivel.json()) == (de_inexistente.status_code, de_inexistente.json()) == (
         404, NAO_ENCONTRADO)
     estoque = cli.get(f"/brasil/abrigos/{s}/estoque", headers=como(ids["gestor2"])).json()
-    assert [(x["nome"], x["status"], x["quantidade"]) for x in estoque] == [("Água", "sobrando", 500)]
+    assert marcacao.em_uso(estoque) == {"Água": ("sobrando", 500)}
 
 
 # ── 2. depois da aprovação ───────────────────────────────────────────────────────────────────────

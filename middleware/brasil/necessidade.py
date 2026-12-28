@@ -99,6 +99,14 @@ def calcular(regra: Regra, estoque: float | None, presentes: int, com_extra: int
     return Conta(status, valor if por_dia else None, None if por_dia else valor, alvo, sugestao)
 
 
+def excedente(regra: Regra, estoque: float, conta: Conta) -> float:
+    """O que passa da própria reserva: 7 dias, ou 120% das pessoas (P6), em unidades inteiras no item por pessoa. Só isso
+    pode ir para outro lugar."""
+    if regra.tipo == "consumo_dia":
+        return max(0.0, estoque - conta.alvo)
+    return max(0, math.floor(_redondo(estoque - conta.alvo * PARTE[2])))
+
+
 def pior(calculado: str | None, marcado: str | None) -> str | None:
     """O status que vale: o gestor pode aumentar a urgência, nunca baixar."""
     return min((s for s in (calculado, marcado) if s), key=GRAVIDADE.index, default=None)
