@@ -225,17 +225,40 @@ test("AC-019.1 campanha: convidar e remover voluntário, editar e encerrar", asy
   await page.waitForSelector(".selo.closed");
 });
 
-test("AC-015.1 perfil: localização pela metade não é salva, e o resto se salva sem ela", async () => {
+test("AC-015.1 perfil sem localização salva o resto (sem erro de local)", async () => {
   const page = await entrar("voluntario", { url: "/brasil/perfil" });
-  await etapa(page, "Onde você está").getByRole("button", { name: "Editar" }).click();
+  const local = etapa(page, "Onde você está");
+  const salvo = await local.locator(".resumo").textContent();  // "Voluntária de Teste · -30,03, -51,23"
+  await local.getByRole("button", { name: "Editar" }).click();
+  await page.fill('input[name="name"]', "Voluntária Renomeada de Teste");
+  await page.fill('input[name="phone"]', "51900000000");
   await page.fill('input[aria-label="Latitude"]', "");
-  assert.ok(await page.locator(".etapa.atual").getByRole("button", { name: "Continuar" }).isDisabled());
-  await page.reload();
-  await etapa(page, "Disponibilidade e alcance").getByRole("button", { name: "Editar" }).click();
-  await page.locator('input[name="radius_km"]').fill("730");
-  await page.locator(".etapa.atual").getByRole("button", { name: "Continuar" }).click();
-  await page.locator(".etapa.feita", { hasText: "até 730 km" }).waitFor();
+  await page.fill('input[aria-label="Longitude"]', "");
+  await page.locator(".etapa.atual").getByRole("button", { name: "Continuar sem mudar a localização" }).click();
+  await page.locator(".etapa.feita", { hasText: "Voluntária Renomeada de Teste" }).waitFor();
   assert.ok(await page.isHidden("#msg"));  // nenhum erro
+  await page.reload();  // o nome e o telefone ficaram, e a localização de antes também
+  assert.equal(await local.locator(".resumo").textContent(), salvo.replace("Voluntária de Teste", "Voluntária Renomeada de Teste"));
+  await local.getByRole("button", { name: "Editar" }).click();
+  assert.equal(await page.inputValue('input[name="phone"]'), "51900000000");
+});
+
+test("AC-015.1 quem nunca informou a localização salva o nome, e a etapa continua pedindo", async () => {
+  const page = await entrar("voluntario");
+  await page.route("**/brasil/perfil", async (r) => {  // a mesma página, para uma conta sem localização
+    const resposta = await r.fetch();
+    const html = await resposta.text();
+    await r.fulfill({ response: resposta, body: html.replace(/"lat": [-\d.]+/, '"lat": null').replace(/"lon": [-\d.]+/, '"lon": null') });
+  });
+  await page.goto(`${BASE}/brasil/perfil`);
+  await page.locator(".etapa.atual", { hasText: "Onde você está?" }).waitFor();
+  await page.fill('input[name="name"]', "Voluntária de Teste");
+  const envio = page.waitForRequest((r) => r.method() !== "GET" && r.url().includes("salvar_perfil"));
+  await page.locator(".etapa.atual").getByRole("button", { name: "Continuar sem localização" }).click();
+  const corpo = (await envio).postData();
+  assert.match(corpo, /Voluntária de Teste/);
+  assert.doesNotMatch(corpo, /"lat"|"lon"/);
+  await page.locator(".etapa.feita", { hasText: "Onde você está" }).waitFor();
   await page.reload();
-  await page.locator(".etapa.feita", { hasText: "até 730 km" }).waitFor();
+  await page.locator(".etapa.atual", { hasText: "Onde você está?" }).waitFor();
 });

@@ -79,8 +79,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   - "AC-015.1 perfil sem localização salva o resto (sem erro de local)"
 - **Por quê:** procuravam partes de tela que o redesenho em etapas (`df92e36`, 2026-10-19) tirou: a lista "Minhas
   crises", o formulário único do perfil e o link "Gerenciar".
-- **Feito (2026-12-28):** os quatro usam as telas de hoje. Uma regra mudou com aquele redesenho: no perfil, a etapa
-  "Onde você está" só salva nome e telefone com latitude e longitude preenchidas; o AC-015.1 agora confere isso.
+- **Feito (2026-12-28):** os quatro usam as telas de hoje. O redesenho também tinha passado a exigir localização para
+  salvar nome e telefone; a regra original do AC-015.1 voltou.
 
 ## 12. Contornos e nome no modo Pixels do mapa principal
 - **O quê:** no modo Pixels do mapa principal (`/brasil/mapa`), mostrar os contornos dos municípios por cima da
@@ -203,4 +203,5 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **O quê:** `ong_campanha.html` desenha o minimapa antes de carregar a equipe. Se o Leaflet não vem do CDN, a página fica
   em "Carregando…", sem equipe nem próximo passo.
 - **Por quê:** reproduzido em 2026-12-28, bloqueando o CDN. É a causa provável de uma falha solta do teste AC-019.1.
-- **O que destrava:** carregar o minimapa à parte, ou servir o Leaflet pelo próprio app. Não precisa de decisão de produto.
+- **O que destrava:** servir o Leaflet pelo próprio app, em vez do CDN. É a correção preferida pelo João (2026-12-28), e
+  também ajuda no uso sem internet.
