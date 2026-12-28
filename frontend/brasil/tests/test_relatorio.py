@@ -202,3 +202,15 @@ def test_status_do_regional_pendente_nao_tem_o_link_do_relatorio(front, logar):
     logar(cli, "gestor_regional", uid=21)
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente", "orgao": "Defesa Civil Fictícia"})
     assert "relatorio" not in cli.get("/brasil/regional").get_data(as_text=True)
+
+
+@pytest.mark.parametrize("urgente, precisa, textos", [
+    (1, 1, ["1 item urgente", "1 item que precisa"]), (2, 3, ["2 itens urgentes", "3 itens que precisam"])])
+def test_itens_em_falta_concordam_com_o_numero(front, logar, urgente, precisa, textos):
+    cli, api = front
+    confirmado(cli, api, logar)
+    grupos = {**GRUPOS, "sustento": {"urgente": urgente, "precisa": precisa}}
+    lugar = {**RELATORIO["lugares"][0], "grupos": grupos}
+    api.respostas[("GET", API_PAGINA)] = (200, {**RELATORIO, "lugares": [lugar], "totais": {**RELATORIO["totais"], "grupos": grupos}})
+    html = cli.get(PAGINA).get_data(as_text=True)
+    assert all(html.count(t) == 2 for t in textos)  # a linha do abrigo e a do total

@@ -1,19 +1,18 @@
 {% extends "brasil/base.html" %}
 {% set grupos = [("sustento", "Sustento"), ("profissionais", "Profissionais"), ("energia_mobilidade", "Energia e Mobilidade"), ("estrutura_ativos", "Estrutura e Ativos")] %}
 {% set pedidos = [("abertos", "Pedidos abertos"), ("a_caminho", "Pedidos a caminho"), ("recebidos", "Pedidos recebidos no período")] %}
-{% macro itens(n, status) %}{{ n }} {{ "item" if n == 1 else "itens" }} {{ status }}{% endmacro %}
+{% macro itens(n, um, varios) %}{{ n }} {{ "item" if n == 1 else "itens" }} {{ um if n == 1 else varios }}{% endmacro %}
 {% macro sem_valor(leitura) %}<span class="vazio"><span aria-hidden="true">—</span><span class="so-leitor">{{ leitura }}</span></span>{% endmacro %}
 {% macro numeros(x) %}
   <td role="cell" data-coluna="Pessoas">{% if x.capacidade is none %}{{ sem_valor("não se aplica") }}{% else %}{{ x.pessoas }} de {{ x.capacidade }} vagas{% endif %}</td>
   {% for g, nome in grupos %}{% set n = x.grupos[g] %}
-  <td role="cell" data-coluna="{{ nome }}">{% if n.urgente or n.precisa %}<span>{% if n.urgente %}<span class="urgentes">{{ itens(n.urgente, "Urgente") }}</span>{% endif %}{% if n.precisa %}<span class="precisam">{{ itens(n.precisa, "Precisa") }}</span>{% endif %}</span>{% else %}{{ sem_valor("nenhum item em falta") }}{% endif %}</td>
+  <td role="cell" data-coluna="{{ nome }}">{% if n.urgente or n.precisa %}<span>{% if n.urgente %}<span class="urgentes">{{ itens(n.urgente, "urgente", "urgentes") }}</span>{% endif %}{% if n.precisa %}<span class="precisam">{{ itens(n.precisa, "que precisa", "que precisam") }}</span>{% endif %}</span>{% else %}{{ sem_valor("nenhum item em falta") }}{% endif %}</td>
   {% endfor %}
   {% for p, nome in pedidos %}<td role="cell" data-coluna="{{ nome }}">{{ x.pedidos[p] }}</td>{% endfor %}
 {% endmacro %}
 {% macro dia(nome, rotulo) %}<label class="rotulo">{{ rotulo }} <input type="date" name="{{ nome }}" value="{{ periodo[nome] }}"{% if erro %} aria-invalid="true" aria-describedby="relatorio-erro"{% endif %}></label>{% endmacro %}
 {% block titulo %}Relatório · Crisis Monitor Brasil{% endblock %}
 {% block leaflet %}{% endblock %}
-{% block legenda_rodape %}{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina larga">
   <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>
