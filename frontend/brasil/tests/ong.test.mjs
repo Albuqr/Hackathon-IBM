@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { textoContagem, selosDoAbrigo, avisoSemGestor, ordenarAbrigos, textoDaParte, estadoDaParte, textoDoPedido,
-  abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO } from "../static/ong.js";
+  abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO, EFEITO, saidasDoGestor } from "../static/ong.js";
 
 const abrigo = (id, nome, extra = {}) => ({ id, nome, sem_gestor: false, verificado: false, sensivel: false, ativo: true, relacao: "criado", ...extra });
 
@@ -58,6 +58,15 @@ test("o 409 do item atendido lista os abrigos e dá para tirá-los do pedido", (
   assert.deepEqual(abrigosDoConflito(404, dados), []);
   assert.deepEqual(abrigosDoConflito(409, { detail: "outro" }), []);
   assert.deepEqual([...tirarDoPedido(new Set([1, 2, 3]), dados.abrigos)], [1, 3]);
+});
+
+test("o gestor só sai da gestão do abrigo criado pela ONG; o trazido só sai da ONG", () => {
+  assert.deepEqual(saidasDoGestor("criado"), ["gestao"]);
+  assert.deepEqual(saidasDoGestor("trazido"), ["ong"]);
+});
+
+test("o efeito do pedido não diz se o abrigo já pedia mais ou menos que a ONG", () => {
+  assert.deepEqual(Object.keys(EFEITO), ["criado", "ja_pedido"]);
 });
 
 test("estados do convite em português", () => {

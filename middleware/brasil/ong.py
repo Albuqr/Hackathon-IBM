@@ -281,7 +281,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             with _transacao(conn):
                 a = abrigo_da_ong(conn, abrigo_id, u)
                 if a["relacao"] == "trazido":
-                    raise HTTPException(409, "Este abrigo entrou na ONG: o gestor precisa sair da gestão antes")
+                    raise HTTPException(409, "Este abrigo entrou na ONG pelo gestor: ela não troca o gestor dele")
                 if a["gestor_id"] == u["id"]:
                     raise HTTPException(409, "Este abrigo já está sem gestor")
                 _trocar_para_ong(conn, a, u["id"], "trocado_pela_ong")
@@ -375,15 +375,18 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.post("/abrigos/{abrigo_id}/gestor/sair")
     def gestor_sair(abrigo_id: int, d: Saida | None = None, u: dict = Depends(gestor)):
-        """Q46: o gestor deixa o abrigo; o abrigo fica sem gestor (a ONG). Com gente presente, só com `confirmar`."""
+        """Q46: o gestor deixa o abrigo criado pela ONG, que fica sem gestor. Com gente presente, só com `confirmar`.
+        O `trazido` não passa à ONG: ela convidaria outro gestor, que veria as pessoas registradas antes dela (ADR 0018)."""
         confirmar = bool(d and d.confirmar)
         conn = conectar()
         try:
             with _transacao(conn):
                 a = abrigos.abrigo_do_gestor(conn, abrigo_id, u)
-                v = conn.execute("SELECT ong_id FROM ong_abrigos WHERE abrigo_id=? AND encerrado_em IS NULL", (abrigo_id,)).fetchone()
+                v = conn.execute("SELECT ong_id, relacao FROM ong_abrigos WHERE abrigo_id=? AND encerrado_em IS NULL", (abrigo_id,)).fetchone()
                 if not v:
                     raise HTTPException(409, "Este abrigo não está em uma ONG: não há para quem passar a gestão")
+                if v["relacao"] == "trazido":
+                    raise HTTPException(409, "Você trouxe este abrigo para a ONG: a gestão não passa para ela; use Sair da ONG")
                 presentes = conn.execute("SELECT COUNT(*) FROM abrigados WHERE abrigo_id=? AND saida_em IS NULL", (abrigo_id,)).fetchone()[0]
                 if presentes and not confirmar:
                     return JSONResponse(status_code=409, content={

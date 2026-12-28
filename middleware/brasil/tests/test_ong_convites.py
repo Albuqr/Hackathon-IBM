@@ -455,12 +455,22 @@ def test_q41_remover_gestor_so_no_abrigo_criado(m):
     ab, ce = trazido(m)
     m.req("POST", "/convites-gestao/aceitar", "gestor", json={"codigo": ce["codigo"], "abrigo_id": ab})
     r = m.req("POST", f"/ong/abrigos/{ab}/gestor/remover", "ong")
-    assert r.status_code == 409 and "sair da gestão" in r.json()["detail"]
+    assert r.status_code == 409 and "não troca o gestor" in r.json()["detail"]
     assert m.abrigo(ab)["gestor_id"] == m.ids["gestor"]
-    # depois que o gestor sai da gestão, a ONG convida e o novo aceita
-    assert m.req("POST", f"/abrigos/{ab}/gestor/sair", "gestor", json={}).status_code == 200
-    c = m.convidar(ab, email="gestor2@teste.brasil").json()
-    assert m.req("POST", "/convites-gestao/aceitar", "gestor2", json={"codigo": c["codigo"]}).status_code == 200
+
+
+def test_a_gestao_do_abrigo_trazido_nunca_passa_a_ong(m):
+    """Senão a ONG convidaria uma segunda conta dela, que leria nome, mãe e CPF das pessoas registradas antes do vínculo."""
+    ab, c = trazido(m, verificado=True)
+    m.req("POST", "/convites-gestao/aceitar", "gestor", json={"codigo": c["codigo"], "abrigo_id": ab})
+    m.presentes(ab, 2)
+    antes = m.abrigo(ab)
+    for corpo in ({}, {"confirmar": True}):
+        r = m.req("POST", f"/abrigos/{ab}/gestor/sair", "gestor", json=corpo)
+        assert r.status_code == 409 and "Sair da ONG" in r.json()["detail"] and "precisa_confirmar" not in r.json()
+    assert m.abrigo(ab) == antes  # gestor e verificação ficam
+    assert m.convidar(ab, email="gestor2@teste.brasil").status_code == 409  # e a ONG não consegue nomear outro
+    assert m.req("POST", f"/abrigos/{ab}/ong/sair", "gestor").status_code == 200
 
 
 def test_q46_sair_com_pessoas_exige_confirmar(m):

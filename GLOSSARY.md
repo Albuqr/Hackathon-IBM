@@ -15,6 +15,6 @@
 - **Segredo da API**: token `X-Crisis-Token` derivado do `SECRET_KEY` (ADR 0004) que a API exige de quem a chama.
 - **ONG**: conta de papel `org` (ADR 0018). Cria abrigos, convida gestores, traz abrigos que já existem e pede um item a vários abrigos; vê só nome, município, contagens e o estado do pedido, nunca pessoas.
 - **Vínculo atual**: a ligação de um abrigo com a ONG enquanto `ong_abrigos.encerrado_em` é nulo. Toda leitura da ONG filtra por ele; a linha nunca se apaga.
-- **Abrigo criado / abrigo trazido**: `criado` nasceu pela ONG e não sai dela; `trazido` já existia e entrou com o aceite do gestor, que continua o gestor e pode sair da ONG.
+- **Abrigo criado / abrigo trazido**: `criado` nasceu pela ONG e não sai dela; `trazido` já existia e entrou com o aceite do gestor, que continua o gestor e pode sair da ONG; a gestão dele nunca passa à ONG.
 - **Sem gestor**: abrigo da ONG cujo `gestor_id` é a própria ONG. Aparece em destaque para ela e nenhuma conta de gestor chega a ele.
 - **Convite de gestão / convite de entrada**: código de uso único, guardado só em hash, que a ONG entrega ao gestor. Gestão passa o abrigo da ONG a um gestor; entrada traz um abrigo que o gestor já tem para a ONG.

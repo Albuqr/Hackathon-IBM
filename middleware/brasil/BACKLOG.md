@@ -183,3 +183,10 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 
 ## 29. Limpar convites vencidos há muito tempo
 - **O quê:** se `ong_convites` crescer, apagar os convites vencidos ou cancelados há muito tempo. Nunca os `aceito` nem os `encerrado`, que são o registro. Sem tarefa de fundo hoje: o vencido só é tratado como `expirado` na leitura.
+
+## 30. Atualizar e publicar o kit de agentes (PR #42) (prioridade)
+- **O quê:** enviar ao GitHub os três commits locais da branch `kit-agentes` (skill `build` de volta, versões dos servidores
+  MCP fixadas, hook de commit que funciona no Windows), esperar o CI e só então fazer o merge do #42.
+- **Por quê:** os commits só existem na máquina do João. O #42, como está no GitHub, aponta para arquivos que não existem
+  e, no Windows, o hook deixa o commit passar sem testes.
+- **Quem decide / o que destrava:** o João, que adiou o envio (2026-12-28). Não bloqueia deploy.
