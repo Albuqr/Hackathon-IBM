@@ -1,0 +1,27 @@
+"""O gesto antigo "marcar status com quantidade" feito pelas rotas do estoque por cobertura (ADR 0019), para os testes que só
+precisam de um lugar pedindo, tendo ou cedendo um item."""
+PRECISA = ("urgente", "precisa")
+
+
+def marcar(cli, headers, aid, item_id, status, quantidade=None):
+    """Urgente/Precisa com quantidade pede; OK/Sobrando com quantidade conta e desiste do pedido. O status vai junto."""
+    url = f"/brasil/abrigos/{aid}/estoque/{item_id}"
+    if status not in PRECISA or quantidade is None:
+        passos = [("DELETE", "pedido", None)]
+        if quantidade is not None:
+            passos.append(("PUT", "contagem", {"quantidade": quantidade}))
+    else:
+        passos = [("PUT", "pedido", {"quantidade": quantidade})]
+    for metodo, acao, corpo in [*passos, ("PUT", "status", {"status": status})]:
+        r = cli.request(metodo, f"{url}/{acao}", json=corpo, headers=headers)
+        assert r.status_code == 200, (acao, r.text)
+
+
+def resumido(c: dict) -> tuple:
+    """(status, quantidade): o que falta chegar em Urgente/Precisa; senão, o que há."""
+    return c["status"], c["pedida"] if c["status"] in PRECISA else c["estoque"]
+
+
+def em_uso(cartoes: list[dict]) -> dict:
+    """{nome: (status, quantidade)} dos itens que o lugar contou, marcou ou pediu."""
+    return {c["nome"]: resumido(c) for c in cartoes if c["usa"] and (c["status"] or c["pedida"] or c["estoque"] is not None)}

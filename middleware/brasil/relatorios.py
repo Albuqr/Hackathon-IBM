@@ -14,20 +14,15 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from . import db, malha
 from .abrigados import BRASILIA, presentes_por_abrigo
 from .acesso import Acesso
-from .cobertura import lugares_visiveis
+from .cartoes import PRECISA as PRIORIDADES
+from .cobertura import cartoes_de, lugares_visiveis
 from .config import Config
 from .estoque import GRUPOS
 
 DIAS_PADRAO, DIAS_NO_MAXIMO = 7, 366
-PRIORIDADES = ("urgente", "precisa")
 PEDIDOS = ("abertos", "a_caminho", "recebidos")
 FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n")  # começo que uma planilha leria como fórmula
 
-# o "+" tira o índice da chave do agrupamento: com ele o SQLite buscaria cada linha fora de ordem (48 → 23 ms na base da ADR 0016)
-SQL_NECESSIDADES = (
-    "SELECT ai.abrigo_id, i.grupo, ai.status, COUNT(*) FROM abrigo_itens ai JOIN itens i ON i.id = ai.item_id "
-    "WHERE ai.status IN ('urgente','precisa') GROUP BY +ai.abrigo_id, i.grupo, ai.status"
-)
 SQL_PEDIDOS = (
     "SELECT abrigo_id, SUM(estado IN ('aberto','escalado')), SUM(estado = 'a_caminho'), SUM(estado = 'recebido') FROM pedidos "
     "WHERE estado IN ('aberto','escalado','a_caminho') OR (estado = 'recebido' AND recebido_em >= ? AND recebido_em < ?) "
@@ -60,18 +55,22 @@ def _sem_necessidades() -> dict:
 def relatorio(conn, regional_id: int, de: date, ate: date) -> dict:
     """Listas fechadas de campos. As contagens vêm agrupadas do banco; a visão escolhe de quem."""
     presentes = presentes_por_abrigo(conn)
+    visiveis = sorted(lugares_visiveis(conn, regional_id), key=lambda x: x[0]["centro"])
     necessidades: dict[int, dict] = {}
-    for lugar, grupo, status, n in conn.execute(SQL_NECESSIDADES):
-        necessidades.setdefault(lugar, _sem_necessidades())[grupo][status] = n
+    for lugar, itens in cartoes_de(conn, [a for a, _ in visiveis]).items():
+        grupos = necessidades[lugar] = _sem_necessidades()
+        for c in itens:
+            if c["status"] in PRIORIDADES:
+                grupos[c["grupo"]][c["status"]] += 1
     janela = (_inicio_do_dia(de), _inicio_do_dia(ate + timedelta(days=1)))
     pedidos = {lugar: dict(zip(PEDIDOS, n)) for lugar, *n in conn.execute(SQL_PEDIDOS, janela)}
     m = malha.carregar()
     lugares = [{"id": a["id"], "tipo": "centro" if a["centro"] else "abrigo", "nome": a["nome"],
                 "municipio": (m.info(a["municipio_ibge"]) or {}).get("nome"), "uf": a["uf"], "ativo": bool(a["ativo"]),
                 "pessoas": None if a["centro"] else presentes.get(a["id"], 0), "capacidade": a["capacidade"],
-                "grupos": necessidades.get(a["id"]) or _sem_necessidades(),
+                "grupos": necessidades[a["id"]],
                 "pedidos": pedidos.get(a["id"]) or dict.fromkeys(PEDIDOS, 0)}
-               for a, _ in sorted(lugares_visiveis(conn, regional_id), key=lambda x: x[0]["centro"])]
+               for a, _ in visiveis]
     abrigos = [x for x in lugares if x["tipo"] == "abrigo"]
     totais = {"pessoas": sum(x["pessoas"] for x in abrigos), "capacidade": sum(x["capacidade"] for x in abrigos),
               "grupos": {g: {p: sum(x["grupos"][g][p] for x in lugares) for p in PRIORIDADES} for g in GRUPOS},

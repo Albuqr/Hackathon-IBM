@@ -307,7 +307,7 @@ CREATE TABLE IF NOT EXISTS abrigo_aprovacoes_log (
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
--- pedidos do abrigo (ADR 0012): Urgente/Precisa com quantidade é o pedido; pela API, só pedidos.py grava aqui e em abrigo_itens
+-- pedidos do abrigo (ADR 0012, 0019): o que se pediu fica em abrigo_estoque.pedida; pela API, só pedidos.py grava aqui
 CREATE TABLE IF NOT EXISTS pedidos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     abrigo_id INTEGER NOT NULL REFERENCES abrigos(id),
@@ -451,6 +451,19 @@ CREATE TABLE IF NOT EXISTS abrigo_estoque (
     PRIMARY KEY (abrigo_id, item_id),
     CHECK((estoque IS NULL) = (estoque_em IS NULL))
 );
+-- cópia de `abrigo_itens`, que ninguém mais lê nem escreve. Linha que já existe nunca muda, então repetir não faz nada.
+-- OK com conta possível não vira status à mão (esconderia uma sobra calculada); Ferramentas passou a ser só pedido
+INSERT OR IGNORE INTO abrigo_estoque
+    (abrigo_id, item_id, estoque, estoque_em, contado_em, status_manual, status_manual_em, pedida, atualizado_em)
+SELECT abrigo_id, item_id, tinha, CASE WHEN tinha IS NOT NULL THEN em END, CASE WHEN tinha IS NOT NULL THEN em END,
+    marcado, CASE WHEN marcado IS NOT NULL THEN em END, pediu, em
+FROM (SELECT a.abrigo_id, a.item_id,
+        COALESCE(strftime('%Y-%m-%dT%H:%M:%S+00:00', a.atualizado_em), strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')) AS em,
+        CASE WHEN a.status IN ('ok','sobrando') THEN a.quantidade END AS tinha,
+        CASE WHEN a.status IN ('urgente','precisa') THEN NULLIF(a.quantidade, 0) END AS pediu,
+        CASE WHEN a.status != 'ok' OR a.quantidade IS NULL OR t.taxa IS NULL OR l.centro THEN a.status END AS marcado
+    FROM abrigo_itens a JOIN itens_tipo t ON t.item_id = a.item_id JOIN vista_lugares l ON l.id = a.abrigo_id
+    WHERE NOT (t.tipo = 'so_pedido' AND t.situacao = 'aprovado' AND a.status IN ('ok','sobrando')));
 -- cada contagem real, no nome de quem contou; nunca se apaga nem se muda linha
 CREATE TABLE IF NOT EXISTS estoque_contagens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

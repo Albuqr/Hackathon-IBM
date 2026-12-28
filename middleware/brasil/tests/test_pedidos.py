@@ -1,14 +1,15 @@
 """Pedidos do abrigo, do aberto ao recebido (handoff da fatia 2a, item 5; sprint regional-pedidos).
 
-`abrigo_itens.quantidade` tem dois sentidos: "precisa de X" com status urgente/precisa e "quantidade aproximada
-que há" com ok/sobrando. Marcar Urgente/Precisa com quantidade é o pedido; o Regional escolhe a fonte; o estoque
-muda sozinho (a origem ao enviar, o destino ao receber; o doador não conta)."""
+O gestor pede uma quantidade; o Regional escolhe a fonte; o estoque muda sozinho (a origem ao enviar, o destino ao receber;
+o doador não conta). Os abrigos daqui não têm pessoas registradas, então o status é o marcado à mão (ADR 0019)."""
 import threading
 from types import SimpleNamespace
 
 import pytest
 
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
+
+from . import marcacao
 
 POA, CANOAS = 4314902, 4304606
 PONTOS = {"poa": {"lat": -30.0346, "lon": -51.2177}, "canoas": {"lat": -29.9177, "lon": -51.1836}}
@@ -57,13 +58,11 @@ def item(c, nome_busca) -> int:
 
 
 def marcar(c, gestor, aid, nome_busca, status, quantidade=None):
-    r = c.cli.put(f"/brasil/abrigos/{aid}/estoque/{item(c, nome_busca)}",
-                  json={"status": status, "quantidade": quantidade}, headers=como(gestor))
-    assert r.status_code == 200, r.text
+    marcacao.marcar(c.cli, como(gestor), aid, item(c, nome_busca), status, quantidade)
 
 
 def tirar(c, gestor, aid, nome_busca):
-    r = c.cli.delete(f"/brasil/abrigos/{aid}/estoque/{item(c, nome_busca)}", headers=como(gestor))
+    r = c.cli.put(f"/brasil/abrigos/{aid}/estoque/{item(c, nome_busca)}/uso", json={"usa": False}, headers=como(gestor))
     assert r.status_code == 200, r.text
 
 
@@ -71,7 +70,7 @@ def estoque(c, gestor, aid) -> dict:
     """{nome do item: (status, quantidade)} como o gestor vê."""
     r = c.cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(gestor))
     assert r.status_code == 200, r.text
-    return {x["nome"]: (x["status"], x["quantidade"]) for x in r.json()}
+    return marcacao.em_uso(r.json())
 
 
 def historico(c, gestor, aid, nome_busca) -> list[dict]:
@@ -201,22 +200,22 @@ def test_doador_nao_mexe_em_nenhum_estoque_ao_enviar_e_o_destino_so_muda_ao_rece
     assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 500)
     assert fila(c, c.gb, c.b, "agua") == [("a_caminho", 300)]
     assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"]).status_code == 200
-    assert estoque(c, c.gb, c.b)["Água"] == ("ok", None)
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
     assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 500)
 
 
-# ── 4. Q1: a necessidade chega a exatamente 0 ─────────────────────────
-def test_receber_exatamente_o_que_faltava_deixa_ok_sem_quantidade_nunca_zero(cena):
+# ── 4. o que faltava chega inteiro ─────────────────────────
+def test_receber_exatamente_o_que_faltava_tira_a_urgencia_e_guarda_o_que_chegou(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     agua_sobrando_na_origem(c, 500)
     enviar_e_receber(c, 300, de_abrigo(c.a))
-    assert estoque(c, c.gb, c.b)["Água"] == ("ok", None)
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
     assert estados(c, c.gb, c.b, "agua") == ["recebido"]
 
 
-# ── 5. Q1: chegou mais do que faltava ─────────────────────────────────
-def test_necessidade_reduzida_com_o_envio_a_caminho_vira_ok_com_o_excedente_ao_receber(cena):
+# ── 5. chegou mais do que faltava ─────────────────────────────────
+def test_pedido_reduzido_com_o_envio_a_caminho_para_em_zero_e_tudo_o_que_chegou_vai_ao_estoque(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
@@ -224,12 +223,12 @@ def test_necessidade_reduzida_com_o_envio_a_caminho_vira_ok_com_o_excedente_ao_r
     marcar(c, c.gb, c.b, "agua", "urgente", 100)  # em trânsito o gestor reduz o que precisa
     assert estados(c, c.gb, c.b, "agua") == ["a_caminho"]  # 100 - 300 a caminho: nada fica aberto
     assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"]).status_code == 200
-    assert estoque(c, c.gb, c.b)["Água"] == ("ok", 200)
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
 # ── 6. receber numa linha que já está OK ou Sobrando ──────────────────
-@pytest.mark.parametrize("status,antes,depois", [("ok", 50, 150), ("sobrando", 40, 140), ("ok", None, None)])
-def test_receber_numa_linha_ok_ou_sobrando_soma_a_quantidade_e_sem_quantidade_continua_sem(cena, status, antes, depois):
+@pytest.mark.parametrize("status,antes,depois", [("ok", 50, 150), ("sobrando", 40, 140), ("ok", None, 100)])
+def test_receber_numa_linha_ok_ou_sobrando_soma_o_que_chegou(cena, status, antes, depois):
     c = cena
     agua_urgente_no_destino(c, 300)
     pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
@@ -272,13 +271,13 @@ def test_origem_sem_sobra_suficiente_409_e_nada_muda(cena, status, quantidade):
     assert fila(c, c.gb, c.b, "agua") == [("aberto", 300)]
 
 
-def test_origem_que_chega_a_exatamente_zero_vira_ok_sem_quantidade(cena):
+def test_origem_que_chega_a_exatamente_zero_deixa_de_estar_sobrando(cena):
     c = cena
     agua_sobrando_na_origem(c, 200)
     agua_urgente_no_destino(c, 300)
     pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
     assert enviar(c, c.reg, pid, 200, de_abrigo(c.a)).status_code == 200
-    assert estoque(c, c.ga, c.a)["Água"] == ("ok", None)
+    assert estoque(c, c.ga, c.a)["Água"] == (None, 0)
 
 
 # ── 8. profissionais e veículos: pedido que nunca vira estoque ────────
@@ -421,7 +420,7 @@ def test_receber_duas_vezes_409_e_o_estoque_so_muda_uma_vez(cena):
     pid = a_caminho_para_o_destino(c)
     assert receber(c, c.gb, c.b, pid).status_code == 200
     assert receber(c, c.gb, c.b, pid).status_code == 409
-    assert estoque(c, c.gb, c.b)["Água"] == ("ok", None)
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
 def test_receber_pedido_aberto_409(cena):
@@ -486,7 +485,7 @@ def test_lista_do_regional_traz_aberto_escalado_e_a_caminho_mas_nao_recebido_nem
     escalar(c, c.reg, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"])
     enviar(c, c.reg, pedido(c, c.gb, c.b, "cobertores", "aberto")["id"], 30, DOADOR)
     enviar_e_receber(c, 40, DOADOR, "roupas")
-    marcar(c, c.gb, c.b, "ferramentas", "ok", 1)
+    tirar(c, c.gb, c.b, "ferramentas")
     visiveis = {(p["item_id"], p["estado"]) for p in pedidos_do_regional(c, c.reg)}
     assert visiveis == {(item(c, "agua"), "aberto"), (item(c, "colchoes"), "escalado"),
                         (item(c, "cobertores"), "a_caminho")}
@@ -547,9 +546,9 @@ def test_dois_regionais_enviando_ao_mesmo_tempo_so_um_envio_vale(cena, nome_busc
 
 
 @pytest.mark.parametrize("nome_busca", ["agua", "colchoes", "cobertores", "alimentos", "roupas"])  # 5 rodadas da corrida
-def test_gestor_marcando_o_mesmo_item_urgente_duas_vezes_ao_mesmo_tempo_deixa_um_so_pedido_aberto(cena, nome_busca):
+def test_gestor_pedindo_o_mesmo_item_duas_vezes_ao_mesmo_tempo_deixa_um_so_pedido_aberto(cena, nome_busca):
     """Regra do produto (2026-12-14): só um pedido aberto (ou escalado) por (abrigo, item). A regra mora no código, não
-    num índice do banco, então a conferência e a gravação têm de estar na mesma transação. As duas marcações têm
+    num índice do banco, então a conferência e a gravação têm de estar na mesma transação. Os dois toques têm
     quantidades diferentes (300 e 400) para o pedido que sobra ser de uma delas, sem somar nem duplicar."""
     from fastapi.testclient import TestClient
     c = cena
@@ -557,17 +556,16 @@ def test_gestor_marcando_o_mesmo_item_urgente_duas_vezes_ao_mesmo_tempo_deixa_um
     barreira = threading.Barrier(2)
     respostas, erros = [], []
 
-    def marcar_urgente(quantidade):
+    def pedir(quantidade):
         try:
             cliente = TestClient(c.cli.app)  # um cliente (e uma conexão com o banco por pedido) para cada thread
             barreira.wait(timeout=10)
-            r = cliente.put(f"/brasil/abrigos/{c.b}/estoque/{iid}",
-                            json={"status": "urgente", "quantidade": quantidade}, headers=como(c.gb))
+            r = cliente.put(f"/brasil/abrigos/{c.b}/estoque/{iid}/pedido", json={"quantidade": quantidade}, headers=como(c.gb))
             respostas.append(r.status_code)
         except Exception as e:  # a thread não pode morrer calada: a causa vai para `erros`, conferido abaixo
             erros.append(repr(e))
 
-    threads = [threading.Thread(target=marcar_urgente, args=(q,)) for q in (300, 400)]
+    threads = [threading.Thread(target=pedir, args=(q,)) for q in (300, 400)]
     for t in threads:
         t.start()
     for t in threads:
@@ -625,7 +623,7 @@ def test_item_tirado_da_lista_com_o_pedido_a_caminho_volta_a_lista_ao_receber(ce
     tirar(c, c.gb, c.b, "agua")
     assert "Água" not in estoque(c, c.gb, c.b)
     assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"]).status_code == 200
-    assert estoque(c, c.gb, c.b)["Água"] == ("ok", 300)
+    assert estoque(c, c.gb, c.b)["Água"] == (None, 300)
 
 
 def test_ambulancia_tirada_da_lista_com_o_pedido_a_caminho_continua_fora_da_lista_ao_receber(cena):
@@ -776,20 +774,17 @@ def test_visao_do_gestor_tem_exatamente_os_campos_combinados_na_lista_e_em_receb
 
 
 # ── 19. receber devolve o pedido e o item como ficou, relido na mesma transação (Q15) ────
-AUSENTE = "<sem item_agora na resposta>"
-
-
 def item_agora(r):
-    """O `item_agora` da resposta de receber: {"status", "quantidade"}, ou None quando o item saiu da lista."""
+    """O `item_agora` da resposta de receber (o cartão do item), como (status, quantidade)."""
     assert r.status_code == 200, r.text
-    return r.json().get("item_agora", AUSENTE)
+    return marcacao.resumido(r.json()["item_agora"])
 
 
 def receber_a_caminho(c, nome_busca="agua"):
     return receber(c, c.gb, c.b, pedido(c, c.gb, c.b, nome_busca, "a_caminho")["id"])
 
 
-def test_receber_devolve_so_o_pedido_recebido_e_o_item_agora(cena):
+def test_receber_devolve_o_pedido_recebido_e_o_cartao_do_item_como_ficou(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
@@ -797,7 +792,8 @@ def test_receber_devolve_so_o_pedido_recebido_e_o_item_agora(cena):
     assert r.status_code == 200
     assert set(r.json()) == {"pedido", "item_agora"}
     assert r.json()["pedido"].get("estado") == "recebido"
-    assert set(r.json()["item_agora"]) == {"status", "quantidade"}
+    agora = c.cli.get(f"/brasil/abrigos/{c.b}/estoque", headers=como(c.gb)).json()
+    assert r.json()["item_agora"]["estoque"] == 300 and set(r.json()["item_agora"]) == set(agora[0])
 
 
 @pytest.mark.parametrize("status", ["urgente", "precisa"])
@@ -805,65 +801,63 @@ def test_receber_parte_do_pedido_devolve_o_item_ainda_com_o_que_falta(cena, stat
     c = cena
     marcar(c, c.gb, c.b, "agua", status, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 200, DOADOR)
-    assert item_agora(receber_a_caminho(c)) == {"status": status, "quantidade": 100}
+    assert item_agora(receber_a_caminho(c)) == (status, 100)
 
 
-def test_receber_exatamente_o_que_faltava_devolve_ok_sem_quantidade(cena):
+def test_receber_exatamente_o_que_faltava_devolve_o_que_chegou(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
-    assert item_agora(receber_a_caminho(c)) == {"status": "ok", "quantidade": None}
+    assert item_agora(receber_a_caminho(c)) == (None, 300)
 
 
-def test_receber_mais_do_que_faltava_devolve_ok_com_o_excedente(cena):
+def test_receber_mais_do_que_faltava_devolve_tudo_o_que_chegou(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
     marcar(c, c.gb, c.b, "agua", "urgente", 100)  # em trânsito o gestor reduz o que precisa
-    assert item_agora(receber_a_caminho(c)) == {"status": "ok", "quantidade": 200}
+    assert item_agora(receber_a_caminho(c)) == (None, 300)
 
 
-@pytest.mark.parametrize("status,antes,depois", [("ok", 50, 150), ("sobrando", 40, 140), ("ok", None, None)])
-def test_receber_numa_linha_ok_ou_sobrando_devolve_a_soma_ou_continua_sem_quantidade(cena, status, antes, depois):
+@pytest.mark.parametrize("status,antes,depois", [("ok", 50, 150), ("sobrando", 40, 140), ("ok", None, 100)])
+def test_receber_numa_linha_ok_ou_sobrando_devolve_a_soma(cena, status, antes, depois):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 100, DOADOR)
     marcar(c, c.gb, c.b, "agua", status, antes)
-    assert item_agora(receber_a_caminho(c)) == {"status": status, "quantidade": depois}
+    assert item_agora(receber_a_caminho(c)) == (status, depois)
 
 
-def test_item_que_tinha_saido_da_lista_volta_como_ok_com_a_quantidade_e_sem_grupo(cena):
-    """A resposta tem só status e quantidade; sem o grupo, a tela recarrega o estoque."""
+def test_item_que_nao_se_usava_volta_com_a_quantidade_que_chegou(cena):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
     tirar(c, c.gb, c.b, "agua")
-    assert item_agora(receber_a_caminho(c)) == {"status": "ok", "quantidade": 300}
+    assert item_agora(receber_a_caminho(c)) == (None, 300)
 
 
-def test_ambulancia_tirada_da_lista_continua_fora_e_item_agora_e_null(cena):
+def test_ambulancia_que_nao_se_usa_continua_sem_status_nem_quantidade(cena):
     c = cena
     marcar(c, c.gb, c.b, "ambulancia", "precisa", 1)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "ambulancia", "aberto")["id"], 1, DOADOR)
     tirar(c, c.gb, c.b, "ambulancia")
-    assert item_agora(receber_a_caminho(c, "ambulancia")) is None
+    assert item_agora(receber_a_caminho(c, "ambulancia")) == (None, None)
 
 
-def test_ambulancia_recebida_ate_zerar_sai_da_lista_e_item_agora_e_null(cena):
+def test_ambulancia_recebida_ate_zerar_fica_sem_status_nem_quantidade(cena):
     c = cena
     marcar(c, c.gb, c.b, "ambulancia", "precisa", 1)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "ambulancia", "aberto")["id"], 1, DOADOR)
-    assert item_agora(receber_a_caminho(c, "ambulancia")) is None
+    assert item_agora(receber_a_caminho(c, "ambulancia")) == (None, None)
 
 
 @pytest.mark.parametrize("status", ["urgente", "precisa"])
-def test_precisa_sem_quantidade_nao_muda_ao_receber_e_item_agora_mostra_isso(cena, status):
-    """Q8: o pedido fica recebido, o item continua Urgente/Precisa sem quantidade e a tela é que avisa."""
+def test_urgencia_marcada_sem_pedido_continua_ao_receber(cena, status):
     c = cena
     agua_urgente_no_destino(c, 300)
     enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 300, DOADOR)
-    marcar(c, c.gb, c.b, "agua", status, None)  # em trânsito o gestor tira a quantidade
-    assert item_agora(receber_a_caminho(c)) == {"status": status, "quantidade": None}
+    marcar(c, c.gb, c.b, "agua", status, None)  # em trânsito o gestor desiste do pedido
+    assert item_agora(receber_a_caminho(c)) == (status, None)
     assert estoque(c, c.gb, c.b)["Água"] == (status, None)
 
 

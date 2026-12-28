@@ -1,10 +1,7 @@
-"""Estoque e necessidades do abrigo (ADR 0007).
+"""A lista compartilhada de itens (ADR 0007).
 
-A lista de itens é uma só para todos os abrigos e cresce: o gestor que não acha o item cria um novo (nome, grupo,
-unidade) e ele passa a aparecer para todos. Cada abrigo marca, por item, o status (Urgente/Precisa/OK/Sobrando) e uma
-quantidade aproximada. Profissionais e veículos são só pedidos (Urgente/Precisa com quantos precisa), nunca estoque.
-O centro de distribuição usa as mesmas rotas (ADR 0013); quem entra em cada lugar é `cobertura.lugar_do_gestor`.
-Aqui só se valida: quem grava o estoque, e abre ou fecha o pedido junto, é `pedidos.gravar`/`tirar` (ADR 0012).
+Uma só para todos os abrigos e cresce: o gestor que não acha o item cria um novo (nome, grupo, unidade), que nasce pendente
+e só pedido (ADR 0019). O que cada lugar tem e pede fica em `estoque_calculado`.
 
 Duplicados: o mesmo nome normalizado reaproveita o item que existe; nomes parecidos ("agua" e "Água mineral") só são
 sinalizados pelo agente `itens_duplicados` (regra local em `orquestracao`), nunca unidos nem renomeados.
@@ -16,10 +13,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db, orquestracao, pedidos
+from . import db, orquestracao
 from .abrigos import PAPEL
 from .acesso import GEREM_CENTROS, Acesso
-from .cobertura import lugar_do_gestor
 from .config import Config
 from .texto import normalizar
 
@@ -29,10 +25,6 @@ GRUPOS = {
     "energia_mobilidade": "Energia e Mobilidade",
     "estrutura_ativos": "Estrutura e Ativos",
 }
-STATUS = {"urgente": "Urgente", "precisa": "Precisa", "ok": "OK", "sobrando": "Sobrando"}
-SO_PEDIDO_MSG = "Profissionais e veículos são só pedidos: marque Urgente ou Precisa."
-QUANTOS_MSG = "Informe quantos precisa (um número maior que zero)."
-SOBRA_MSG = "Informe quanto sobra (um número maior que zero)."
 LIMITE_SUGESTOES = 10
 LIMITE_DUPLICADOS = 5
 SEMELHANCA = 0.8
@@ -43,14 +35,6 @@ SQL_TODOS = "SELECT id, nome, grupo, unidade, so_necessidade FROM itens ORDER BY
 SQL_SUGESTOES = (
     "SELECT id, nome, grupo, unidade, so_necessidade FROM itens WHERE instr(nome_busca, ?) > 0 "
     "ORDER BY instr(nome_busca, ?) = 1 DESC, instr(' ' || nome_busca, ' ' || ?) > 0 DESC, nome_busca LIMIT ?"
-)
-SQL_ESTOQUE = (
-    "SELECT i.id, i.nome, i.grupo, i.unidade, i.so_necessidade, ai.status, ai.quantidade, ai.atualizado_em "
-    "FROM abrigo_itens ai JOIN itens i ON i.id=ai.item_id WHERE ai.abrigo_id=? ORDER BY i.nome_busca"
-)
-SQL_LINHA = (
-    "SELECT i.id, i.nome, i.grupo, i.unidade, i.so_necessidade, ai.status, ai.quantidade, ai.atualizado_em "
-    "FROM abrigo_itens ai JOIN itens i ON i.id=ai.item_id WHERE ai.abrigo_id=? AND ai.item_id=?"
 )
 
 
@@ -105,12 +89,6 @@ def _item(r) -> dict:
     return d
 
 
-def _linha(r) -> dict:
-    d = _item(r)
-    d["status_nome"] = STATUS.get(d["status"], d["status"])
-    return d
-
-
 def grupos() -> list[dict]:
     return [{"id": k, "nome": v} for k, v in GRUPOS.items()]
 
@@ -128,11 +106,6 @@ class NovoItem(BaseModel):
     grupo: Literal["sustento", "profissionais", "energia_mobilidade", "estrutura_ativos"]
     unidade: str = Field(min_length=1, max_length=30)
     so_necessidade: bool | None = None  # vale só em Energia e Mobilidade (veículo = só pedido)
-
-
-class Situacao(BaseModel):
-    status: Literal["urgente", "precisa", "ok", "sobrando"]
-    quantidade: float | None = Field(None, ge=0, le=1_000_000_000, allow_inf_nan=False)
 
 
 def _so_necessidade(d: NovoItem) -> int:
@@ -195,53 +168,6 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                         "possiveis_duplicados": []}
             return {"item": _item(conn.execute(SQL_ITEM, (cur.lastrowid,)).fetchone()), "existente": False,
                     "possiveis_duplicados": dup}
-        finally:
-            conn.close()
-
-    @r.get("/abrigos/{abrigo_id}/estoque")
-    def estoque_abrigo(abrigo_id: int, u: dict = Depends(gestor)):
-        conn = conectar()
-        try:
-            lugar_do_gestor(conn, abrigo_id, u)
-            return [_linha(x) for x in conn.execute(SQL_ESTOQUE, (abrigo_id,))]
-        finally:
-            conn.close()
-
-    @r.put("/abrigos/{abrigo_id}/estoque/{item_id}")
-    def atualizar_estoque(abrigo_id: int, item_id: int, d: Situacao, u: dict = Depends(gestor)):
-        """Profissionais e veículos: só Urgente/Precisa e com quantos precisa. Os outros: qualquer status,
-        quantidade aproximada opcional. Urgente/Precisa com quantidade abre ou muda o pedido (ADR 0012).
-        Zero digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor."""
-        conn = conectar()
-        try:
-            lugar_do_gestor(conn, abrigo_id, u)
-            item = conn.execute(SQL_ITEM, (item_id,)).fetchone()
-            if not item:
-                raise HTTPException(404, "Item não encontrado")
-            if item["so_necessidade"]:
-                if d.status not in pedidos.PRECISA:
-                    raise HTTPException(422, SO_PEDIDO_MSG)
-                if d.quantidade is None or d.quantidade <= 0:
-                    raise HTTPException(422, QUANTOS_MSG)
-            if d.quantidade == 0 and d.status in pedidos.PRECISA:
-                raise HTTPException(422, QUANTOS_MSG)
-            if d.quantidade == 0 and d.status == "sobrando":
-                raise HTTPException(422, SOBRA_MSG)
-            pedidos.gravar(conn, abrigo_id, item_id, d.status, d.quantidade)
-            conn.commit()
-            return _linha(conn.execute(SQL_LINHA, (abrigo_id, item_id)).fetchone())
-        finally:
-            conn.close()
-
-    @r.delete("/abrigos/{abrigo_id}/estoque/{item_id}")
-    def remover_estoque(abrigo_id: int, item_id: int, u: dict = Depends(gestor)):
-        """Tira o item da lista deste abrigo (o item continua na lista compartilhada) e fecha o pedido aberto."""
-        conn = conectar()
-        try:
-            lugar_do_gestor(conn, abrigo_id, u)
-            removido = pedidos.tirar(conn, abrigo_id, item_id)
-            conn.commit()
-            return {"ok": True, "removido": removido}
         finally:
             conn.close()
 

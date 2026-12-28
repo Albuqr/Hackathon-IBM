@@ -8,10 +8,12 @@ import pytest
 from middleware.brasil.merge_brasil import _sql
 from token_api import identidade
 
+from . import marcacao
+
 POA = 4314902
 AGORA = "2026-12-16T10:00:00+00:00"
 DOADOR = {"tipo": "doador", "nome": "Doador Fictício"}
-TABELAS = ("abrigo_itens", "pedidos", "ong_pedidos", "ong_pedido_partes")
+TABELAS = ("abrigo_estoque", "pedidos", "ong_pedidos", "ong_pedido_partes")
 
 
 def como(uid) -> dict:
@@ -68,18 +70,21 @@ def cena(api):
 
 
 def marcar(c, gestor, aid, status, quantidade=None, item=None):
-    r = c.cli.put(f"/brasil/abrigos/{aid}/estoque/{item or c.agua}", json={"status": status, "quantidade": quantidade},
-                  headers=como(gestor))
-    assert r.status_code == 200, r.text
+    marcacao.marcar(c.cli, como(gestor), aid, item or c.agua, status, quantidade)
 
 
 def linha(c, aid, item=None):
-    r = consulta(c.rotas, "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?", (aid, item or c.agua))
+    r = consulta(c.rotas, "SELECT status_manual, COALESCE(pedida, estoque) FROM abrigo_estoque WHERE abrigo_id=? AND item_id=?",
+                 (aid, item or c.agua))
     return r[0] if r else None
 
 
 def direto(c, aid, status, quantidade):
-    sql(c.rotas, "INSERT INTO abrigo_itens (abrigo_id, item_id, status, quantidade) VALUES (?,?,?,?)", (aid, c.agua, status, quantidade))
+    """A linha como o gestor a deixaria: o que pediu em Urgente/Precisa, o que tem em OK/Sobrando."""
+    pediu = quantidade if status in marcacao.PRECISA else None
+    tem = quantidade if status not in marcacao.PRECISA else None
+    sql(c.rotas, "INSERT INTO abrigo_estoque (abrigo_id, item_id, status_manual, pedida, estoque, estoque_em) VALUES (?,?,?,?,?,?)",
+        (aid, c.agua, status, pediu, tem, "2026-12-01T00:00:00+00:00" if tem is not None else None))
 
 
 def pedir(c, corpo, uid=None):
@@ -145,7 +150,7 @@ def test_por_abrigo_grava_precisa_regional_manda_e_gestor_recebe(cena):
     assert cena.cli.post(f"/brasil/abrigos/{cena.a}/pedidos/{do_a['id']}/receber", headers=como(cena.ga)).status_code == 200
     partes = {p["abrigo_id"]: p for p in situacao(cena).json()[0]["partes"]}
     assert partes[cena.a]["fase"] == "recebido" and partes[cena.b]["fase"] == "aberto"
-    assert partes[cena.a]["item_status"] == "ok" and partes[cena.b]["item_status"] == "precisa"
+    assert partes[cena.a]["item_status"] is None and partes[cena.b]["item_status"] == "precisa"
 
 
 def test_o_gestor_ve_o_pedido_da_ong_e_pode_tirar_ou_corrigir(cena):
@@ -154,7 +159,7 @@ def test_o_gestor_ve_o_pedido_da_ong_e_pode_tirar_ou_corrigir(cena):
     assert [(p["estado"], p["quantidade"]) for p in vistos] == [("aberto", 200)]
     marcar(cena, cena.ga, cena.a, "precisa", 80)
     assert abertos(cena, cena.a) == [("aberto", 80)]
-    assert cena.cli.delete(f"/brasil/abrigos/{cena.a}/estoque/{cena.agua}", headers=como(cena.ga)).status_code == 200
+    assert cena.cli.delete(f"/brasil/abrigos/{cena.a}/estoque/{cena.agua}/pedido", headers=como(cena.ga)).status_code == 200
     assert abertos(cena, cena.a) == [("fechado", 80)]
 
 
@@ -218,13 +223,33 @@ def test_dois_abrigos_barrados_vem_os_dois_e_nada_grava(cena):
     assert instantaneo(cena) == antes
 
 
+# ── ADR 0019: item ainda não aprovado, e o status não conta quanto o abrigo já pedia ──
+def test_a_ong_nao_ve_nem_pede_item_ainda_nao_aprovado(cena):
+    novo = cena.cli.post("/brasil/itens", json={"nome": "Fralda Fictícia", "grupo": "sustento", "unidade": "unidades"},
+                         headers=como(cena.gb)).json()["item"]["id"]
+    antes = instantaneo(cena)
+    itens = cena.cli.get("/brasil/ong/itens", headers=como(cena.ong)).json()
+    assert cena.agua in {i["id"] for i in itens} and novo not in {i["id"] for i in itens}
+    assert pedir(cena, {"item_id": novo, "partes": [{"abrigo_id": cena.a, "quantidade": 5}]}).status_code == 404
+    assert instantaneo(cena) == antes
+
+
+@pytest.mark.parametrize("quantidade", [40, 60])
+def test_o_status_nao_diz_a_ong_se_o_abrigo_pedia_mais_ou_menos(cena, quantidade):
+    marcar(cena, cena.ga, cena.a, "precisa", 50)
+    url = f"/brasil/abrigos/{cena.a}/estoque/{cena.agua}/status"
+    assert cena.cli.put(url, json={"status": None}, headers=como(cena.ga)).status_code == 200
+    pedir(cena, por_abrigo(cena, a=quantidade))
+    assert situacao(cena).json()[0]["partes"][0]["item_status"] is None
+
+
 # ── 27: tudo ou nada ───────────────────────────────────────────────────
 def test_falha_no_terceiro_abrigo_desfaz_os_dois_primeiros(cena, monkeypatch):
     from middleware.brasil import ong_pedidos
     quarto = cena.abrigo("Quarto Fictício", cena.ga, cena.ong)
     marcar(cena, cena.ga, cena.a, "precisa", 10)
     antes = instantaneo(cena)
-    original, chamadas = ong_pedidos.pedidos.gravar_na_transacao, []
+    original, chamadas = ong_pedidos.pedidos.pedir, []
 
     def com_falha(*args, **kw):
         chamadas.append(args[1])
@@ -232,7 +257,7 @@ def test_falha_no_terceiro_abrigo_desfaz_os_dois_primeiros(cena, monkeypatch):
             raise RuntimeError("falha injetada")
         return original(*args, **kw)
 
-    monkeypatch.setattr(ong_pedidos.pedidos, "gravar_na_transacao", com_falha)
+    monkeypatch.setattr(ong_pedidos.pedidos, "pedir", com_falha)
     corpo = {"item_id": cena.agua, "partes": [{"abrigo_id": x, "quantidade": 99} for x in (cena.a, cena.b, cena.s, quarto)]}
     with pytest.raises(RuntimeError):
         pedir(cena, corpo)

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from middleware.brasil import db, estoque_calculado
+from middleware.brasil import cartoes, db
 from token_api import identidade as como  # o mesmo assinador do frontend (ADR 0004)
 
 POA = {"lat": -30.0346, "lon": -51.2177}
@@ -19,7 +19,7 @@ def c(api, monkeypatch):
     aid = cli.post("/brasil/abrigos", json={"nome": "Ginásio Fictício", **POA, "capacidade": 80, "tipo": "temporario"},
                    headers=como(g)).json()["id"]
     relogio = SimpleNamespace(agora=AGORA)
-    monkeypatch.setattr(estoque_calculado, "_agora", lambda: relogio.agora)
+    monkeypatch.setattr(cartoes, "agora", lambda: relogio.agora)
     x = SimpleNamespace(cli=cli, rotas=rotas, g=g, outro=outro, aid=aid, relogio=relogio)
     # saúde e gestante contam uma vez só; idoso não tem extra
     extras = ['["saude","gestante"]'] * 3 + ['["gestante"]'] * 3 + ['["idoso"]'] * 4

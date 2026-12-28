@@ -64,11 +64,11 @@ def test_um_banco_de_antes_ganha_as_tabelas_sem_perder_nem_mudar_dado(cfg):
     novo = db.conectar(cfg)
     try:
         assert antes <= dados(novo)
-        assert all("itens_tipo" in linha for linha in dados(novo) - antes)
+        assert all("itens_tipo" in linha or "abrigo_estoque" in linha for linha in dados(novo) - antes)
         assert tabelas(novo) == set(ANTES) | NOVAS
         assert novo.execute("SELECT COUNT(*) FROM itens_tipo").fetchone()[0] == 17
         assert novo.execute("SELECT estado FROM vista_pedidos").fetchone()[0] == "a_caminho"
-        assert novo.execute("SELECT COUNT(*) FROM abrigo_estoque").fetchone()[0] == 0  # a cópia vem na cobertura-motor
+        assert [tuple(x) for x in novo.execute("SELECT estoque, status_manual, pedida FROM abrigo_estoque")] == [(None, "urgente", 300)]
     finally:
         novo.close()
 

@@ -1,4 +1,4 @@
-"""Estoque e necessidades do abrigo, lista compartilhada de itens e agente de duplicados (ADR 0007)."""
+"""Lista compartilhada de itens e agente de duplicados (ADR 0007)."""
 import pytest
 
 from middleware.brasil import db, orquestracao
@@ -49,51 +49,6 @@ def test_lista_base_tem_os_quatro_grupos_e_profissionais_e_veiculos_so_pedido(ab
     conn = db.conectar(rotas.CFG)
     assert conn.execute("SELECT COUNT(*) FROM itens").fetchone()[0] == len(base)
     conn.close()
-
-
-def test_agua_urgente_com_quantidade_e_colchoes_sobrando(abrigo):
-    cli, _, g1, _, aid = abrigo
-    agua, colchoes = item(cli, g1, "Água"), item(cli, g1, "Colchões")
-    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "urgente", "quantidade": 500}, headers=como(g1))
-    assert r.status_code == 200
-    assert (r.json()["status"], r.json()["quantidade"], r.json()["unidade"], r.json()["grupo_nome"]) == ("urgente", 500, "litros", "Sustento")
-    assert cli.put(f"/brasil/abrigos/{aid}/estoque/{colchoes['id']}", json={"status": "sobrando"}, headers=como(g1)).status_code == 200
-    est = {x["nome"]: x for x in cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g1)).json()}
-    assert est["Água"]["status_nome"] == "Urgente" and est["Colchões"]["status"] == "sobrando" and est["Colchões"]["quantidade"] is None
-    # atualizar troca o status; remover tira só deste abrigo
-    cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok", "quantidade": 0}, headers=como(g1))
-    assert {x["nome"]: x["status"] for x in cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g1)).json()}["Água"] == "ok"
-    assert cli.delete(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", headers=como(g1)).json()["removido"] is True
-    assert [x["nome"] for x in cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g1)).json()] == ["Colchões"]
-    assert item(cli, g1, "Água")["id"] == agua["id"]
-
-
-@pytest.mark.parametrize("corpo", [{"status": "talvez"}, {"status": "ok", "quantidade": -1}])
-def test_status_ou_quantidade_invalidos_422(abrigo, corpo):
-    cli, _, g1, _, aid = abrigo
-    agua = item(cli, g1, "Água")
-    assert cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json=corpo, headers=como(g1)).status_code == 422
-
-
-def test_item_inexistente_404(abrigo):
-    cli, _, g1, _, aid = abrigo
-    assert cli.put(f"/brasil/abrigos/{aid}/estoque/9999", json={"status": "ok"}, headers=como(g1)).status_code == 404
-
-
-@pytest.mark.parametrize("nome", ["Bombeiros", "Ambulância"])
-def test_profissionais_e_veiculos_so_pedido_com_quantidade(abrigo, nome):
-    cli, _, g1, _, aid = abrigo
-    it = item(cli, g1, nome)
-    url = f"/brasil/abrigos/{aid}/estoque/{it['id']}"
-    for st in ("ok", "sobrando"):
-        r = cli.put(url, json={"status": st, "quantidade": 2}, headers=como(g1))
-        assert r.status_code == 422 and "só pedidos" in r.json()["detail"]
-    for q in (None, 0):
-        r = cli.put(url, json={"status": "urgente", "quantidade": q}, headers=como(g1))
-        assert r.status_code == 422 and "quantos precisa" in r.json()["detail"]
-    r = cli.put(url, json={"status": "urgente", "quantidade": 3}, headers=como(g1))
-    assert r.status_code == 200 and r.json()["so_necessidade"] is True
-    assert cli.put(url, json={"status": "precisa", "quantidade": 1}, headers=como(g1)).status_code == 200
 
 
 def test_item_novo_aparece_para_outro_gestor_ao_digitar(abrigo):
@@ -189,16 +144,6 @@ def test_agente_roda_no_local_e_os_outros_provedores_caem_para_o_local(api, monk
     assert r.provedor == "local" and [i["id"] for i in r.dados] == [1]
 
 
-def test_gestor_nao_ve_nem_mexe_no_estoque_de_outro_abrigo(abrigo):
-    cli, _, g1, g2, aid = abrigo
-    agua = item(cli, g1, "Água")
-    cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "precisa", "quantidade": 10}, headers=como(g1))
-    assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g2)).status_code == 404
-    assert cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok"}, headers=como(g2)).status_code == 404
-    assert cli.delete(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", headers=como(g2)).status_code == 404
-    assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g1)).json()[0]["status"] == "precisa"
-
-
 @pytest.mark.parametrize("perfil,catalogo,estoque", [("voluntario", 403, 403), ("ong", 403, 403), ("admin", 200, 404)])
 def test_outros_perfis_nao_usam_o_estoque_do_abrigo(abrigo, perfil, catalogo, estoque):
     """O catálogo de itens é um só para todos e abre para o admin; o estoque de um abrigo continua só do gestor: para o
@@ -210,55 +155,8 @@ def test_outros_perfis_nao_usam_o_estoque_do_abrigo(abrigo, perfil, catalogo, es
     assert cli.get("/brasil/itens/sugestoes", params={"q": "agua"}, headers=h).status_code == catalogo
     assert cli.post("/brasil/itens", json={"nome": "Sabão", "grupo": "sustento", "unidade": "kg"}, headers=h).status_code == catalogo
     assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=h).status_code == estoque
-    assert cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok"}, headers=h).status_code == estoque
-    assert cli.delete(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", headers=h).status_code == estoque
+    url = f"/brasil/abrigos/{aid}/estoque/{agua['id']}"
+    for acao, corpo in (("contagem", {"quantidade": 1}), ("status", {"status": "ok"}), ("uso", {"usa": True}), ("pedido", {"quantidade": 1})):
+        assert cli.put(f"{url}/{acao}", json=corpo, headers=h).status_code == estoque, acao
+    assert cli.delete(f"{url}/pedido", headers=h).status_code == estoque
     assert cli.get("/brasil/itens/sugestoes", params={"q": "agua"}).status_code == 401
-
-
-def linha_de_agua(cli, uid, aid) -> tuple:
-    est = {x["nome"]: (x["status"], x["quantidade"]) for x in cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(uid)).json()}
-    return est["Água"]
-
-
-def pedidos_abertos_de_agua(cli, uid, aid, item_id) -> list[float]:
-    pedidos = cli.get(f"/brasil/abrigos/{aid}/pedidos", headers=como(uid)).json()
-    return [p["quantidade"] for p in pedidos if p["item_id"] == item_id and p["estado"] == "aberto"]
-
-
-@pytest.mark.parametrize("status", ["urgente", "precisa"])
-def test_gestor_que_pede_item_normal_com_quantidade_zero_recebe_422_e_nada_muda(abrigo, status):
-    cli, _, g1, _, aid = abrigo
-    agua = item(cli, g1, "Água")
-    url = f"/brasil/abrigos/{aid}/estoque/{agua['id']}"
-    assert cli.put(url, json={"status": status, "quantidade": 300}, headers=como(g1)).status_code == 200
-    r = cli.put(url, json={"status": status, "quantidade": 0}, headers=como(g1))
-    assert r.status_code == 422 and "Informe quantos precisa" in r.json()["detail"]
-    assert linha_de_agua(cli, g1, aid) == (status, 300)
-    assert pedidos_abertos_de_agua(cli, g1, aid, agua["id"]) == [300]
-
-
-def test_gestor_que_marca_sobrando_com_quantidade_zero_recebe_422_e_nada_muda(abrigo):
-    cli, _, g1, _, aid = abrigo
-    agua = item(cli, g1, "Água")
-    url = f"/brasil/abrigos/{aid}/estoque/{agua['id']}"
-    assert cli.put(url, json={"status": "sobrando", "quantidade": 40}, headers=como(g1)).status_code == 200
-    r = cli.put(url, json={"status": "sobrando", "quantidade": 0}, headers=como(g1))
-    assert r.status_code == 422 and "Informe quanto sobra" in r.json()["detail"]
-    assert linha_de_agua(cli, g1, aid) == ("sobrando", 40)
-
-
-def test_gestor_que_marca_ok_com_quantidade_zero_guarda_ok_zero(abrigo):
-    cli, _, g1, _, aid = abrigo
-    agua = item(cli, g1, "Água")
-    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "ok", "quantidade": 0}, headers=como(g1))
-    assert r.status_code == 200
-    assert linha_de_agua(cli, g1, aid) == ("ok", 0)
-
-
-@pytest.mark.parametrize("status", ["urgente", "precisa", "sobrando"])
-def test_item_normal_sem_quantidade_continua_permitido(abrigo, status):
-    cli, _, g1, _, aid = abrigo
-    agua = item(cli, g1, "Água")
-    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": status, "quantidade": None}, headers=como(g1))
-    assert r.status_code == 200
-    assert linha_de_agua(cli, g1, aid) == (status, None)

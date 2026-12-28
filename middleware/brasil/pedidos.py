@@ -1,30 +1,30 @@
-"""Pedidos do abrigo, do aberto ao recebido (ADR 0012).
+"""Pedidos do abrigo, do aberto ao recebido (ADR 0012, 0019).
 
-Marcar um item Urgente/Precisa com quantidade é o pedido. O que fica aberto é sempre "precisa de" menos o que já está
-a caminho (`_sincronizar`, a única conta). O Regional escolhe a fonte (sobra de outro abrigo, centro ou doador), escala ou
-manda; o abrigo de destino confirma a chegada. O estoque muda sozinho: a origem perde ao enviar, o destino ganha ao
-receber, o doador não conta; um envio a caminho cancelado volta para a origem e o pedido reabre (ADR 0014). O centro de distribuição (ADR 0013) pede e manda como um
-abrigo, com duas diferenças: o que chega entra como Sobrando, e o inativo não manda nem abre pedido.
+O gestor pede uma quantidade (`abrigo_estoque.pedida`: o que falta chegar). O que fica aberto é sempre isso menos o que já
+está a caminho (`_sincronizar`, a única conta). O Regional escolhe a fonte (sobra de outro abrigo, centro ou doador), escala
+ou manda; o destino confirma a chegada. O estoque muda sozinho: a origem perde ao enviar, o destino ganha ao receber, o
+doador não conta; um envio a caminho cancelado volta para a origem e o pedido reabre (ADR 0014). O pedido só diminui
+sozinho, nunca fica negativo. O centro de distribuição (ADR 0013) pede e manda como um abrigo, com duas diferenças: o que
+chega entra como Sobrando, e o inativo não manda nem abre pedido.
 
-Este módulo é o único que grava `abrigo_itens` (o estoque valida e chama `gravar`/`tirar`; a semente de teste também
-passa por `gravar`, `enviar`, `escalar` e `receber`) e nunca importa o estoque.
+A leitura do item é de `cartoes`; quem conta e marca é `estoque_calculado`, que chama este módulo, nunca o contrário.
 Só um pedido aberto ou escalado por (abrigo, item): a regra mora aqui, não num índice do banco (ADR 0012), então toda
 gravação abre BEGIN IMMEDIATE antes da primeira leitura e confere e grava na mesma transação. Os ajudantes não dão
 commit; quem abre a transação fecha.
 """
-from datetime import datetime, timezone
+import json
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db
+from . import cartoes, db
 from .abrigos import PAPEL, SQL_CENTRO_INATIVO
 from .acesso import GEREM_CENTROS, Acesso
 from .cobertura import abrigo_do_regional, centro_de, lugar_do_gestor, lugar_do_regional, lugares_visiveis
 from .config import Config
 
-PRECISA = ("urgente", "precisa")  # status do item que são pedido
 ABERTOS = ("aberto", "escalado")  # estados do pedido que ainda esperam envio
 # o que o Regional e o gestor do destino veem de um pedido; cada visão junta a fonte do seu jeito (ADR 0011, Q13)
 CAMPOS = ("id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "unidade", "so_necessidade", "prioridade",
@@ -37,19 +37,16 @@ LIMITE_SAIDAS = 50
 SQL_PEDIDO = "SELECT id, abrigo_id, item_id, quantidade, estado FROM pedidos WHERE id=?"
 SQL_ABERTO = "SELECT id FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado IN ('aberto','escalado')"
 SQL_A_CAMINHO = "SELECT COALESCE(SUM(quantidade), 0) FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado='a_caminho'"
-SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
-SQL_TIRAR = "DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
-SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_ORIGEM = "SELECT p.fonte_abrigo_id AS id, l.centro FROM pedidos p JOIN vista_lugares l ON l.id = p.fonte_abrigo_id WHERE p.id=?"
 SQL_LISTA = (
-    "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, i.so_necessidade, "
-    "CASE WHEN ai.status IN ('urgente','precisa') THEN ai.status END AS prioridade, p.quantidade, p.estado, "
+    "SELECT p.id, p.abrigo_id, a.nome AS abrigo_nome, p.item_id, i.nome AS item_nome, i.unidade, "
+    "t.tipo = 'so_pedido' AS so_necessidade, p.quantidade, p.estado, "
     "p.fonte_tipo, p.fonte_abrigo_id, (SELECT o.nome FROM vista_lugares o WHERE o.id = p.fonte_abrigo_id) AS fonte_abrigo_nome, "
     "p.fonte_nome, p.criado_em, p.enviado_em, "
     "p.escalado_em, p.recebido_em, p.fechado_em "
     "FROM pedidos p JOIN vista_lugares a ON a.id = p.abrigo_id JOIN itens i ON i.id = p.item_id "
-    "LEFT JOIN abrigo_itens ai ON ai.abrigo_id = p.abrigo_id AND ai.item_id = p.item_id "
-    "WHERE (:pedido IS NULL OR p.id = :pedido) AND (:abrigo IS NULL OR p.abrigo_id = :abrigo) "
+    "JOIN itens_tipo t ON t.item_id = p.item_id "
+    "WHERE (:pedido IS NULL OR p.id = :pedido) AND (:abrigos IS NULL OR p.abrigo_id IN (SELECT value FROM json_each(:abrigos))) "
     "AND (:so_ativos = 0 OR p.estado IN ('aberto','escalado','a_caminho')) ORDER BY p.id"
 )
 SQL_SAIDAS = (
@@ -83,25 +80,18 @@ class Cancelamento(BaseModel):
 
 
 def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return cartoes.agora().isoformat()
 
 
-def _so_necessidade(conn, item_id: int) -> bool:
-    """Profissional ou veículo: só pedido, nunca estoque."""
-    return bool(conn.execute(SQL_SO_NECESSIDADE, (item_id,)).fetchone()["so_necessidade"])
-
-
-# ── estoque e pedido aberto ───────────────────────────────────────────
+# ── estoque e pedido aberto (dentro da transação que quem chama abriu) ──
 def _sincronizar(conn, abrigo_id: int, item_id: int):
-    """A única conta do pedido aberto: "precisa de" menos a soma do que está a caminho. Faltando algo, cria ou
-    atualiza o único aberto/escalado (o escalado continua escalado). Não faltando (tudo a caminho, sem quantidade,
-    OK, Sobrando, linha tirada ou centro inativo), fecha o aberto/escalado."""
-    situacao = conn.execute(SQL_SITUACAO, (abrigo_id, item_id)).fetchone()
+    """A única conta do pedido aberto: o que foi pedido menos o que está a caminho. Faltando algo, cria ou atualiza o único
+    aberto/escalado (o escalado continua escalado). Não faltando (tudo a caminho, nada pedido ou centro inativo), fecha."""
+    linha = conn.execute("SELECT pedida FROM abrigo_estoque WHERE abrigo_id=? AND item_id=?", (abrigo_id, item_id)).fetchone()
     aberto = conn.execute(SQL_ABERTO, (abrigo_id, item_id)).fetchone()
     falta = 0
-    if (situacao and situacao["status"] in PRECISA and situacao["quantidade"] is not None
-            and not conn.execute(SQL_CENTRO_INATIVO, (abrigo_id,)).fetchone()):
-        falta = situacao["quantidade"] - conn.execute(SQL_A_CAMINHO, (abrigo_id, item_id)).fetchone()[0]
+    if linha and linha["pedida"] is not None and not conn.execute(SQL_CENTRO_INATIVO, (abrigo_id,)).fetchone():
+        falta = round(linha["pedida"] - conn.execute(SQL_A_CAMINHO, (abrigo_id, item_id)).fetchone()[0], 6)
     if falta > 0 and aberto:
         conn.execute("UPDATE pedidos SET quantidade=? WHERE id=?", (falta, aberto["id"]))
     elif falta > 0:
@@ -112,90 +102,103 @@ def _sincronizar(conn, abrigo_id: int, item_id: int):
 
 
 def refazer(conn, abrigo_id: int):
-    """Refaz os pedidos abertos do lugar a partir do estoque, quando ele é ativado ou desativado. Quem chama abre a
-    transação e dá o commit."""
-    for (item_id,) in conn.execute("SELECT item_id FROM abrigo_itens WHERE abrigo_id=?", (abrigo_id,)).fetchall():
+    """Refaz os pedidos abertos do lugar a partir do que ele pediu, quando ele é ativado ou desativado."""
+    for (item_id,) in conn.execute("SELECT item_id FROM abrigo_estoque WHERE abrigo_id=?", (abrigo_id,)).fetchall():
         _sincronizar(conn, abrigo_id, item_id)
 
 
-def _escrever(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
-    """Grava a linha do estoque como veio."""
+def _marcar(conn, abrigo_id: int, item_id: int, status: str | None, agora: datetime):
+    em = agora.isoformat()
+    conn.execute("UPDATE abrigo_estoque SET status_manual=?, status_manual_em=?, atualizado_em=? WHERE abrigo_id=? AND item_id=?",
+                 (status, em if status else None, em, abrigo_id, item_id))
+
+
+def pedir(conn, abrigo_id: int, item_id: int, quantidade: float, agora: datetime):
+    """`quantidade` é tudo o que falta chegar, com o que já vem. Quem pede um item sem conta precisa dele: sem Urgente nem
+    Precisa marcado, passa a Precisa. Mudar um pedido que já existe não mexe no status: a ONG saberia se pediu mais que o abrigo."""
+    novo = cartoes.um(conn, abrigo_id, item_id, agora)["pedida"] is None
     conn.execute(
-        """INSERT INTO abrigo_itens (abrigo_id, item_id, status, quantidade, atualizado_em) VALUES (?,?,?,?,?)
-           ON CONFLICT(abrigo_id, item_id) DO UPDATE SET status=excluded.status, quantidade=excluded.quantidade,
-           atualizado_em=excluded.atualizado_em""",
-        (abrigo_id, item_id, status, quantidade, _agora()))
-
-
-def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float, excedente: str = "ok"):
-    """Movimento automático (envio ou chegada) com a regra do Q1: nunca grava 0. Necessidade que chega a 0 vira OK
-    sem quantidade; abaixo de 0, o que passou entra no status `excedente`; profissional ou veículo nessas condições sai da lista. Estoque
-    em 0: OK sem quantidade. O que o gestor digita não passa por aqui (Q7)."""
-    if quantidade <= 0:
-        precisa = status in PRECISA
-        if precisa and _so_necessidade(conn, item_id):
-            conn.execute(SQL_TIRAR, (abrigo_id, item_id))
-            return
-        status, quantidade = (excedente, -quantidade) if precisa and quantidade < 0 else ("ok", None)
-    _escrever(conn, abrigo_id, item_id, status, quantidade)
-
-
-def gravar_na_transacao(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
-    """Grava a linha do estoque como veio e refaz o pedido aberto, dentro da transação que quem chama já abriu (a ONG
-    grava vários abrigos numa só, tudo ou nada, ADR 0018). Não abre nem fecha transação."""
-    _escrever(conn, abrigo_id, item_id, status, quantidade)
+        """INSERT INTO abrigo_estoque (abrigo_id, item_id, pedida, atualizado_em) VALUES (?,?,?,?)
+           ON CONFLICT(abrigo_id, item_id) DO UPDATE SET pedida=excluded.pedida, nao_usa=0, atualizado_em=excluded.atualizado_em""",
+        (abrigo_id, item_id, quantidade, agora.isoformat()))
+    c = cartoes.um(conn, abrigo_id, item_id, agora)
+    if novo and c["status_calculado"] is None and c["status"] not in cartoes.PRECISA:
+        _marcar(conn, abrigo_id, item_id, "precisa", agora)
     _sincronizar(conn, abrigo_id, item_id)
 
 
-def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
-    """O gestor marca o item; grava como ele digitou (o estoque já validou). Abre a transação (BEGIN IMMEDIATE);
-    quem chama dá o commit."""
-    conn.execute("BEGIN IMMEDIATE")
-    gravar_na_transacao(conn, abrigo_id, item_id, status, quantidade)
-
-
-def tirar(conn, abrigo_id: int, item_id: int) -> bool:
-    """O gestor tira o item da lista do abrigo; fecha o pedido aberto. Abre a transação; quem chama dá o commit."""
-    conn.execute("BEGIN IMMEDIATE")
-    n = conn.execute(SQL_TIRAR, (abrigo_id, item_id)).rowcount
-    _sincronizar(conn, abrigo_id, item_id)
-    return bool(n)
-
-
-def _entrar(conn, abrigo_id: int, item_id: int, quantidade: float, entra: str, ok_muda: bool):
-    """O lugar ganha a quantidade: Urgente/Precisa cai (regra do Q1 em `_mover`); OK/Sobrando soma, e sem quantidade
-    continua sem; item fora da lista volta com a quantidade (profissional ou veículo: nada). O que não cobre uma falta
-    entra no status `entra`; com `ok_muda`, o item OK também passa a ele, com a soma."""
-    situacao = conn.execute(SQL_SITUACAO, (abrigo_id, item_id)).fetchone()
-    if situacao is None:
-        if not _so_necessidade(conn, item_id):
-            _mover(conn, abrigo_id, item_id, entra, quantidade)
-    elif ok_muda and situacao["status"] == "ok":
-        _mover(conn, abrigo_id, item_id, entra, (situacao["quantidade"] or 0) + quantidade)
-    elif situacao["quantidade"] is not None:
-        sinal = -1 if situacao["status"] in PRECISA else 1
-        _mover(conn, abrigo_id, item_id, situacao["status"], situacao["quantidade"] + sinal * quantidade, entra)
+def fechar(conn, abrigo_id: int, item_id: int, agora: datetime):
+    """O lugar não quer mais nada além do que já vem. O item só pedido fica sem status: não há mais o que atender."""
+    conn.execute("UPDATE abrigo_estoque SET pedida=NULL WHERE abrigo_id=? AND item_id=?", (abrigo_id, item_id))
+    if cartoes.um(conn, abrigo_id, item_id, agora)["tipo_item"] == "so_pedido":
+        _marcar(conn, abrigo_id, item_id, None, agora)
     _sincronizar(conn, abrigo_id, item_id)
 
 
-def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool):
-    """A chegada: no abrigo entra como OK; no centro, que existe para redistribuir, como Sobrando (ADR 0013)."""
-    _entrar(conn, abrigo_id, item_id, quantidade, "sobrando" if centro else "ok", ok_muda=centro)
+def fechar_se_sobrando(conn, abrigo_id: int, item_id: int, agora: datetime):
+    if cartoes.um(conn, abrigo_id, item_id, agora)["status"] == "sobrando":
+        fechar(conn, abrigo_id, item_id, agora)
 
 
-def _devolver_a_origem(conn, pedido_id: int, item_id: int, quantidade: float):
-    """O envio cancelado volta à origem como Sobrando. O abrigo que marcou OK com quantidade depois do envio fica OK com a
-    soma: num status só, marcar Sobrando ofereceria também o que ele separou para si (ADR 0014). Doador: nada volta."""
+def _somar(conn, abrigo_id: int, item_id: int, quantidade: float, agora: datetime):
+    """Fixa a estimativa deste instante e soma (ou tira) a quantidade, sem passar de zero. Não conta como contagem."""
+    r = cartoes.linhas(conn, [abrigo_id], item_id)[0]
+    antes = cartoes.estimado(r, cartoes.estadias(conn, [abrigo_id])[abrigo_id], agora) or 0
+    em = agora.isoformat()
+    conn.execute(
+        """INSERT INTO abrigo_estoque (abrigo_id, item_id, estoque, estoque_em, atualizado_em) VALUES (?,?,?,?,?)
+           ON CONFLICT(abrigo_id, item_id) DO UPDATE SET estoque=excluded.estoque, estoque_em=excluded.estoque_em, nao_usa=0,
+           atualizado_em=excluded.atualizado_em""", (abrigo_id, item_id, max(0.0, round(antes + quantidade, 6)), em, em))
+
+
+def trocar_marca_pela_conta(conn, abrigo_id: int, item_id: int, antes: dict, agora: datetime):
+    """O status à mão de um item sem conta não era aumento de urgência: quando a conta passa a ser possível, vale ela."""
+    if antes["status_calculado"] is None and cartoes.um(conn, abrigo_id, item_id, agora)["status_calculado"]:
+        _marcar(conn, abrigo_id, item_id, None, agora)
+
+
+def _sem_falta(c: dict, centro: bool) -> str | None:
+    """O status à mão de um item que já não falta. Onde há conta ou ela ainda pode vir, nenhum: um OK gravado aqui esconderia
+    depois uma sobra calculada."""
+    return "ok" if c["tipo_item"] != "so_pedido" and (centro or c["taxa"] is None) else None
+
+
+def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool, agora: datetime):
+    """O estoque sobe e o pedido cai no que chegou; o que passa do pedido só sobe o estoque. O item que não tinha conta e foi
+    atendido deixa de ser Urgente ou Precisa; no centro, que existe para redistribuir, vira Sobrando (ADR 0013). Num item
+    com conta, a urgência que o gestor aumentou continua até ele desfazer (P7)."""
+    antes = cartoes.um(conn, abrigo_id, item_id, agora)
+    so_pedido = antes["tipo_item"] == "so_pedido"
+    if not so_pedido:
+        _somar(conn, abrigo_id, item_id, quantidade, agora)
+    falta = round((antes["pedida"] or 0) - quantidade, 6)
+    conn.execute("UPDATE abrigo_estoque SET pedida=? WHERE abrigo_id=? AND item_id=?",
+                 (falta if falta > 0 else None, abrigo_id, item_id))
+    precisava = antes["status"] in cartoes.PRECISA
+    if centro and not so_pedido and falta <= 0 and (antes["pedida"] or not precisava):
+        _marcar(conn, abrigo_id, item_id, "sobrando", agora)
+    elif antes["status_calculado"] is None and falta <= 0 and (antes["pedida"] if precisava else antes["status"] is None):
+        _marcar(conn, abrigo_id, item_id, _sem_falta(antes, centro), agora)
+    trocar_marca_pela_conta(conn, abrigo_id, item_id, antes, agora)
+    _sincronizar(conn, abrigo_id, item_id)
+
+
+def _devolver_a_origem(conn, pedido_id: int, item_id: int, quantidade: float, agora: datetime):
+    """O envio cancelado volta ao estoque da origem. Sem conta, volta como Sobrando, menos no abrigo que nesse meio-tempo
+    contou de novo e não marcou Sobrando: ele separou o que tem para si (ADR 0014). Doador: nada volta."""
     origem = conn.execute(SQL_ORIGEM, (pedido_id,)).fetchone()
     if not origem:
         return
-    agora = conn.execute(SQL_SITUACAO, (origem["id"], item_id)).fetchone()
-    separou = not origem["centro"] and agora is not None and agora["quantidade"] is not None
-    _entrar(conn, origem["id"], item_id, quantidade, "sobrando", ok_muda=not separou)
+    lugar = origem["id"]
+    antes = cartoes.um(conn, lugar, item_id, agora)
+    _somar(conn, lugar, item_id, quantidade, agora)
+    if (cartoes.um(conn, lugar, item_id, agora)["status_calculado"] is None and antes["status"] not in cartoes.PRECISA
+            and (origem["centro"] or not antes["estoque"])):
+        _marcar(conn, lugar, item_id, "sobrando", agora)
 
 
 # ── leitura ───────────────────────────────────────────────────────────
-def _comum(r) -> dict:
+def _comum(r: dict) -> dict:
     """O que as duas visões veem de um pedido; nenhuma rota devolve a linha crua."""
     return {**{k: r[k] for k in CAMPOS}, "so_necessidade": bool(r["so_necessidade"])}
 
@@ -225,13 +228,20 @@ def _para_gestor(r) -> dict:
     return {**_comum(r), "fonte": _fonte(r, False)}
 
 
-def _lista(conn, pedido: int | None = None, abrigo: int | None = None, so_ativos: bool = False):
-    """Pedidos com abrigo e item, num SQL só; cada filtro vazio não filtra."""
-    return conn.execute(SQL_LISTA, {"pedido": pedido, "abrigo": abrigo, "so_ativos": int(so_ativos)})
+def _lista(conn, pedido: int | None = None, abrigos=None, so_ativos: bool = False) -> list[dict]:
+    """Pedidos com abrigo e item; cada filtro vazio não filtra. A prioridade é o status do item agora, se ele falta."""
+    achados = [dict(x) for x in conn.execute(SQL_LISTA, {
+        "pedido": pedido, "abrigos": None if abrigos is None else json.dumps(list(abrigos)), "so_ativos": int(so_ativos)})]
+    cartao = {(lugar, c["id"]): c["status"] for lugar, itens in
+              cartoes.por_lugar(conn, {x["abrigo_id"] for x in achados}, cartoes.agora()).items() for c in itens}
+    for x in achados:
+        status = cartao.get((x["abrigo_id"], x["item_id"]))
+        x["prioridade"] = status if status in cartoes.PRECISA else None
+    return achados
 
 
-def _um(conn, pedido_id: int):
-    return _lista(conn, pedido=pedido_id).fetchone()
+def _um(conn, pedido_id: int) -> dict:
+    return _lista(conn, pedido=pedido_id)[0]
 
 
 def _pedido_do_regional(conn, pedido_id: int, u: dict) -> dict:
@@ -246,23 +256,24 @@ def _pedido_do_regional(conn, pedido_id: int, u: dict) -> dict:
     return dict(p)
 
 
-def _descontar_da_origem(conn, p: dict, f: FonteAbrigo | FonteCentro, quantidade: float, u: dict) -> dict:
-    """Desconta a quantidade da sobra do abrigo ou centro de origem (Q2) e o devolve: na visão do Regional, do tipo que a
-    fonte diz, outro que não o destino, item que é estoque e Sobrando com pelo menos essa quantidade. Em 0, OK sem
-    quantidade (regra do Q1)."""
+def _descontar_da_origem(conn, p: dict, f: FonteAbrigo | FonteCentro, quantidade: float, u: dict, agora: datetime) -> dict:
+    """Tira a quantidade do estoque da origem e a devolve: na visão do Regional, do tipo que a fonte diz, outra que não o
+    destino, item que é estoque, e só até o que ela pode ceder (`cartoes`)."""
     tipo = f.tipo
     origem, _ = abrigo_do_regional(conn, f.abrigo_id, u) if tipo == "abrigo" else centro_de(conn, f.centro_id, u)
     if tipo == "centro" and not origem["ativo"]:
         raise HTTPException(409, "O centro de origem está inativo")
     if origem["id"] == p["abrigo_id"]:
         raise HTTPException(422, f"A origem precisa ser outro {tipo}")
-    if _so_necessidade(conn, p["item_id"]):
-        raise HTTPException(422, f"Profissionais e veículos vêm de um doador ou órgão, não de outro {tipo}")
-    sobra = conn.execute(SQL_SITUACAO, (origem["id"], p["item_id"])).fetchone()
-    if not sobra or sobra["status"] != "sobrando" or sobra["quantidade"] is None or sobra["quantidade"] < quantidade:
+    antes = cartoes.um(conn, origem["id"], p["item_id"], agora)
+    if antes["tipo_item"] == "so_pedido":
+        raise HTTPException(422, f"Este item é só pedido: vem de um doador ou órgão, não de outro {tipo}")
+    if antes["cede"] < quantidade:
         raise HTTPException(409, f"O {tipo} de origem não tem essa sobra")
-    _mover(conn, origem["id"], p["item_id"], "sobrando", sobra["quantidade"] - quantidade)
-    _sincronizar(conn, origem["id"], p["item_id"])
+    _somar(conn, origem["id"], p["item_id"], -quantidade, agora)
+    depois = cartoes.um(conn, origem["id"], p["item_id"], agora)
+    if depois["status_calculado"] is None and depois["status"] == "sobrando" and not depois["estoque"]:
+        _marcar(conn, origem["id"], p["item_id"], _sem_falta(depois, tipo == "centro"), agora)
     return origem
 
 
@@ -283,7 +294,7 @@ def enviar(conn, pedido_id: int, d: Envio, u: dict) -> dict:
     if isinstance(d.fonte, FonteDoador):
         fonte = ("doador", None, nome)
     else:
-        origem = _descontar_da_origem(conn, p, d.fonte, d.quantidade, u)
+        origem = _descontar_da_origem(conn, p, d.fonte, d.quantidade, u, cartoes.agora())
         fonte = (d.fonte.tipo, origem["id"], origem["nome"] if d.fonte.tipo == "centro" else None)
     agora = _agora()
     if d.quantidade == p["quantidade"]:
@@ -325,7 +336,7 @@ def cancelar(conn, pedido_id: int, d: Cancelamento, u: dict) -> dict:
         raise HTTPException(409, "Só um envio a caminho pode ser cancelado")
     conn.execute("INSERT INTO pedido_cancelamentos (pedido_id, motivo, cancelado_por, cancelado_em) VALUES (?,?,?,?)",
                  (p["id"], motivo, u["id"], _agora()))
-    _devolver_a_origem(conn, p["id"], p["item_id"], p["quantidade"])
+    _devolver_a_origem(conn, p["id"], p["item_id"], p["quantidade"], cartoes.agora())
     _sincronizar(conn, p["abrigo_id"], p["item_id"])
     # o envio de um pedido escalado guarda quem o escalou: o que reabre volta para a Área também
     conn.execute("""UPDATE pedidos SET estado='escalado', escalado_por=c.escalado_por, escalado_em=c.escalado_em
@@ -337,7 +348,7 @@ def cancelar(conn, pedido_id: int, d: Cancelamento, u: dict) -> dict:
 
 def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
     """O gestor do destino confirma a chegada: o pedido a caminho vira recebido e o estoque do destino muda.
-    Devolve o pedido e o item como ficou (`item_agora`, lido na mesma transação; None quando saiu da lista)."""
+    Devolve o pedido e o cartão do item como ficou (`item_agora`), lidos na mesma transação."""
     conn.execute("BEGIN IMMEDIATE")
     lugar = lugar_do_gestor(conn, abrigo_id, u)
     p = conn.execute(SQL_PEDIDO, (pedido_id,)).fetchone()
@@ -347,10 +358,11 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
                        (_agora(), pedido_id))
     if cur.rowcount != 1:
         raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
-    _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"], bool(lugar["centro"]))
-    item = conn.execute(SQL_SITUACAO, (abrigo_id, p["item_id"])).fetchone()
+    agora = cartoes.agora()
+    _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"], bool(lugar["centro"]), agora)
+    saida = {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": cartoes.um(conn, abrigo_id, p["item_id"], agora)}
     conn.commit()
-    return {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": dict(item) if item else None}
+    return saida
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
@@ -364,7 +376,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             ids = {a["id"] for a, _ in lugares_visiveis(conn, u["id"])}
-            return [_para_regional(x, ids) for x in _lista(conn, so_ativos=True) if x["abrigo_id"] in ids]
+            return [_para_regional(x, ids) for x in _lista(conn, abrigos=ids, so_ativos=True)]
         finally:
             conn.close()
 
@@ -398,7 +410,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             lugar_do_gestor(conn, abrigo_id, u)
-            return [_para_gestor(x) for x in _lista(conn, abrigo=abrigo_id)]
+            return [_para_gestor(x) for x in _lista(conn, abrigos=[abrigo_id])]
         finally:
             conn.close()
 

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from . import db, pedidos
 from .abrigos import SQL_CENTROS, local
 from .acesso import GEREM_CENTROS, PAPEL_REGIONAL, Acesso
-from .cobertura import atribuir, centro_de, coberturas, lugares_visiveis, resumo_centro
+from .cobertura import atribuir, cartoes_de, centro_de, coberturas, lugares_visiveis, resumo_centro
 from .config import Config
 
 FORA_DA_COBERTURA = "O centro precisa ficar num município que você cobre. Mude o local ou inclua o município na sua cobertura."
@@ -55,15 +55,19 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     gerente = acesso.exige_confirmado(*GEREM_CENTROS)
 
     def resumo_de(conn, centro_id: int, u: dict) -> dict:
-        return resumo_centro(conn, *centro_de(conn, centro_id, u), u["id"])
+        a, v = centro_de(conn, centro_id, u)
+        return resumo_centro(a, v, u["id"], cartoes_de(conn, [a])[a["id"]])
 
     @r.get("/centros")
     def centros(u: dict = Depends(gerente)):
         conn = db.conectar(cfg)
         try:
             if u["role"] == PAPEL_REGIONAL:
-                return [resumo_centro(conn, a, v, u["id"]) for a, v in lugares_visiveis(conn, u["id"]) if a["centro"]]
-            return [resumo_centro(conn, dict(a), None, u["id"]) for a in conn.execute(SQL_CENTROS).fetchall()]
+                centros = [(a, v) for a, v in lugares_visiveis(conn, u["id"]) if a["centro"]]
+            else:
+                centros = [(dict(a), None) for a in conn.execute(SQL_CENTROS).fetchall()]
+            itens = cartoes_de(conn, [a for a, _ in centros])
+            return [resumo_centro(a, v, u["id"], itens[a["id"]]) for a, v in centros]
         finally:
             conn.close()
 
