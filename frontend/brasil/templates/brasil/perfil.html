@@ -2,7 +2,6 @@
 {% block titulo %}{{ 'Começar' if br_role == 'volunteer' else 'Perfil' }} · Crisis Monitor Brasil{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
-  <p class="aviso" id="msg" role="status" hidden></p>
   <div id="etapas"></div>
   {% if br_role == 'volunteer' %}
   <div class="pilha" style="margin-top:12px">
@@ -18,9 +17,13 @@
     <details class="recolhe secao-d">
       <summary>Receber convites pelo Telegram</summary>
       <div class="recolhe-corpo">
-        <div class="acoes"><b style="font-size:24px;letter-spacing:.04em;color:var(--acento)">{{ u.link_code }}</b>
+        <div class="acoes"><b id="codigo-telegram" style="font-size:24px;letter-spacing:.04em;color:var(--acento)">{{ u.link_code }}</b>
           <button class="botao botao-neutro botao-pequeno" type="button" id="copiar">Copiar código</button></div>
+        {% if tg_bot %}
+        <p class="dica">Mande /vincular {{ u.link_code }} para <a class="texto-link" href="https://t.me/{{ tg_bot }}" target="_blank" rel="noopener">@{{ tg_bot }}</a> no Telegram.</p>
+        {% else %}
         <p class="dica">Mande /vincular {{ u.link_code }} para o bot do Crisis Monitor no Telegram.</p>
+        {% endif %}
       </div>
     </details>
     {% endif %}
@@ -31,52 +34,68 @@
 {% block scripts %}
 <script id="br-perfil" type="application/json">{{ {"papel": br_role, "name": u.name or '', "phone": u.phone or '', "skills": u.skills or [],
   "lat": u.lat or None, "lon": u.lon or None, "raio": (u.radius_km or 500)|int, "disponivel": u.available if u.available is not none else true,
-  "link_code": u.link_code or ''}|tojson }}</script>
+  "link_code": u.link_code or '', "municipio": u.municipio or '', "uf": u.uf or ''}|tojson }}</script>
 <script type="module">
-import { el, acao, avisar, rotulo, TIPOS, distanciaKm, montarChat, toast, marcarConvites } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, executar, erroPerto, comConfirmacao, convitePendente, rotulo, TIPOS, distanciaKm, montarChat, toast,
+  marcarConvites } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
 import { HABILIDADES } from "{{ url_for('brasil.static', filename='campanha.js') }}";
+import { podeNome, ordemOnde, resumoOnde, juntarHabilidade, metaConvite, tituloComecar } from "{{ url_for('brasil.static', filename='perfil.js') }}";
 const U = JSON.parse(document.getElementById("br-perfil").textContent);
 const $ = (id) => document.getElementById(id);
-const msg = $("msg");
 const fmt = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const primeiroNome = () => (U.name || "").split(" ")[0];
 let skills = [...U.skills], crises = [], inscritas = [], convites = [];
 
-async function salvar(corpo) {
+// Grava uma etapa; o erro da API aparece em `perto` (a linha do Continuar), à vista de quem tocou.
+async function salvar(corpo, perto) {
   const r = await acao("salvar_perfil", { corpo });
-  avisar(msg, r.ok ? "" : r.erro);
-  if (r.ok) Object.assign(U, { lat: r.dados.lat || null, lon: r.dados.lon || null, raio: r.dados.radius_km, disponivel: r.dados.available });
-  return r.ok;
+  erroPerto(perto, r.ok ? "" : r.erro);
+  if (r.ok) Object.assign(U, { name: r.dados.name || "", phone: r.dados.phone || "", lat: r.dados.lat || null, lon: r.dados.lon || null,
+    municipio: r.dados.municipio || "", uf: r.dados.uf || "", raio: r.dados.radius_km, disponivel: r.dados.available });
+  return r.ok ? r.dados : null;
 }
 const linhaAcoes = (...filhos) => el("div", { class: "acoes" }, filhos);
 
 // ---------- etapa 1: quem e onde ----------
 const etapaLocal = {
   nome: "Onde você está", pergunta: "Onde você está?", ajuda: "Usamos sua localização para mostrar as crises perto de você.",
-  resumo: () => U.lat != null ? `${U.name ? U.name + " · " : ""}${fmt(U.lat)}, ${fmt(U.lon)}` : "Sem localização",
+  resumo: () => U.lat != null
+    ? `${U.name ? U.name + " · " : ""}${U.municipio ? `${U.municipio} · ${U.uf}` : `${fmt(U.lat)}, ${fmt(U.lon)}`}` : "Sem localização",
   corpo(c, ok) {
-    const nome = el("input", { name: "name", value: U.name, autocomplete: "name" });
-    const tel = el("input", { name: "phone", value: U.phone, inputmode: "tel", autocomplete: "tel" });
-    const lat = el("input", { type: "number", step: "any", value: U.lat ?? "", "aria-label": "Latitude" });
-    const lon = el("input", { type: "number", step: "any", value: U.lon ?? "", "aria-label": "Longitude" });
+    const nome = el("input", { name: "name", value: U.name, autocomplete: "name", required: true, minlength: "2", maxlength: "200" });
+    const tel = el("input", { name: "phone", type: "tel", value: U.phone, inputmode: "tel", autocomplete: "tel", maxlength: "40" });
+    const coord = (v, exemplo) => el("input", { type: "number", step: "any", inputmode: "decimal", placeholder: exemplo, value: v ?? "" });
+    const lat = coord(U.lat, "ex.: -30.03"), lon = coord(U.lon, "ex.: -51.22");
     const b = continuar("Continuar", () => true);
-    const pode = () => { b.disabled = (lat.value === "") !== (lon.value === "") || lat.value === ""; };
-    lat.addEventListener("input", pode); lon.addEventListener("input", pode); pode();
-    const gps = el("button", { type: "button", class: "texto-link pequeno", texto: "Usar minha localização atual", onclick: () => {
-      if (!navigator.geolocation) return avisar(msg, "Este navegador não informa a localização. Digite latitude e longitude.");
-      gps.textContent = "Localizando…";
+    const acoes = linhaAcoes(b);
+    const pode = () => { b.disabled = !podeNome(nome.value) || (lat.value === "") !== (lon.value === "") || lat.value === ""; };
+    nome.addEventListener("input", pode); lat.addEventListener("input", pode); lon.addEventListener("input", pode); pode();
+    const gps = el("button", { type: "button", class: "texto-link pequeno", texto: "Usar minha localização atual" });
+    const local = el("div", { class: "rotulo", role: "group", "aria-label": "Localização" }, ["Localização",
+      el("div", { class: "linha" }, [el("label", { class: "rotulo" }, ["Latitude", lat]), el("label", { class: "rotulo" }, ["Longitude", lon])]), gps]);
+    gps.addEventListener("click", () => {
+      if (!navigator.geolocation) return erroPerto(local, "Este navegador não informa a localização. Digite latitude e longitude.");
+      gps.disabled = true; gps.textContent = "Localizando…";
       navigator.geolocation.getCurrentPosition((p) => {
-        lat.value = p.coords.latitude.toFixed(4); lon.value = p.coords.longitude.toFixed(4); gps.textContent = "Localização preenchida"; pode();
-      }, () => { gps.textContent = "Usar minha localização atual"; avisar(msg, "Não consegui sua localização. Digite latitude e longitude."); });
-    } });
+        lat.value = p.coords.latitude.toFixed(4); lon.value = p.coords.longitude.toFixed(4);
+        gps.disabled = false; gps.textContent = "Localização preenchida"; erroPerto(local, ""); pode();
+      }, () => {
+        gps.disabled = false; gps.textContent = "Usar minha localização atual";
+        erroPerto(local, "Não consegui sua localização. Digite latitude e longitude.");
+      }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
+    });
     c.append(
       el("div", { class: "linha" }, [el("label", { class: "rotulo" }, ["Nome", nome]), el("label", { class: "rotulo" }, ["Telefone (WhatsApp)", tel])]),
-      el("div", { class: "rotulo" }, ["Localização", el("div", { class: "linha" }, [lat, lon]), gps]),
-      linhaAcoes(b));
+      local, acoes);
     b.addEventListener("click", async () => {
       b.disabled = true;
       const corpo = { name: nome.value, phone: tel.value, lat: Number(lat.value), lon: Number(lon.value) };
-      if (await salvar(corpo)) { U.name = nome.value; U.phone = tel.value; ok(); } else b.disabled = false;
+      const d = await salvar(corpo, acoes);
+      if (!d) { pode(); return; }
+      const quem = document.querySelector(".quem-nome");  // o topo mostra o nome da voluntária (o da ONG é o da organização)
+      if (quem && !d.org_name) { quem.textContent = U.name; quem.title = U.name; }
+      ok();
     });
   },
 };
@@ -95,18 +114,23 @@ const etapaHabilidades = {
           e.currentTarget.setAttribute("aria-pressed", String(skills.includes(h))); b.disabled = !skills.length; } })));
     };
     const nova = el("input", { placeholder: "Outra habilidade", "aria-label": "Outra habilidade" });
-    const add = () => { const v = nova.value.trim(); if (v && !skills.includes(v)) skills.push(v); nova.value = ""; desenhar(); b.disabled = !skills.length; };
+    const add = () => { skills = juntarHabilidade(skills, nova.value, HABILIDADES); nova.value = ""; desenhar(); b.disabled = !skills.length; };
     nova.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
     desenhar();
-    c.append(chips, el("div", { class: "acoes" }, [nova, el("button", { type: "button", class: "botao botao-neutro", texto: "Adicionar", onclick: add })]), linhaAcoes(b));
+    const acoes = linhaAcoes(b);
+    c.append(chips, el("div", { class: "acoes" }, [nova, el("button", { type: "button", class: "botao botao-neutro", texto: "Adicionar", onclick: add })]), acoes);
     nova.style.flex = "1"; nova.style.minWidth = "180px";
-    b.addEventListener("click", async () => { b.disabled = true; if (await salvar({ skills })) ok(); else b.disabled = false; });
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const d = await salvar({ skills }, acoes);
+      if (d) { skills = [...d.skills]; ok(); } else b.disabled = !skills.length;
+    });
   },
 };
 
 // ---------- etapa 3: disponibilidade e raio ----------
 const etapaAlcance = {
-  nome: "Disponibilidade e alcance", pergunta: "Até onde você pode ir?", ajuda: "Você recebe convites só de crises dentro desse raio.",
+  nome: "Disponibilidade e alcance", pergunta: "Até onde você pode ir?", ajuda: "Usamos esse raio para sugerir crises perto de você e para os convites automáticos. Em crises graves o alcance pode ser maior, e ONGs podem convidar você de mais longe.",
   resumo: () => `${U.disponivel ? "Disponível" : "Indisponível"} · até ${Math.round(U.raio)} km`,
   corpo(c, ok) {
     const disp = el("input", { type: "checkbox", checked: U.disponivel, name: "available" });
@@ -114,80 +138,125 @@ const etapaAlcance = {
     const raio = el("input", { type: "range", min: "10", max: "2000", step: "10", value: String(Math.round(U.raio)), name: "radius_km", "aria-label": "Raio de atuação",
       oninput: (e) => { valor.textContent = `${e.target.value} km`; } });
     const b = continuar();
+    const acoes = linhaAcoes(b);
     c.append(el("label", { class: "interruptor" }, [el("span", { texto: "Disponível para ação agora" }), disp]),
-      el("label", { class: "campo" }, [el("span", { class: "campo-linha" }, ["Raio de atuação", valor]), raio]), linhaAcoes(b));
+      el("label", { class: "campo" }, [el("span", { class: "campo-linha" }, ["Raio de atuação", valor]), raio]), acoes);
     b.addEventListener("click", async () => {
       b.disabled = true;
-      if (await salvar({ available: disp.checked, radius_km: Number(raio.value) })) ok(); else b.disabled = false;
+      if (await salvar({ available: disp.checked, radius_km: Number(raio.value) }, acoes)) ok(); else b.disabled = false;
     });
   },
 };
 
 // ---------- etapa 4: onde ajudar ----------
-function pertoDeMim() {
-  const ids = new Set(inscritas.map((c) => c.id));
+// Todas as crises do raio, as mais graves primeiro e, na mesma gravidade, as mais perto.
+function noRaio() {
   if (U.lat == null) return [];
   return crises.map((c) => ({ ...c, distancia: distanciaKm(U, c) })).filter((c) => c.distancia <= U.raio)
-    .sort((a, b) => b.severity - a.severity || a.distancia - b.distancia).slice(0, 12).map((c) => ({ ...c, inscrito: ids.has(c.id) }));
+    .sort((a, b) => b.severity - a.severity || a.distancia - b.distancia);
+}
+// As 12 primeiras do raio, mais as inscritas do raio que ficariam de fora delas.
+function pertoDeMim() {
+  const ids = new Set(inscritas.map((c) => c.id));
+  return noRaio().filter((c, i) => i < 12 || ids.has(c.id));
 }
 const etapaOnde = {
   nome: "Onde ajudar", pergunta: "Escolha onde ajudar.", ajuda: "Crises ativas no seu raio, as mais graves primeiro. Inscreva-se em pelo menos uma.",
-  resumo: () => inscritas.length ? `Inscrito(a) em ${inscritas.length} crise${inscritas.length > 1 ? "s" : ""}` : "Nenhuma crise no seu raio agora",
+  resumo: () => resumoOnde(inscritas.length, noRaio().length),
   corpo(c, ok) {
-    const lista = el("ul", { class: "lista" });
     const b = continuar("Continuar", () => true);
-    const desenhar = () => {
-      const perto = pertoDeMim();
-      const minhas = inscritas.map((x) => ({ ...x, inscrito: true, distancia: U.lat != null ? distanciaKm(U, x) : null }));
-      const todas = [...minhas, ...perto.filter((x) => !x.inscrito)];
-      lista.replaceChildren(...(todas.length ? todas.map((k) => el("li", {}, [
-        el("div", { class: "item-texto" }, [
-          el("span", { class: "item-titulo", texto: k.title }),
-          el("span", { class: "item-meta", texto: [k.distancia != null ? `${Math.round(k.distancia)} km` : null, `severidade ${Math.round(k.severity)}`,
-            rotulo(TIPOS, k.crisis_type), k.uf].filter(Boolean).join(" · ") }),
-          k.verificacao === "nao_verificada" ? el("span", { class: "selo selo-nv", texto: "Não verificada" }) : null]),
-        el("button", { type: "button", class: "pilula contorno", "aria-pressed": String(k.inscrito), texto: k.inscrito ? "Inscrito" : "Inscrever-se",
-          onclick: async (e) => {
-            e.currentTarget.disabled = true;
-            const r = await acao(k.inscrito ? "cancelar" : "inscrever", { p: { crisis_id: k.id } });
-            if (!r.ok) { avisar(msg, r.erro); e.currentTarget.disabled = false; return; }
-            await carregarInscricoes(); desenhar();
-          } }),
-      ])) : [el("li", { class: "vazio", texto: `Nenhuma crise ativa a até ${Math.round(U.raio)} km. Aumente o raio ou veja o mapa.` })]));
-      b.textContent = inscritas.length || !todas.length ? "Continuar" : "Continuar sem me inscrever";
+    // A ordem é fixada ao abrir a etapa: inscrever-se muda só o botão, e o item fica onde o dedo tocou.
+    const comDistancia = (x) => ({ ...x, distancia: U.lat != null ? distanciaKm(U, x) : null });
+    const { noRaio: doRaio, fora } = ordemOnde(pertoDeMim(), inscritas.map(comDistancia));
+    const rotuloContinuar = () => { b.textContent = inscritas.length || !(doRaio.length + fora.length) ? "Continuar" : "Continuar sem me inscrever"; };
+    const linha = (k) => {
+      const texto = el("div", { class: "item-texto" }, [
+        el("span", { class: "item-titulo", texto: k.title }),
+        el("span", { class: "item-meta", texto: [k.distancia != null ? `${Math.round(k.distancia)} km` : null, `severidade ${Math.round(k.severity)}`,
+          rotulo(TIPOS, k.crisis_type), k.uf].filter(Boolean).join(" · ") }),
+        k.verificacao === "nao_verificada" ? el("span", { class: "selo selo-nv", texto: "Não verificada" }) : null]);
+      // âncora do erro fixada ao montar: depois do 1º erro, o último filho de texto passaria a ser o próprio p de erro,
+      // e o erro velho ficaria na tela junto do sucesso (ou empilharia outro igual)
+      const ancora = texto.lastElementChild;
+      const botao = el("button", { type: "button", class: "pilula contorno" });
+      const marcar = () => {
+        const oQueFaz = k.inscrito ? "Cancelar inscrição" : "Inscrever-se";
+        botao.textContent = oQueFaz;
+        botao.setAttribute("aria-pressed", String(k.inscrito));
+        botao.setAttribute("aria-label", `${oQueFaz} em ${k.title}`);
+      };
+      marcar();
+      botao.addEventListener("click", async () => {
+        // o erro fica dentro do item, embaixo do texto (um p direto no ul deixaria a lista inválida)
+        const r = await executar(botao, k.inscrito ? "cancelar" : "inscrever", { p: { crisis_id: k.id } }, { perto: ancora });
+        if (!r.ok) return;
+        k.inscrito = !k.inscrito;
+        inscritas = k.inscrito ? [...inscritas, k] : inscritas.filter((x) => x.id !== k.id);
+        marcar(); botao.focus();
+        toast(k.inscrito ? `Inscrição feita em ${k.title}.` : `Inscrição cancelada em ${k.title}.`);
+        rotuloContinuar();
+      });
+      return el("li", {}, [texto, botao]);
     };
-    desenhar();
-    c.append(lista, linhaAcoes(b, el("a", { class: "texto-link seta pequeno", href: "{{ url_for('brasil.mapa') }}", texto: "Ver tudo no mapa" })));
+    c.append(el("ul", { class: "lista" }, doRaio.length ? doRaio.map(linha)
+      : [el("li", { class: "vazio", texto: `Nenhuma crise ativa a até ${Math.round(U.raio)} km. Aumente o raio ou veja o mapa.` })]));
+    if (fora.length) {
+      c.append(el("h3", { style: "font-size:15px;color:var(--tinta-2);margin-top:16px", texto: "Suas inscrições fora do raio" }),
+        el("ul", { class: "lista" }, fora.map(linha)));
+    }
+    c.append(linhaAcoes(b, el("a", { class: "texto-link seta pequeno", href: "{{ url_for('brasil.mapa') }}", texto: "Ver tudo no mapa" })));
+    rotuloContinuar();
     b.addEventListener("click", ok);
   },
 };
 
 // ---------- etapa 5: convites ----------
-const pendentes = () => convites.filter((k) => k.status === "selected");
+const pendentes = () => convites.filter(convitePendente);
+const campanhaAtiva = (k) => (k.campanha_status ?? "active") === "active";
 const etapaConvites = {
   nome: "Convites de ONGs", pergunta: "Responda aos convites.", ajuda: "Aceite ou recuse cada um. A ONG vê sua resposta na hora.",
   resumo: () => { const a = convites.filter((k) => k.status === "confirmed").length; return convites.length ? `${a} aceito${a === 1 ? "" : "s"} · ${pendentes().length} esperando você` : "Nenhum convite ainda"; },
   corpo(c, ok) {
     const lista = el("ul", { class: "lista" });
     const b = continuar("Concluir", () => !pendentes().length);
+    const classes = { abrir: "texto-link pequeno", confirmar: "pilula", cancelar: "texto-link pequeno" };
+    const acoesDoConvite = (k) => {
+      if (!campanhaAtiva(k)) return el("span", { class: "selo closed", texto: "Campanha encerrada" });
+      if (k.status === "selected") {
+        const aceitar = el("button", { type: "button", class: "pilula contorno", texto: "Aceitar", "aria-label": `Aceitar convite de ${k.title}` });
+        aceitar.addEventListener("click", async () => {
+          aceitar.disabled = true;
+          const erro = await responder(k, "confirmed");
+          if (erro) { aceitar.disabled = false; erroPerto(aceitar.closest(".acoes"), erro); }
+        });
+        const recusar = comConfirmacao({ rotulo: "Recusar", aviso: "A ONG vê na hora que você recusou.", confirmar: "Recusar convite",
+          fazendo: "Recusando…", fazer: () => responder(k, "declined"), classes, nomes: { abrir: `Recusar convite de ${k.title}` } });
+        return el("div", { class: "acoes" }, [aceitar, recusar.botao, recusar.caixa]);
+      }
+      const desistir = comConfirmacao({ rotulo: "Não posso mais ir", aviso: "A ONG vê na hora que você desistiu.", confirmar: "Desistir",
+        fazendo: "Desistindo…", fazer: () => responder(k, "declined"), classes, nomes: { abrir: `Não posso mais ir: ${k.title}` } });
+      return el("div", { class: "acoes" }, [el("span", { class: "selo confirmed", texto: "Aceito" }), desistir.botao, desistir.caixa]);
+    };
     const desenhar = () => {
       const ativos = convites.filter((k) => k.status !== "declined");
       lista.replaceChildren(...(ativos.length ? ativos.map((k) => el("li", {}, [
         el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: k.title }),
-          el("span", { class: "item-meta", texto: `${k.org_name || "ONG"} · ${k.crisis_title || ""} · urgência ${k.urgency}` })]),
-        k.status === "selected" ? el("div", { class: "acoes" }, [
-          el("button", { type: "button", class: "pilula contorno", texto: "Aceitar", onclick: () => responder(k, "confirmed") }),
-          el("button", { type: "button", class: "texto-link pequeno", texto: "Recusar", onclick: () => responder(k, "declined") })])
-          : el("span", { class: "selo confirmed", texto: "Aceito" }),
+          el("span", { class: "item-meta", texto: metaConvite(k) })]),
+        acoesDoConvite(k),
       ])) : [el("li", { class: "vazio", texto: "Quando uma ONG chamar você, o convite aparece aqui e no Telegram." })]));
       b.disabled = pendentes().length > 0;
     };
+    // Devolve a mensagem de erro, ou nada quando deu certo (a caixa de confirmação mostra o erro dentro dela).
     async function responder(k, status) {
       const r = await acao("responder_convite", { p: { cv_id: k.cv_id }, corpo: { status } });
-      if (!r.ok) return avisar(msg, r.erro);
-      k.status = status; toast(status === "confirmed" ? "Convite aceito." : "Convite recusado.");
+      if (!r.ok) return r.erro;
+      const desistiu = k.status === "confirmed" && status === "declined";
+      k.status = status;
+      toast(desistiu ? "Você saiu da campanha." : status === "confirmed" ? "Convite aceito." : "Convite recusado.");
       marcarConvites(pendentes().length);
       desenhar();
+      // o botão tocado saiu com a lista redesenhada: o foco vai para o Concluir (ou o título da etapa, se ele está desligado)
+      (b.disabled ? c.closest(".etapa")?.querySelector("h2") : b)?.focus();
     }
     desenhar();
     c.append(lista, linhaAcoes(b));
@@ -206,21 +275,31 @@ if (U.papel === "volunteer") {
   if (skills.length) feitas.push(1);
   if (inscritas.length || (U.lat != null && !pertoDeMim().length)) feitas.push(3);
   if (!pendentes().length) feitas.push(4);
-  const nome = (U.name || "").split(" ")[0];
-  checklist($("etapas"), {
-    titulo: feitas.length === 5 ? `Tudo pronto${nome ? ", " + nome : ""}.` : "Comece por aqui.",
+  // O título acompanha as etapas feitas: muda para "Tudo pronto" quando a última termina (etapas.js lê a cada render).
+  let ck;
+  ck = checklist($("etapas"), {
+    get titulo() { return tituloComecar(ck ? ck.feitas.size : feitas.length, 5, primeiroNome()); },
     sub: "Cinco passos curtos e você está pronto para ajudar onde faz mais diferença.",
     etapas: [etapaLocal, etapaHabilidades, etapaAlcance, etapaOnde, etapaConvites],
     inicio: { feitas },
     final: () => el("section", { class: "final" }, [
-      el("h2", { texto: `Tudo pronto${nome ? ", " + nome : ""}.` }),
+      el("h2", { texto: tituloComecar(5, 5, primeiroNome()) }),
       el("p", { texto: inscritas.length ? `Você está inscrito(a) em ${inscritas.length} crise${inscritas.length > 1 ? "s" : ""}. Avisamos quando uma ONG chamar você.` : "Avisamos quando uma ONG chamar você." }),
       linhaAcoes(el("a", { class: "pilula", href: "{{ url_for('brasil.mapa') }}", texto: "Abrir o mapa" }),
         el("button", { type: "button", class: "texto-link seta", texto: "Conversar com o assistente", onclick: () => { $("ajuda").open = true; $("ajuda").scrollIntoView({ behavior: "smooth" }); } }))]),
   });
+  const nome = primeiroNome();
   montarChat($("chat"), { saudacao: `Olá${nome ? ", " + nome : ""}! Posso indicar crises compatíveis com suas habilidades e sua localização. O que você quer saber?` });
   $("copiar")?.addEventListener("click", async (e) => {
-    try { await navigator.clipboard.writeText(U.link_code); e.currentTarget.textContent = "Copiado"; } catch { /* sem área de transferência */ }
+    const b = e.currentTarget;  // depois do await, e.currentTarget já é null
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("sem área de transferência");  // http ou navegador sem permissão
+      await navigator.clipboard.writeText(U.link_code);
+      b.textContent = "Copiado";
+    } catch {
+      getSelection().selectAllChildren($("codigo-telegram"));
+      toast(`Copie o código: ${U.link_code}`);
+    }
   });
 } else {
   // ONG: só os dados e a localização (usada para achar crises perto)

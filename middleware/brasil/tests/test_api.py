@@ -179,6 +179,53 @@ def test_ac_009_1_inscrever_e_cancelar(api):
     assert cli.get(f"/brasil/usuarios/{uid}/inscricoes", headers=como(uid)).json() == []
 
 
+def _admin_descarta(cli, crise_id):
+    admin = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    r = cli.put(f"/brasil/crises/{crise_id}/verificacao", json={"acao": "descartar"}, headers=como(admin))
+    assert r.status_code == 200 and r.json()["verificacao"] == "descartada"
+
+
+def test_m1_7_inscricao_em_crise_que_saiu_do_mapa_e_recusada(api):
+    """M1-7: o popup aberto há tempo não inscreve numa notícia descartada nem numa crise vencida (409); a ativa e o
+    id que não existe continuam como antes. A inscrição feita antes do descarte some do perfil, e o cancelamento vale."""
+    from middleware.brasil import db
+    cli, rotas = api
+    uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
+    ong = cli.post("/brasil/dev/usuario/ong").json()["id"]
+    ingestao.executar(rotas.CFG, fontes={"noticias": lambda: [
+        ev("not-1", -30.03, -51.22, fonte="noticias", verificacao="nao_verificada"),
+        ev("not-2", -30.03, -51.22, fonte="noticias", verificacao="nao_verificada"),
+    ], "cemaden": lambda: [ev("cemaden-1", -30.03, -51.22), ev("cemaden-velha", -29.7, -53.8)]})
+    conn = db.conectar(rotas.CFG)
+    conn.execute("UPDATE crises SET expira_em=? WHERE id='cemaden-velha'",
+                 ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds"),))
+    conn.commit()
+    conn.close()
+
+    assert cli.post("/brasil/crises/not-2/inscrever", headers=como(uid)).status_code == 200  # antes do descarte
+    _admin_descarta(cli, "not-1")
+    _admin_descarta(cli, "not-2")
+    for crise in ("not-1", "cemaden-velha"):
+        for quem in (uid, ong):  # Inscrever-se da voluntária e Apoiar crise da ONG
+            r = cli.post(f"/brasil/crises/{crise}/inscrever", headers=como(quem))
+            assert r.status_code == 409 and r.json()["detail"] == "Esta crise não está mais ativa.", (crise, quem)
+    assert cli.post("/brasil/crises/cemaden-1/inscrever", headers=como(uid)).status_code == 200
+    assert cli.post("/brasil/crises/nao-existe/inscrever", headers=como(uid)).status_code == 404
+    assert [i["id"] for i in cli.get(f"/brasil/usuarios/{uid}/inscricoes", headers=como(uid)).json()] == ["cemaden-1"]
+    assert cli.post("/brasil/crises/not-2/cancelar", headers=como(uid)).status_code == 200
+
+
+def test_v1_3_inscricoes_trazem_a_verificacao(api):
+    """V1-3: a notícia não verificada mantém o selo depois da inscrição (o Começar usa o objeto das inscrições)."""
+    cli, rotas = api
+    uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
+    ingestao.executar(rotas.CFG, fontes={"noticias": lambda: [
+        ev("not-1", -30.03, -51.22, fonte="noticias", verificacao="nao_verificada")]})
+    assert cli.post("/brasil/crises/not-1/inscrever", headers=como(uid)).status_code == 200
+    [i] = cli.get(f"/brasil/usuarios/{uid}/inscricoes", headers=como(uid)).json()
+    assert i["verificacao"] == "nao_verificada" and i["source"] == "noticias"
+
+
 def test_fr009_admin_nao_se_inscreve(api):
     cli, rotas = api
     uid = cli.post("/brasil/dev/usuario/admin").json()["id"]
@@ -191,7 +238,7 @@ def test_ac_010_1_localizacao_fora_do_brasil_e_recusada(api):
     cli, _ = api
     uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
     r = cli.put(f"/brasil/usuarios/{uid}", json={"lat": -34.6, "lon": -58.38}, headers=como(uid))
-    assert r.status_code == 422 and r.json()["detail"] == "A localização precisa estar no Brasil"
+    assert r.status_code == 422 and r.json()["detail"] == "Não achamos o município deste ponto. Confira o local."
     assert cli.get(f"/brasil/usuarios/{uid}", headers=como(uid)).json()["lat"] == pytest.approx(-30.0346)
 
 
@@ -200,3 +247,41 @@ def test_fr010_perfil_salva_habilidades_e_local_no_brasil(api):
     uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
     u = cli.put(f"/brasil/usuarios/{uid}", json={"lat": -3.73, "lon": -38.52, "skills": ["resgate", " "], "radius_km": 50}, headers=como(uid)).json()
     assert u["skills"] == ["resgate"] and u["radius_km"] == 50 and u["link_code"]
+
+
+def test_v1_6_perfil_confere_nome_e_telefone(api):
+    """V1-6: nome de 2 a 200 letras (espaços a mais saem) e telefone até 40 caracteres, só números, espaços e + ( ) - ."""
+    cli, _ = api
+    uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
+    put = lambda corpo: cli.put(f"/brasil/usuarios/{uid}", json=corpo, headers=como(uid))
+    for nome in ("", "   ", "a", "x" * 201):
+        r = put({"name": nome})
+        assert r.status_code == 422 and r.json()["detail"] == "Informe seu nome (2 a 200 letras).", nome
+    for tel in ("abc", "9" * 41):
+        r = put({"phone": tel})
+        assert r.status_code == 422 and r.json()["detail"].startswith("Telefone: use até 40 caracteres"), tel
+    assert cli.get(f"/brasil/usuarios/{uid}", headers=como(uid)).json()["name"] == "Voluntária de Teste"
+    assert put({"name": "  Maria   da  Silva ", "phone": "+55 51 99999-0000"}).json()["name"] == "Maria da Silva"
+    u = put({"phone": ""}).json()
+    assert u["phone"] == "" and u["name"] == "Maria da Silva"
+
+
+def test_v1_19_habilidades_sem_repetir_pela_mesma_chave(api):
+    """V1-19: 'logística', 'Logística' e ' logistica ' são a mesma habilidade; fica a primeira grafia."""
+    cli, _ = api
+    uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
+    u = cli.put(f"/brasil/usuarios/{uid}", json={"skills": ["logística", "Logística", " logistica ", "resgate"]},
+                headers=como(uid)).json()
+    assert u["skills"] == ["logística", "resgate"]
+
+
+def test_v1_7_perfil_traz_o_municipio_do_ponto(api):
+    """V1-7: GET e PUT do perfil trazem o município e a UF do ponto salvo, para a tela mostrar."""
+    cli, _ = api
+    uid = cli.post("/brasil/dev/usuario/voluntario").json()["id"]
+    u = cli.get(f"/brasil/usuarios/{uid}", headers=como(uid)).json()
+    assert (u["municipio"], u["uf"]) == ("Porto Alegre", "RS")
+    u = cli.put(f"/brasil/usuarios/{uid}", json={"lat": -30.03, "lon": -51.22}, headers=como(uid)).json()
+    assert (u["municipio"], u["uf"]) == ("Porto Alegre", "RS")
+    u = cli.put(f"/brasil/usuarios/{uid}", json={"lat": -3.73, "lon": -38.52}, headers=como(uid)).json()
+    assert (u["municipio"], u["uf"]) == ("Fortaleza", "CE")

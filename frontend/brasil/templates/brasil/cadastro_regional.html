@@ -18,10 +18,16 @@
       <label>E-mail <input type="email" name="email" required autocomplete="email" value="{{ f.get('email', '') }}"></label>
       <label>Telefone (opcional) <input type="tel" name="telefone" maxlength="40" autocomplete="tel" inputmode="tel" value="{{ f.get('telefone', '') }}"></label>
       <label>Órgão em que trabalha <input name="orgao" required minlength="2" maxlength="200" autocomplete="organization" placeholder="ex.: Defesa Civil de Canoas" value="{{ f.get('orgao', '') }}"></label>
-      <label>Senha (mínimo 8 caracteres) <input type="password" name="senha" required minlength="8" autocomplete="new-password"></label>
+      <label>Senha (mínimo 8 caracteres) <input type="password" name="senha" required minlength="8" maxlength="200" autocomplete="new-password"></label>
       <button class="botao botao-primario" type="submit">Criar conta</button>
     </form>
     <p class="dica">Já tem conta? <a class="texto-link pequeno seta" href="{{ url_for('brasil.entrar') }}">Entrar</a></p>
   </main>
+<script type="module">
+import { protegerEnvio } from "{{ url_for('brasil.static', filename='formulario.js') }}";
+protegerEnvio(document.querySelector("main form"), { enviando: "Criando conta…",
+  semRede: "Sem conexão. Seus dados continuam aqui; toque em Criar conta quando a internet voltar.",
+  voltou: "A internet voltou. Toque em Criar conta." });
+</script>
 </body>
 </html>

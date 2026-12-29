@@ -13,7 +13,7 @@
     <p class="vazio">Crises brasileiras de INPE, CEMADEN, INMET, notícias de fontes confiáveis e fontes globais filtradas para o Brasil.</p>
     <form class="form" method="post">
       {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
-      <label>E-mail <input type="email" name="email" required autocomplete="email"></label>
+      <label>E-mail <input type="email" name="email" required autocomplete="email" value="{{ f.get('email', '') }}"></label>
       <label>Senha <input type="password" name="senha" required autocomplete="current-password"></label>
       <button class="botao botao-primario" type="submit">Entrar</button>
     </form>
@@ -37,5 +37,11 @@
     </div>
     {% endif %}
   </main>
+<script type="module">
+import { protegerEnvio } from "{{ url_for('brasil.static', filename='formulario.js') }}";
+protegerEnvio(document.querySelector("main form"), { enviando: "Entrando…",
+  semRede: "Sem conexão. Seus dados continuam aqui; toque em Entrar quando a internet voltar.",
+  voltou: "A internet voltou. Toque em Entrar." });
+</script>
 </body>
 </html>

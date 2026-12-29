@@ -5,6 +5,7 @@ import re
 import secrets
 import sqlite3
 import string
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, ingestao, inteligencia, malha,
                noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
 from .acesso import Acesso
+from .assistentes import _norm
 from .config import carregar
 
 CFG = carregar()  # falha rápido na subida da API se a configuração for inválida
@@ -117,7 +119,7 @@ def login(d: Login):
     try:
         r = conn.execute("SELECT id FROM users WHERE email=? AND password_hash=?", (d.email.strip().lower(), _hash(d.senha))).fetchone()
         if not r:
-            raise HTTPException(401, "E-mail ou senha inválidos")
+            raise HTTPException(401, "E-mail ou senha inválidos.")
         return _usuario(conn, r["id"])
     finally:
         conn.close()
@@ -138,7 +140,7 @@ def _criar_conta(conn, d: Cadastro, papel: str) -> int:
     """Insere o usuário com o papel fixado pela rota (nunca pelo corpo); não faz commit."""
     email = d.email.strip().lower()
     if not EMAIL.match(email):
-        raise HTTPException(422, "Informe um e-mail válido")
+        raise HTTPException(422, "Informe um e-mail válido.")
     if conn.execute("SELECT 1 FROM users WHERE lower(email)=?", (email,)).fetchone():
         raise HTTPException(409, EMAIL_REPETIDO)
     try:
@@ -209,12 +211,22 @@ if CFG.dev_login:  # fora do modo de desenvolvimento a rota nem existe (404)
     router.post("/dev/usuario/{perfil}")(dev_usuario)
 
 
+def _com_local(d: dict) -> dict:
+    """O perfil com o município e a UF do ponto salvo, calculados na hora (sem coluna nova): a tela mostra onde a pessoa
+    ficou, para conferir. Mesma tolerância do no_brasil (ponto de pessoa no litoral). Sem local, None."""
+    cod = None
+    if d.get("lat") is not None and d.get("lon") is not None and (d["lat"], d["lon"]) != (0, 0):
+        cod = malha.carregar().municipio_em(d["lat"], d["lon"], malha.KM_COSTA)
+    info = (malha.carregar().info(cod) or {}) if cod is not None else {}
+    return {**d, "municipio": info.get("nome"), "uf": info.get("uf")}
+
+
 @router.get("/usuarios/{uid}")
 def obter_usuario(uid: int, u: dict = Depends(ACESSO.identidade)):
     ACESSO.proprio(u, uid)
     conn = db.conectar(CFG)
     try:
-        return _usuario(conn, uid)
+        return _com_local(_usuario(conn, uid))
     finally:
         conn.close()
 
@@ -230,20 +242,41 @@ class Perfil(BaseModel):
     available: bool | None = None
 
 
+TELEFONE = re.compile(r"^[0-9+()\s.-]*$")
+
+
+def _sem_repetir(itens: list[str]) -> list[str]:
+    """Habilidades e idiomas sem repetição pela mesma chave (sem acento, minúscula), com a primeira grafia."""
+    vistos, saida = set(), []
+    for s in (s.strip() for s in itens):
+        if s and _norm(s) not in vistos:
+            vistos.add(_norm(s))
+            saida.append(s)
+    return saida
+
+
 @router.put("/usuarios/{uid}")
 def atualizar_usuario(uid: int, p: Perfil, u: dict = Depends(ACESSO.identidade)):
-    """FR-010: a localização precisa estar dentro do Brasil."""
+    """FR-010: a localização precisa estar dentro do Brasil. Nome e telefone com as regras do cadastro."""
     ACESSO.proprio(u, uid)
     dados = p.model_dump(exclude_none=True)
+    if "name" in dados:
+        dados["name"] = " ".join(dados["name"].split())
+        if not 2 <= len(dados["name"]) <= 200:
+            raise HTTPException(422, "Informe seu nome (2 a 200 letras).")
+    if "phone" in dados:
+        dados["phone"] = dados["phone"].strip()
+        if len(dados["phone"]) > 40 or not TELEFONE.match(dados["phone"]):
+            raise HTTPException(422, "Telefone: use até 40 caracteres, só números, espaços e + ( ) - .")
     if ("lat" in dados) != ("lon" in dados):
         raise HTTPException(422, "Informe latitude e longitude juntas")
     if "lat" in dados and not malha.carregar().no_brasil(dados["lat"], dados["lon"]):
-        raise HTTPException(422, "A localização precisa estar no Brasil")
+        raise HTTPException(422, "Não achamos o município deste ponto. Confira o local.")
     if "radius_km" in dados and not (1 <= dados["radius_km"] <= 5000):
         raise HTTPException(422, "O raio precisa estar entre 1 e 5000 km")
     for k in ("skills", "languages"):
         if k in dados:
-            dados[k] = json.dumps([s.strip() for s in dados[k] if s.strip()], ensure_ascii=False)
+            dados[k] = json.dumps(_sem_repetir(dados[k]), ensure_ascii=False)
     conn = db.conectar(CFG)
     try:
         _usuario(conn, uid)
@@ -251,7 +284,7 @@ def atualizar_usuario(uid: int, p: Perfil, u: dict = Depends(ACESSO.identidade))
             for campo, valor in dados.items():
                 conn.execute(ATUALIZAR_USUARIO[campo], (valor, uid))
             conn.commit()
-        return _usuario(conn, uid)
+        return _com_local(_usuario(conn, uid))
     finally:
         conn.close()
 
@@ -266,13 +299,28 @@ def listar_crises(sev_min: float = 0, uf: str = "", tipo: str = "", fonte: str =
                             verificacao=verificacao, q=q, limite=limite)
 
 
+def _agora() -> str:
+    return ingestao.iso(datetime.now(timezone.utc))
+
+
+def _crise_ativa(conn, crise_id: str) -> bool:
+    """A regra de crise ativa da listagem (ingestao.crises_ativas): sem validade ou com validade no futuro, e não
+    descartada. A mesma condição está em inscricoes()."""
+    return conn.execute("""SELECT 1 FROM crises c WHERE c.id=?
+                           AND (c.expira_em IS NULL OR c.expira_em > ?) AND c.verificacao != 'descartada'""",
+                        (crise_id, _agora())).fetchone() is not None
+
+
 @router.post("/crises/{crisis_id}/inscrever")
 def inscrever(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org"))):
-    """FR-009: voluntário ou ONG se inscreve numa crise BR."""
+    """FR-009: voluntário ou ONG se inscreve numa crise BR que ainda está no mapa (o popup pode ter ficado aberto
+    depois de a crise vencer ou de o admin descartar a notícia). Cancelar continua valendo para qualquer crise."""
     conn = db.conectar(CFG)
     try:
         if not conn.execute("SELECT 1 FROM crises WHERE id=?", (crisis_id,)).fetchone():
             raise HTTPException(404, "Crise não encontrada")
+        if not _crise_ativa(conn, crisis_id):
+            raise HTTPException(409, "Esta crise não está mais ativa.")
         conn.execute("INSERT OR IGNORE INTO crisis_associations (crisis_id, user_id, role) VALUES (?,?,?)",
                      (crisis_id, u["id"], u["role"]))
         conn.commit()
@@ -296,11 +344,13 @@ def cancelar(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org"))
 def inscricoes(uid: int, u: dict = Depends(ACESSO.identidade)):
     ACESSO.proprio(u, uid)
     conn = db.conectar(CFG)
-    try:
+    try:  # só as crises que ainda estão no mapa; a verificação leva o selo de notícia não verificada à tela
         return [dict(r) for r in conn.execute(
-            """SELECT c.id, c.title, c.severity, c.crisis_type, c.uf, c.lat, c.lon, a.created_at
-               FROM crisis_associations a JOIN crises c ON c.id=a.crisis_id WHERE a.user_id=? ORDER BY a.created_at DESC""",
-            (uid,))]
+            """SELECT c.id, c.title, c.severity, c.crisis_type, c.uf, c.lat, c.lon, c.verificacao, c.source, a.created_at
+               FROM crisis_associations a JOIN crises c ON c.id=a.crisis_id
+               WHERE a.user_id=? AND (c.expira_em IS NULL OR c.expira_em > ?) AND c.verificacao != 'descartada'
+               ORDER BY a.created_at DESC""",
+            (uid, _agora()))]
     finally:
         conn.close()
 
