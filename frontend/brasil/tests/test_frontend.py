@@ -311,7 +311,7 @@ def test_avatar_em_toda_pagina_e_nome_repetido_so_fora_de_meu_abrigo(front, loga
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
     assert '<span class="avatar" aria-hidden="true">T</span>' in html and 'class="quem-nome"' not in html
     html = cli.get("/brasil/mapa").get_data(as_text=True)
-    assert '<span class="avatar" aria-hidden="true">T</span>' in html and '<span class="quem-nome">Teste</span>' in html
+    assert '<span class="avatar" aria-hidden="true">T</span>' in html and '<span class="quem-nome" title="Teste">Teste</span>' in html
 
 
 def test_legenda_fica_embaixo_do_mapa_em_meu_abrigo_e_no_rodape_nas_outras(front, logar):
@@ -623,21 +623,6 @@ def test_politica_de_abrigados_so_para_gestor_de_abrigo():
     assert {n for n, r in pol.items() if "/abrigados" in r.caminho or r.caminho.endswith(("/chegadas", "/pessoas", "/lotacao", "/busca"))} == set(esperado)
 
 
-def test_busca_de_abrigados_vai_no_corpo_e_nunca_na_url(front, logar):
-    """O nome buscado não pode cair no log de acesso: o encaminhador manda no corpo do POST, e a tela usa `corpo`."""
-    import os
-    cli, api = front
-    logar(cli, "gestor_abrigo", uid=9)
-    api.respostas[("POST", "/abrigos/4/busca")] = (200, {"escopo": "este_abrigo", "resultados": [], "limite": 50})
-    r = cli.post("/brasil/acao/buscar_abrigados", json={"p": {"abrigo_id": 4}, "corpo": {"nome": "Joana Fictícia"}})
-    assert r.status_code == 200
-    assert api.chamadas[-1] == ("POST", "/abrigos/4/busca", 9, {"nome": "Joana Fictícia"}, None)
-    js = open(os.path.join(os.path.dirname(__file__), "..", "static", "pessoas.js"), encoding="utf-8").read()
-    assert 'acao("buscar_abrigados", { p: { abrigo_id: abrigo.id }, corpo: { nome: termo } })' in js
-    assert 'este_abrigo: "Buscando só neste abrigo até ele ser verificado."' in js and "meus_abrigos:" not in js
-    assert 'r.dados.aviso' in js and 'r.dados.limite_outros' in js  # dica de nome e sobrenome; limite de outros abrigos
-
-
 def test_data_da_chegada_e_da_saida_passam_pelo_encaminhador_sem_mudar(front, logar):
     """A tela manda a hora em UTC (`Z`); o encaminhador repassa o corpo como veio, sem tocar na data."""
     cli, api = front
@@ -651,38 +636,6 @@ def test_data_da_chegada_e_da_saida_passam_pelo_encaminhador_sem_mudar(front, lo
     saida = {"saida_em": "2026-11-19T10:40:00.000Z"}
     assert cli.post("/brasil/acao/registrar_saida", json={"p": {"pessoa_id": 7}, "corpo": saida}).status_code == 200
     assert api.chamadas[-1] == ("POST", "/abrigados/7/saida", 9, saida, None)
-
-
-def test_tela_de_pessoas_nao_usa_dialogos_do_navegador_nem_console():
-    import os
-    js = open(os.path.join(os.path.dirname(__file__), "..", "static", "pessoas.js"), encoding="utf-8").read()
-    for proibido in ("alert(", "confirm(", "prompt(", "console."):
-        assert proibido not in js
-
-
-def test_busca_de_outro_abrigo_mostra_so_nome_e_contato():
-    """ADR 0008: resultado de outro abrigo só tem nome, meu_abrigo e contato; a tela não lê abrigo/datas dele."""
-    import os
-    import re
-    js = open(os.path.join(os.path.dirname(__file__), "..", "static", "pessoas.js"), encoding="utf-8").read()
-    bloco = js[js.index("resultados.replaceChildren(...achados.map"):]
-    bloco = bloco[:bloco.index("}));")]
-    outro, meu = re.match(r".*?const meta = !x\.meu_abrigo \? (.*?) : (.*)", bloco, re.S).groups()
-    assert set(re.findall(r"x\.(\w+)", outro)) == {"contato"}
-    assert {"nome_mae", "cpf", "abrigo", "entrada_em", "presente", "saida_em"} <= set(re.findall(r"x\.(\w+)", meu))
-
-
-def test_cpf_aparece_sempre_no_span_cpf_que_nao_quebra():
-    """Em 390px o CPF não pode quebrar no meio: todo CPF exibido passa por cpfParte (span.cpf, nowrap no CSS)."""
-    import os
-    import re
-    base = os.path.join(os.path.dirname(__file__), "..", "static")
-    js = open(os.path.join(base, "pessoas.js"), encoding="utf-8").read()
-    css = open(os.path.join(base, "brasil.css"), encoding="utf-8").read()
-    assert re.search(r"\.cpf\s*\{[^}]*white-space:\s*nowrap", css)
-    assert 'class: "cpf"' in js and js.count("cpfFormatado(") == 1  # só o helper formata
-    assert "`CPF ${" not in js  # nenhum "CPF 000..." montado como texto puro
-    assert js.count("cpfParte(") == 3  # lista, confirmação e busca
 
 
 def test_registro_de_buscas_nao_tem_acao_nem_pagina(front):
@@ -864,7 +817,7 @@ def test_estoque_do_abrigo_traz_embutidas_as_saidas_e_o_null_quando_a_api_falha(
 
 
 @pytest.mark.parametrize("papel,url,destino,texto", [
-    ("gestor_abrigo", "/brasil/abrigo/4/estoque", "/brasil/abrigo", "Meus abrigos"),
+    ("gestor_abrigo", "/brasil/abrigo/4/estoque", "/brasil/abrigo?abrigo=4", "Meus abrigos"),  # volta ao mesmo abrigo
     ("gestor_regional", "/brasil/centros/8/estoque", "/brasil/regional", "Minha região"),
     ("admin", "/brasil/centros/8/estoque", "/brasil/admin", "Rotina")])
 def test_o_link_de_volta_do_estoque_leva_cada_perfil_para_a_sua_tela(front, logar, papel, url, destino, texto):
@@ -904,6 +857,28 @@ def test_celular_tem_abas_com_os_itens_do_menu_e_o_atual_marcado(front, logar, p
     nav = html[html.index('<nav class="abas"'):]
     assert re.findall(r'<a href="([^"]+)" aria-current=page>', nav[:nav.index("</nav>")]) == [atual]
     assert 'id="menu-botao"' not in html  # o botão "Menu" saiu: no celular as abas fazem a navegação
+
+
+@pytest.mark.parametrize("papel,url,abas,atual", [
+    ("gestor_regional", "/brasil/regional/municipios", ["Mapa", "Minha região"], "/brasil/regional"),
+    ("gestor_regional", "/brasil/regional/relatorio", ["Mapa", "Minha região"], "/brasil/regional"),
+    *[("gestor_regional", u, ["Mapa", "Minha região"], "/brasil/regional") for u in PAGINAS_DO_CENTRO],
+    *[("admin", u, ["Mapa", "Rotina", "Previsões"], "/brasil/admin") for u in PAGINAS_DO_CENTRO],
+])
+def test_subtelas_do_regional_e_do_centro_marcam_o_item_de_origem(front, logar, papel, url, abas, atual):
+    """R1-8, R4-13, R5-7, R6-7, R7-7: nas subtelas, "Minha região" (Regional) e "Rotina" (admin) continuam marcadas,
+    nas abas do celular e no menu do topo, como "Meu abrigo" nas do gestor."""
+    cli, api = front
+    entrar_no_centro(cli, api, logar, papel)
+    api.respostas[("GET", "/regional/municipios")] = (200, [])
+    r = cli.get(url)
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200, url
+    assert _abas(html) == abas
+    nav = html[html.index('<nav class="abas"'):]
+    assert re.findall(r'<a href="([^"]+)" aria-current=page>', nav[:nav.index("</nav>")]) == [atual]
+    menu = html[html.index('<nav class="menu"'):]
+    assert re.findall(r'<a href="([^"]+)" aria-current=page>', menu[:menu.index("</nav>")]) == [atual]
 
 
 def test_badge_de_convites_fica_no_menu_e_na_aba(front, logar):

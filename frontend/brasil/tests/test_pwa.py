@@ -126,8 +126,52 @@ def test_pagina_sem_conexao_abre_sem_login_e_e_igual_para_todos(front, logar):
         s["br_nome"] = "Fulana Sigilosa"
     logado = cli.get("/brasil/offline").get_data(as_text=True)
     assert logado == sem_login  # fica guardada no aparelho: nada da sessão
-    assert "Fulana" not in logado and "/brasil/sair" not in logado and 'class="abas"' not in logado
+    # o script cita /brasil/sair (o bloco do Sair depende só do endereço), mas a página não tem o link de Sair
+    assert "Fulana" not in logado and 'href="/brasil/sair"' not in logado and 'class="abas"' not in logado
     assert api.chamadas == []
+
+
+SAIR_SEM_REDE = ("A saída só termina quando aparecer a tela Entrar. Quando tiver internet, toque em Tentar de novo. "
+                 "Se precisar entregar o aparelho antes, apague os dados deste site.")
+
+
+def test_pagina_sem_conexao_avisa_em_sair_que_a_conta_continua_aberta(front, logar):
+    """Sem rede, o Sair cai na página sem conexão: ela diz que a saída não aconteceu, sem prometer que termina sozinha
+    (PWA-5, R7-V1). O bloco depende só do endereço, então a página continua igual com e sem login."""
+    cli, _ = front
+    html = cli.get("/brasil/offline").get_data(as_text=True)
+    bloco = html[html.rindex("<section", 0, html.index('id="offline-sair"')):]
+    bloco = bloco[:bloco.index("</section>")]
+    assert " hidden>" in bloco.split(">", 1)[0] + ">"  # escondido até o script ver que o endereço é /brasil/sair
+    assert "Você ainda não saiu da conta." in bloco and SAIR_SEM_REDE in bloco
+    assert "sozinha" not in bloco
+    script = html[html.index("<script>", html.index('id="offline-sair"')):]
+    assert 'var sair = "/brasil/sair";' in script and "location.pathname === sair" in script
+    assert "setInterval(tentar, 15000)" in script and '"visibilitychange"' in script and "marca.remove()" in script
+    logar(cli, "gestor_abrigo", uid=9)
+    assert cli.get("/brasil/offline").get_data(as_text=True) == html
+
+
+def test_tentar_de_novo_testa_a_rede_antes_de_recarregar(front):
+    """PWA-9: um HEAD (que o SW não atende) antes de recarregar; sem resposta, a hora da tentativa. A página aberta
+    direto vai ao início, e não se recarrega para sempre."""
+    cli, _ = front
+    html = cli.get("/brasil/offline").get_data(as_text=True)
+    assert 'new Intl.DateTimeFormat("pt-BR", { timeStyle: "short" })' in html
+    script = html[html.index("function tentar()"):]
+    assert script.index('fetch(destino, { method: "HEAD", cache: "no-store" })') < script.index("location.reload()")
+    assert "var destino = location.pathname === propria ? inicio : location.href;" in script
+    assert "if (location.pathname === propria) location.assign(inicio); else location.reload();" in script
+    assert '"Ainda sem conexão (tentamos às " + hora.format(new Date()) + ")."' in script
+
+
+def test_csv_pedido_sem_rede_deixa_a_tela_onde_esta():
+    """R5-1: a navegação de um .csv que falha recebe 204, sem a página offline no lugar do relatório e sem guardar nada."""
+    codigo = _ler(ESTATICOS, "sw.js").split("*/", 1)[1]
+    captura = codigo[codigo.index("} catch {"):]
+    captura = captura[:captura.index("})());")]
+    assert 'if (url.pathname.endsWith(".csv")) return new Response(null, { status: 204 });' in captura
+    assert captura.index(".csv") < captura.index("caches.match(OFFLINE)")
 
 
 def _cabeca_do_app(html: str, url: str):

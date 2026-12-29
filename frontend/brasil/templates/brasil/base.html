@@ -21,13 +21,13 @@
       {# os itens vêm de br_nav (frontend/brasil/__init__.py, NAVEGACAO); no celular o menu some e as abas de baixo assumem #}
       <nav class="menu" id="menu" aria-label="Navegação">
         {% for i in br_nav %}
-          <a href="{{ i.href }}" {{ 'aria-current=page' if i.atual }}>{{ i.rotulo }}{% if i.badge %}<span class="badge" id="badge-{{ i.badge }}" data-badge="{{ i.badge }}" hidden></span>{% endif %}</a>
+          <a href="{{ i.href }}" {{ 'aria-current=page' if i.atual }}>{{ i.rotulo }}{% if i.badge %}<span class="badge" id="badge-{{ i.badge }}" data-badge="{{ i.badge }}" aria-hidden="true" hidden></span><span class="so-leitor" data-badge-leitor="{{ i.badge }}" hidden></span>{% endif %}</a>
         {% endfor %}
       </nav>
     </div>
     <div class="quem">
       <button class="icone" type="button" id="alternar-tema" aria-label="Alternar tema claro/escuro" title="Tema claro/escuro">Tema</button>
-      {% if atual != 'brasil.abrigo' %}<span class="quem-nome">{{ br_nome }}</span>{% endif %}
+      {% if atual != 'brasil.abrigo' %}<span class="quem-nome" title="{{ br_nome }}">{{ br_nome }}</span>{% endif %}
       <span class="avatar" aria-hidden="true">{{ br_iniciais }}</span>
       <a href="{{ url_for('brasil.sair') }}">Sair</a>
     </div>
@@ -53,7 +53,7 @@
   {% if br_nav|length > 1 %}
   <nav class="abas" aria-label="Navegação">
     {% for i in br_nav %}
-    <a href="{{ i.href }}" {{ 'aria-current=page' if i.atual }}>{{ icone(i.icone) }}<span class="aba-rotulo">{{ i.rotulo }}</span>{% if i.badge %}<span class="badge" data-badge="{{ i.badge }}" hidden></span>{% endif %}</a>
+    <a href="{{ i.href }}" {{ 'aria-current=page' if i.atual }}>{{ icone(i.icone) }}<span class="aba-rotulo">{{ i.rotulo }}</span>{% if i.badge %}<span class="badge" data-badge="{{ i.badge }}" aria-hidden="true" hidden></span><span class="so-leitor" data-badge-leitor="{{ i.badge }}" hidden></span>{% endif %}</a>
     {% endfor %}
   </nav>
   {% endif %}

@@ -229,3 +229,30 @@ test("AC-015.1 perfil sem localização salva o resto (sem erro de local)", asyn
   await page.click('#form-perfil button[type="submit"]');
   await page.waitForSelector("#msg.ok");
 });
+
+// PWA-1, R7-1, P1-1 (e a parte segura do P1-2): depois de Sair, o Voltar não mostra a tela anterior, nem sem rede.
+// A memória do Voltar (bfcache) fica ligada, como no Edge e no Chrome de verdade (o Playwright a desliga por padrão).
+test("Sair sem rede e Voltar não mostram dado de abrigado", async () => {
+  const nav = await chromium.launch({ ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+  try {
+    const ctx = await nav.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/brasil/dev-login/gestor`);
+    await page.click('a[href$="/pessoas"]');
+    await page.waitForSelector(".pessoa .item-titulo");
+    await page.evaluate(() => navigator.serviceWorker.ready);  // o SW guarda a página sem conexão
+    const nome = (await page.textContent(".pessoa .item-titulo")).trim();
+    assert.ok(nome.length > 0);
+    await ctx.setOffline(true);
+    await page.click('.quem a[href$="/brasil/sair"]');
+    await page.waitForSelector("#offline-sair:not([hidden])");  // "Você ainda não saiu da conta."
+    await page.goBack({ waitUntil: "commit" }).catch(() => null);
+    await page.waitForTimeout(500);
+    assert.ok(!(await page.content()).includes(nome), "o nome do abrigado não volta com o Voltar");
+    await ctx.setOffline(false);
+    await page.goto(`${BASE}/brasil/sair`);
+    assert.match(page.url(), /\/brasil\/entrar$/);
+  } finally {
+    await nav.close();
+  }
+});

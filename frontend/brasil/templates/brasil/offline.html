@@ -14,21 +14,47 @@
     <h1>Sem conexão.</h1>
     <p class="vazio">Não foi possível falar com o Crisis Monitor Brasil agora. Confira a internet do aparelho e tente de novo.</p>
     <p class="vazio">Por segurança, as telas e os dados dos abrigos não ficam guardados neste aparelho: tudo é carregado na hora.</p>
+    <section class="offline-sair" id="offline-sair" hidden>
+      <h2>Você ainda não saiu da conta.</h2>
+      <p>A saída só termina quando aparecer a tela Entrar. Quando tiver internet, toque em Tentar de novo. Se precisar entregar o aparelho antes, apague os dados deste site.</p>
+    </section>
     <div class="acoes">
       <button class="botao botao-primario" type="button" id="tentar-de-novo">Tentar de novo</button>
     </div>
     <p class="vazio" id="offline-estado" role="status" aria-live="polite"></p>
   </main>
   <script>
-    // Tentar de novo recarrega o endereço que a pessoa pediu (aberta direto, vai para o início); a volta da rede tenta sozinha.
+    // Tentar de novo confere a rede (HEAD, que o service worker não atende) e só então recarrega o endereço que a pessoa
+    // pediu (aberta direto, vai para o início); sem resposta, diz a hora da tentativa. A volta da rede tenta sozinha.
+    // Em /brasil/sair a saída ainda não aconteceu: a página diz isso, tira o link da marca (que levaria ao início ainda
+    // na conta) e tenta também a cada 15 s e quando volta a aparecer.
     (function () {
       var propria = {{ url_for('brasil.offline')|tojson }}, inicio = {{ url_for('brasil.inicio')|tojson }};
+      var sair = {{ url_for('brasil.sair')|tojson }};
+      var estado = document.getElementById("offline-estado");
+      var hora = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short" });
+      var tentando = false;
       function tentar() {
-        document.getElementById("offline-estado").textContent = "Tentando de novo…";
-        if (location.pathname === propria) location.assign(inicio); else location.reload();
+        if (tentando) return;
+        tentando = true;
+        estado.textContent = "Tentando de novo…";
+        var destino = location.pathname === propria ? inicio : location.href;
+        fetch(destino, { method: "HEAD", cache: "no-store" }).then(function () {
+          if (location.pathname === propria) location.assign(inicio); else location.reload();
+        }, function () {
+          tentando = false;
+          estado.textContent = "Ainda sem conexão (tentamos às " + hora.format(new Date()) + ").";
+        });
       }
       document.getElementById("tentar-de-novo").addEventListener("click", tentar);
       window.addEventListener("online", tentar);
+      if (location.pathname === sair) {
+        document.getElementById("offline-sair").hidden = false;
+        var marca = document.querySelector(".marca");
+        if (marca) marca.remove();
+        setInterval(tentar, 15000);
+        document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") tentar(); });
+      }
     })();
   </script>
 </body>

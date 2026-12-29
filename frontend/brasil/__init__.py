@@ -84,8 +84,9 @@ NAVEGACAO = {
     "org": [("brasil.ong", "Painel", "painel", ("brasil.ong", "brasil.ong_campanha")),
             ("brasil.ong_nova", "Nova campanha", "nova", ("brasil.ong_nova",))],
     "gestor_abrigo": [("brasil.abrigo", "Meu abrigo", "abrigo", ("brasil.abrigo*",))],
-    "gestor_regional": [("brasil.regional", "Minha região", "regiao", ("brasil.regional",))],
-    "admin": [("brasil.admin", "Rotina", "rotina", ("brasil.admin",)),
+    # as telas de centro abrem a partir do painel do Regional e da Rotina do admin: o item de origem fica marcado
+    "gestor_regional": [("brasil.regional", "Minha região", "regiao", ("brasil.regional*", "brasil.centro_*"))],
+    "admin": [("brasil.admin", "Rotina", "rotina", ("brasil.admin", "brasil.centro_*")),
               ("brasil.previsoes", "Previsões", "previsoes", ("brasil.previsoes",))],
 }
 BADGE_DO_ITEM = {"brasil.minhas_campanhas": "convites"}  # convites pendentes (FR-016)
@@ -104,13 +105,33 @@ def _navegacao(ve_mapa: bool) -> list[dict]:
             for e, r, i, ms in itens]
 
 
+PARTICULAS = {"de", "da", "do", "das", "dos", "e"}
+
+
+def iniciais(nome: str) -> str:
+    """Iniciais do topo: a primeira letra da primeira e da última palavra, sem as partículas ("Maria da Silva" → MS)."""
+    partes = [p for p in (nome or "").split() if p.lower() not in PARTICULAS and p[0].isalpha()]
+    if not partes:
+        return "?"
+    return (partes[0][0] + (partes[-1][0] if len(partes) > 1 else "")).upper()
+
+
 @bp.context_processor
 def contexto():
     nome = session.get("br_nome") or ""
     ve_mapa = session.get("br_role") != "gestor_regional" or bool(session.get("br_regional_confirmado"))
     return {"br_nome": nome, "br_role": session.get("br_role"), "br_ve_mapa": ve_mapa, "br_nav": _navegacao(ve_mapa),
-            "br_papel": NOME_PAPEL.get(session.get("br_role"), ""),
-            "br_iniciais": "".join(p[0] for p in nome.split()[:2]).upper() or "?"}
+            "br_papel": NOME_PAPEL.get(session.get("br_role"), ""), "br_iniciais": iniciais(nome)}
+
+
+@bp.app_template_filter("milhar")
+def milhar(valor) -> str:
+    """Número inteiro com o ponto de milhar do português (12000 → "12.000"); None vira vazio."""
+    if valor is None:
+        return ""
+    if isinstance(valor, int) and not isinstance(valor, bool):
+        return f"{valor:,}".replace(",", ".")
+    return str(valor)
 
 
 # ── entrada ───────────────────────────────────────────────────────────
@@ -127,8 +148,9 @@ def entrar():
         if st == 200:
             _entrar(d)
             return redirect(_destino())
-        erro = d.get("detail", "Não foi possível entrar") if isinstance(d, dict) else "Não foi possível entrar"
-    return render_template("brasil/entrar.html", erro=erro, dev_login=dev_login_ligado())
+        detalhe = d.get("detail") if isinstance(d, dict) else None
+        erro = detalhe if isinstance(detalhe, str) else "Não foi possível entrar."
+    return render_template("brasil/entrar.html", erro=erro, f=request.form, dev_login=dev_login_ligado())
 
 
 def _cadastrar(caminho: str, template: str, extra: dict | None = None):
@@ -180,11 +202,31 @@ def dev_login(perfil):
     return redirect(_destino())
 
 
-@bp.route("/sair")
-def sair():
+def _limpar_sessao():
+    """Tira da sessão só as chaves do Dash Brasil (a sessão do Crisis, se houver, fica)."""
     for k in ("br_user_id", "br_role", "br_nome", "br_regional_confirmado"):
         session.pop(k, None)
-    return redirect(url_for("brasil.entrar"))
+
+
+@bp.route("/sair")
+def sair():
+    """Sai da conta e pede ao navegador que apague o que guardou do site (cache HTTP; o armazenamento fica, D3)."""
+    _limpar_sessao()
+    r = redirect(url_for("brasil.entrar"))
+    r.headers["Clear-Site-Data"] = '"cache"'
+    return r
+
+
+@bp.after_app_request
+def sem_guardar_telas(r):
+    """Telas e respostas do encaminhador não ficam no aparelho (ADR 0006 e 0017): nem no cache HTTP nem na memória do
+    Voltar. Quem já diz como guardar (sw.js e manifesto no-cache, malha.js, CSV no-store, arquivos estáticos) fica como
+    está, e a página sem conexão também, porque o service worker a guarda."""
+    caminho = request.path
+    if (caminho.startswith("/brasil/") and "Cache-Control" not in r.headers and request.endpoint != "brasil.offline"
+            and (r.mimetype == "text/html" or caminho.startswith("/brasil/acao/"))):
+        r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 # ── páginas de erro ───────────────────────────────────────────────────
@@ -217,14 +259,29 @@ def acao(nome):
     if nome.startswith("dev_") and not dev_login_ligado():
         abort(404)
     if "br_user_id" not in session:
-        return jsonify({"detail": "Entre para continuar"}), 401
+        return jsonify({"detail": "Sua sessão terminou. Entre de novo."}), 401
     if not request.is_json:  # formulário de outro site não chega aqui (CSRF)
         return jsonify({"detail": "Envie JSON"}), 415
     try:
         st, d = encaminhar(api(), nome, session.get("br_role"), session["br_user_id"], request.get_json(silent=True) or {})
     except Recusa as r:
         return jsonify({"detail": r.detalhe}), r.status
+    if nome == "salvar_perfil" and st == 200 and isinstance(d, dict):  # o topo mostra o nome novo na próxima tela
+        session["br_nome"] = d.get("org_name") or d.get("name") or session.get("br_nome")
     return jsonify(d), st
+
+
+def _falha_da_api(st: int, item: bool = False):
+    """Tela montada no servidor cuja chamada à API não deu 200. 401 (identidade vencida ou usuário que não existe mais)
+    limpa a sessão e leva a Entrar: o 401 não tem página do app. 403 e 404 são da própria tela; a tela de um item
+    (item=True) dá 404 também no 403, para não revelar que o item de outra pessoa existe (ADR 0005). O resto (API fora
+    do ar, erro dela) é "Algo deu errado", e não "Página não encontrada"."""
+    if st == 401:
+        _limpar_sessao()
+        abort(redirect(url_for("brasil.entrar")))
+    if st in (403, 404):
+        abort(404 if item else st)
+    abort(502)
 
 
 # ── páginas ───────────────────────────────────────────────────────────
@@ -237,11 +294,17 @@ def mapa():
     return render_template("brasil/mapa.html")
 
 
+def _bot_do_telegram() -> str:
+    """Nome do bot no Telegram (TG_BOT_USUARIO, sem o @) para a dica do Começar; vazio se não for um nome válido."""
+    nome = os.environ.get("TG_BOT_USUARIO", "").strip().lstrip("@")
+    return nome if re.fullmatch(r"[A-Za-z0-9_]{5,32}", nome) else ""
+
+
 @bp.route("/perfil")
 @exige_login("volunteer", "org")
 def perfil():
     st, u = como_eu("GET", f"/usuarios/{session['br_user_id']}")
-    return render_template("brasil/perfil.html", u=u if st == 200 else {})
+    return render_template("brasil/perfil.html", u=u if st == 200 else {}, tg_bot=_bot_do_telegram())
 
 
 @bp.route("/chat")
@@ -261,7 +324,9 @@ def minhas_campanhas():
 @exige_login("org")
 def ong():
     st, painel = como_eu("GET", f"/ong/{session['br_user_id']}/painel")
-    return render_template("brasil/ong.html", p=painel if st == 200 else {})
+    if st != 200:  # com a API fora, o painel vazio diria "Tudo em dia"
+        _falha_da_api(st)
+    return render_template("brasil/ong.html", p=painel)
 
 
 @bp.route("/ong/nova")
@@ -281,7 +346,7 @@ def ong_nova():
 def ong_campanha(cid):
     st, c = como_eu("GET", f"/campanhas/{cid}")
     if st != 200:
-        abort(404)
+        _falha_da_api(st, item=True)
     return render_template("brasil/ong_campanha.html", c=c)
 
 
@@ -320,7 +385,7 @@ def abrigo():
 def abrigo_editar(aid):
     st, a = como_eu("GET", f"/abrigos/{aid}")
     if st != 200:
-        abort(404)
+        _falha_da_api(st, item=True)
     return render_template("brasil/abrigo.html", abrigos=[a], criar=True, editar=a, erro=None, dev_login=dev_login_ligado())
 
 
@@ -328,9 +393,11 @@ VOLTAR = {"gestor_abrigo": ("brasil.abrigo", "Meus abrigos"), "gestor_regional":
           "admin": ("brasil.admin", "Rotina")}
 
 
-def _volta() -> dict:
-    """O link de volta das páginas que mais de um papel abre."""
+def _volta(aid: int | None = None) -> dict:
+    """O link de volta das páginas que mais de um papel abre. O gestor volta ao painel do mesmo abrigo (aid)."""
     rota, nome = VOLTAR[session["br_role"]]
+    if session["br_role"] == "gestor_abrigo" and aid is not None:
+        return {"url": url_for(rota, abrigo=aid), "nome": nome}
     return {"url": url_for(rota), "nome": nome}
 
 
@@ -357,7 +424,7 @@ def _pagina_do_estoque(lugar: dict, **extra):
     erro = None if st_e == 200 and st_g == 200 else "Não foi possível carregar o estoque agora. Tente de novo."
     dados = {"abrigo": {"id": aid, "nome": lugar["nome"]}, "estoque": estoque if st_e == 200 else [],
              "grupos": grupos if st_g == 200 else [], "pedidos": _a_caminho(aid), "saidas": _saidas(aid), **extra}
-    return render_template("brasil/estoque.html", a=lugar, dados=dados, erro=erro, volta=_volta())
+    return render_template("brasil/estoque.html", a=lugar, dados=dados, erro=erro, volta=_volta(aid))
 
 
 @bp.route("/abrigo/<int:aid>/estoque")
@@ -366,7 +433,7 @@ def abrigo_estoque(aid):
     """Estoque e necessidades do abrigo (ADR 0007). Abrigo de outro gestor: a API responde 404."""
     st, a = como_eu("GET", f"/abrigos/{aid}")
     if st != 200:
-        abort(404)
+        _falha_da_api(st, item=True)
     return _pagina_do_estoque(a)
 
 
@@ -377,7 +444,7 @@ def abrigo_pessoas(aid):
     A busca vale para todos os abrigos só se este abrigo estiver verificado (ADR 0009)."""
     st, lista = como_eu("GET", "/abrigos")
     if st != 200 or not isinstance(lista, list):
-        abort(st if st in (401, 403, 404) else 502)
+        _falha_da_api(st)
     abrigos = lista
     a = next((x for x in abrigos if x.get("id") == aid), None)
     if a is None:
@@ -389,7 +456,7 @@ def _status_regional() -> dict:
     """O status do Regional na API; guarda na sessão só para o menu mostrar ou não o Mapa (quem decide é a API)."""
     st, eu = como_eu("GET", "/regional/eu")
     if st != 200 or not isinstance(eu, dict):
-        abort(st if st in (401, 403, 404) else 502)
+        _falha_da_api(st)
     session["br_regional_confirmado"] = eu.get("status") == "confirmado"
     return eu
 
@@ -470,7 +537,7 @@ def gere_centros(f):
 def _centro(cid: int) -> dict:
     st, c = como_eu("GET", f"/centros/{cid}")
     if st != 200:
-        abort(404)
+        _falha_da_api(st, item=True)
     return c
 
 
@@ -502,9 +569,10 @@ def admin():
 @exige_login(*PAPEIS_DAS_PREVISOES)
 def previsoes():
     st, r = como_eu("GET", "/previsoes", timeout=120)
-    if st != 200:
-        r = {"dados": [], "texto": r.get("detail", "") if isinstance(r, dict) else "", "avisos": []}
-    return render_template("brasil/previsoes.html", r=r)
+    if st != 200:  # a página fica de pé, com o aviso e sem o detalhe técnico da falha
+        return render_template("brasil/previsoes.html", r={"dados": []},
+                               erro="Não deu para carregar as previsões agora. Tente de novo.")
+    return render_template("brasil/previsoes.html", r=r, erro=None)
 
 
 # ── app instalável (PWA, ADR 0017) ────────────────────────────────────

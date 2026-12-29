@@ -4,7 +4,8 @@
 
    O que este SW faz, e só isto:
    - guarda a página "sem conexão" e o CSS dela na instalação;
-   - em toda navegação vai à rede; só quando a rede falha mostra a página guardada;
+   - em toda navegação vai à rede; só quando a rede falha mostra a página guardada (a navegação para um arquivo .csv
+     que falha recebe 204, e a tela de onde ele foi pedido fica onde está);
    - os arquivos guardados vêm da rede e, sem rede, da cópia guardada.
    O que ele nunca faz: guardar uma tela (HTML) ou uma resposta do encaminhador (/brasil/acao/), porque telas e
    respostas trazem dados de abrigos e de pessoas abrigadas, que não podem ficar no aparelho (ADR 0006). */
@@ -41,6 +42,7 @@ self.addEventListener("fetch", (evento) => {
       try {
         return (await evento.preloadResponse) || (await fetch(pedido));
       } catch {
+        if (url.pathname.endsWith(".csv")) return new Response(null, { status: 204 });
         return (await caches.match(OFFLINE)) || Response.error();
       }
     })());
