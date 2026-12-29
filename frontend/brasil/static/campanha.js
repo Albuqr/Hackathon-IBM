@@ -47,3 +47,16 @@ export function cobertura(habilidades, pessoas) {
 
 // Os recomendados já vêm marcados até a meta (na ordem do matching).
 export const preSelecionar = (ranking, meta) => ranking.slice(0, Math.max(0, meta)).map((m) => m.volunteer_id);
+
+// Quem a busca livre da etapa Convidar não oferece: quem já está marcado e quem já tem linha no ranking (desmarcado,
+// volta a ser marcado na própria linha). Assim ninguém aparece duas vezes nem conta em dobro na cobertura.
+export const jaNaLista = (ranking, conv) => new Set([...ranking.map((m) => m.volunteer_id), ...conv]);
+
+// A pessoa achada na busca vira uma linha como as do ranking: as habilidades dela que o plano pede (sem acento nem
+// maiúscula, como na cobertura) aparecem nos motivos.
+export function extraDaBusca(v, habilidades) {
+  const plano = new Set(habilidades.map(semAcento));
+  const skills = v.skills || [];
+  return { volunteer_id: v.id, name: v.name, distancia_km: v.distancia_km, skills,
+    habilidades_comuns: skills.filter((s) => plano.has(semAcento(s))), score: null };
+}

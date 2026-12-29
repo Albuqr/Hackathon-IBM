@@ -2,7 +2,7 @@
 {% block titulo %}Minhas campanhas · Crisis Monitor Brasil{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina">
-  <div class="abertura"><h1>Minhas campanhas</h1>
+  <div class="abertura"><h1 id="t-camp" tabindex="-1">Minhas campanhas</h1>
     <p>Convites de ONGs para campanhas em crises brasileiras. Aceite ou recuse cada um.</p></div>
   <p class="aviso" id="msg" role="status" hidden></p>
   <ul class="lista grade-cartoes" id="lista"><li class="vazio">Carregando…</li></ul>
@@ -10,26 +10,70 @@
 {% endblock %}
 {% block scripts %}
 <script type="module">
-import { el, acao, avisar, rotulo, CONVITE, URGENCIA, marcarConvites } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, avisar, executar, comConfirmacao, rotulo, CONVITE, URGENCIA, marcarConvites, convitePendente } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 const lista = document.getElementById("lista"), msg = document.getElementById("msg");
+// Sem campanha_status (API antiga), a campanha conta como ativa.
+const encerrada = (c) => (c.campanha_status ?? "active") !== "active";
 async function carregar() {
+  // de novo depois de uma falha: a lista volta a dizer que está carregando (com os convites na tela, eles ficam até chegar)
+  if (!lista.querySelector(".item-texto")) lista.replaceChildren(el("li", { class: "vazio", texto: "Carregando…" }));
   const r = await acao("meus_convites");
-  if (!r.ok) return avisar(msg, r.erro);
-  marcarConvites(r.dados.filter((c) => c.status === "selected").length);
-  lista.replaceChildren(...(r.dados.length ? r.dados.map((c) => el("li", {}, [
-    el("div", { class: "item-texto" }, [
-      el("span", { class: "item-titulo" }, [c.title, el("span", { class: `selo ${c.status}`, texto: rotulo(CONVITE, c.status) })]),
-      el("span", { class: "item-meta", texto: `${c.org_name || "ONG"} · ${c.crisis_title || ""}${c.crisis_uf ? " · " + c.crisis_uf : ""} · urgência ${rotulo(URGENCIA, c.urgency)}` }),
-      c.description ? el("span", { class: "item-meta", texto: c.description }) : null]),
-    c.status === "selected" ? el("div", { class: "acoes" }, [
-      el("button", { type: "button", class: "pilula contorno", texto: "Aceitar", onclick: () => responder(c.cv_id, "confirmed") }),
-      el("button", { type: "button", class: "texto-link pequeno", texto: "Recusar", onclick: () => responder(c.cv_id, "declined") })]) : null,
-  ])) : [el("li", { class: "vazio", texto: "Nenhum convite ainda. Quando uma ONG chamar você, ele aparece aqui." })]));
+  if (!r.ok) {  // a lista diz que não carregou e tenta de novo pelo botão ou quando a rede volta
+    avisar(msg, "");
+    lista.replaceChildren(el("li", { class: "vazio" }, ["Não deu para carregar seus convites agora. ",
+      el("button", { type: "button", class: "texto-link", texto: "Tentar de novo", onclick: carregar })]));
+    window.addEventListener("online", carregar, { once: true });
+    return;
+  }
+  window.removeEventListener("online", carregar);
+  avisar(msg, "");
+  marcarConvites(r.dados.filter(convitePendente).length);
+  lista.replaceChildren(...(r.dados.length ? r.dados.map(item) : [el("li", { class: "vazio", texto: "Nenhum convite ainda. Quando uma ONG chamar você, ele aparece aqui." })]));
 }
-async function responder(cv_id, status) {
+function item(c) {
+  const fim = encerrada(c);
+  const texto = el("div", { class: "item-texto" }, [
+    el("span", { class: "item-titulo", tabindex: "-1" }, [c.title, fim ? el("span", { class: "selo closed", texto: "Campanha encerrada" })
+      : el("span", { class: `selo ${c.status}`, texto: rotulo(CONVITE, c.status) })]),
+    el("span", { class: "item-meta", texto: `${c.org_name || "ONG"} · ${c.crisis_title || ""}${c.crisis_uf ? " · " + c.crisis_uf : ""} · urgência ${rotulo(URGENCIA, c.urgency)}` }),
+    c.description ? el("span", { class: "item-meta", texto: c.description }) : null]);
+  const li = (...f) => el("li", { "data-cv": String(c.cv_id) }, f);
+  if (fim) return li(texto);  // campanha encerrada: nada a responder
+  if (c.status === "selected") {
+    const recusar = comConfirmacao({
+      rotulo: "Recusar", nomes: { abrir: `Recusar o convite de ${c.title}` }, aviso: "A ONG vê na hora que você recusou.",
+      confirmar: "Recusar convite", fazendo: "Recusando…", fazer: () => responder(c.cv_id, "declined", "Convite recusado."),
+      classes: { abrir: "texto-link pequeno", confirmar: "botao botao-perigo botao-pequeno", cancelar: "texto-link pequeno" },
+    });
+    const aceitar = el("button", { type: "button", class: "pilula contorno", texto: "Aceitar", onclick: async (e) => {
+      const r = await executar(e.currentTarget, "responder_convite", { p: { cv_id: c.cv_id }, corpo: { status: "confirmed" } }, { perto: texto, msg });
+      if (r.ok || r.status === 409) await depois(r, "Convite aceito.", c.cv_id);
+    } });
+    return li(texto, el("div", { class: "acoes" }, [aceitar, recusar.botao]), recusar.caixa);
+  }
+  if (c.status === "confirmed") {  // quem aceitou ainda pode desistir enquanto a campanha está ativa
+    const desistir = comConfirmacao({
+      rotulo: "Não posso mais ir", nomes: { abrir: `Não posso mais ir: ${c.title}` }, aviso: "A ONG vê na hora que você desistiu.",
+      confirmar: "Desistir", fazendo: "Desistindo…", fazer: () => responder(c.cv_id, "declined", "Você saiu da campanha."),
+      classes: { abrir: "texto-link pequeno", confirmar: "botao botao-perigo botao-pequeno", cancelar: "texto-link pequeno" },
+    });
+    return li(texto, el("div", { class: "acoes" }, [desistir.botao]), desistir.caixa);
+  }
+  return li(texto);
+}
+// Depois de responder: a lista volta do servidor e o aviso diz o que aconteceu. 409: a campanha foi encerrada enquanto
+// a tela estava aberta; a lista mostra o convite encerrado e o aviso explica. A lista é redesenhada e o botão
+// tocado some: o foco vai para o mesmo convite (ou para o título da página, se ele não estiver na lista).
+async function depois(r, ok, cv_id) {
+  await carregar();
+  avisar(msg, r.ok ? ok : r.erro, r.ok);
+  (lista.querySelector(`[data-cv="${cv_id}"] .item-titulo`) || document.getElementById("t-camp")).focus();
+}
+// Responde ao convite pela caixa de confirmação: na falha, devolve o erro, que aparece dentro da caixa.
+async function responder(cv_id, status, ok) {
   const r = await acao("responder_convite", { p: { cv_id }, corpo: { status } });
-  avisar(msg, r.ok ? (status === "confirmed" ? "Convite aceito." : "Convite recusado.") : r.erro, r.ok);
-  carregar();
+  if (!r.ok && r.status !== 409) return r.erro;
+  await depois(r, ok, cv_id);
 }
 carregar();
 </script>

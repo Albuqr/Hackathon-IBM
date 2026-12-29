@@ -18,7 +18,7 @@
       <p class="dica">Compatíveis com o plano, as habilidades sem ninguém primeiro. Ainda não convidados.</p>
       <ul class="lista" id="recomendados"></ul>
     </section>
-    <section class="secao o4" aria-labelledby="t-eq"><h2 id="t-eq">Equipe</h2><div class="grupos" id="equipe"></div></section>
+    <section class="secao o4" aria-labelledby="t-eq"><h2 id="t-eq" tabindex="-1">Equipe</h2><div class="grupos" id="equipe"></div></section>
     {% if c.status == 'active' %}
     <details class="recolhe secao-d o5" id="busca">
       <summary>Buscar outra pessoa</summary>
@@ -36,14 +36,15 @@
       </div>
     </details>
     {% endif %}
+    {% if c.status == 'active' %}
     <details class="recolhe secao-d o7" id="editar">
       <summary>Plano da campanha</summary>
       <form class="recolhe-corpo form" id="form-editar">
-        <label>Nome <input name="title" value="{{ c.title }}" minlength="3" maxlength="200"></label>
+        <label>Nome <input name="title" value="{{ c.title }}" required minlength="3" maxlength="200"></label>
         <label>Descrição <textarea name="description" rows="3">{{ c.description }}</textarea></label>
         <label>Habilidades (separadas por vírgula) <input name="skills_needed" value="{{ (c.skills_needed or [])|join(', ') }}"></label>
         <div class="linha">
-          <label>Quantas pessoas <input name="target_volunteers" type="number" min="1" value="{{ c.target_volunteers }}"></label>
+          <label>Quantas pessoas <input name="target_volunteers" type="number" required min="1" max="10000" value="{{ c.target_volunteers }}"></label>
           <label>Urgência <select name="urgency">{% for v, n in [('baixa','baixa'),('media','média'),('alta','alta'),('critica','crítica')] %}<option value="{{ v }}" {{ 'selected' if c.urgency == v }}>{{ n }}</option>{% endfor %}</select></label>
         </div>
         <div class="linha">
@@ -53,6 +54,9 @@
         <div class="acoes"><button class="botao botao-primario" type="submit">Salvar plano</button></div>
       </form>
     </details>
+    {% else %}
+    <p class="dica o7">Campanha encerrada: o plano não muda mais.</p>
+    {% endif %}
     <details class="recolhe secao-d o8" id="assistente">
       <summary>Conversar com o assistente</summary>
       <div class="recolhe-corpo chat" id="chat">
@@ -82,16 +86,15 @@
 <script src="{{ url_for('brasil.malha_js') }}"></script>
 <script id="br-campanha" type="application/json">{{ c|tojson }}</script>
 <script type="module">
-import { el, acao, avisar, montarChat, nivel, textoSeguro, toast } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, avisar, erroPerto, comConfirmacao, montarChat, textoSeguro, toast } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { lerPlano, temPlano, motivos } from "{{ url_for('brasil.static', filename='campanha.js') }}";
-import { semAcento } from "{{ url_for('brasil.static', filename='visao.js') }}";
-import { opcoesDeToque, avisarDoisDedos } from "{{ url_for('brasil.static', filename='camadas.js') }}";
+import { semAcento, grupoDe } from "{{ url_for('brasil.static', filename='visao.js') }}";
+import { css, opcoesDeToque, avisarDoisDedos } from "{{ url_for('brasil.static', filename='camadas.js') }}";
 const C = JSON.parse(document.getElementById("br-campanha").textContent);
 const $ = (id) => document.getElementById(id);
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const msg = $("msg");
 const ativa = C.status === "active";
-let S = null, equipe = [], todos = null;
+let S = null, equipe = [], equipeCarregada = false, todos = null;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // ---------- minimapa: crise + pessoas da campanha (FR-019) ----------
@@ -105,11 +108,12 @@ function desenharMapa() {
   camada.clearLayers();
   const pts = [];
   if (C.crisis_lat != null) {
-    L.circleMarker([C.crisis_lat, C.crisis_lon], { radius: 10, fillColor: css(`--sev${nivel(C.crisis_severity)}`), fillOpacity: .9, color: css("--anel"), weight: 2 })
+    L.circleMarker([C.crisis_lat, C.crisis_lon], { radius: 10, fillColor: css(`--tipo-${grupoDe(C.crisis_type)}`), fillOpacity: .9, color: css("--anel"), weight: 2 })
       .bindTooltip(textoSeguro(C.crisis_title || "Crise")).addTo(camada);
     pts.push([C.crisis_lat, C.crisis_lon]);
   }
-  for (const v of equipe) if (v.lat && v.status !== "declined") {
+  // lat e lon vêm com 1 casa: perto do Equador (Macapá) a lat é 0. Só fica fora quem não tem local (0, 0).
+  for (const v of equipe) if ((v.lat || v.lon) && v.status !== "declined") {
     L.circleMarker([v.lat, v.lon], { radius: 5, fillColor: css("--verde"), fillOpacity: v.status === "confirmed" ? .95 : .45, color: css("--anel"), weight: 1 })
       .bindTooltip(textoSeguro(v.name)).addTo(camada);
     pts.push([v.lat, v.lon]);
@@ -119,42 +123,69 @@ function desenharMapa() {
 document.addEventListener("br:tema", () => { ufs?.setStyle({ color: css("--uf"), fillColor: css("--mun") }); desenharMapa(); });
 
 // ---------- ações ----------
+// Depois de convidar ou tirar alguém, as listas são redesenhadas e o botão tocado some: o foco vai para a Equipe.
+const focarEquipe = () => $("t-eq").focus();
+// Devolve true quando deu certo; na falha, o aviso fica no topo e quem chamou religa o botão para tentar de novo.
 async function convidar(ids, reenviar = false) {
   const r = await acao("convidar", { p: { cid: C.id }, corpo: { volunteer_ids: ids, reenviar } });
-  if (!r.ok) return avisar(msg, r.erro);
+  if (!r.ok) { avisar(msg, r.erro); return false; }
+  avisar(msg, "");
   const fila = r.dados.modo === "fila" ? " Os avisos esperam o Telegram na fila." : "";
   toast(`${reenviar ? "Lembrete enviado para" : "Convite enviado para"} ${plural(r.dados.convidados, "pessoa", "pessoas")}.${fila}`);
   await carregar();
+  focarEquipe();
+  return true;
 }
+// onclick de um botão que convida: desliga durante o pedido (duplo toque não manda dois) e religa na falha.
+// O botão é guardado antes do await: depois dele, e.currentTarget já é null.
+const aoConvidar = (ids, reenviar = false) => async (e) => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  if (!(await convidar(ids, reenviar))) b.disabled = false;
+};
 async function editar(corpo, ok) {
   const r = await acao("editar_campanha", { p: { cid: C.id }, corpo });
   if (!r.ok) { avisar(msg, r.erro); return false; }
+  avisar(msg, "");
   Object.assign(C, r.dados);
   if (ok) toast(ok);
   return true;
 }
+// Encerrar pede um segundo toque: a caixa abre com o foco em "Cancelar", fecha com Esc e trava o duplo toque.
+const encerrar = ativa ? comConfirmacao({
+  rotulo: "Encerrar campanha", confirmar: "Encerrar", fazendo: "Encerrando…",
+  aviso: () => {
+    const conf = equipe.filter((v) => v.status === "confirmed").length;
+    return `Encerrar a campanha? ${conf ? `${plural(conf, "confirmado recebe", "confirmados recebem")} um aviso. ` : ""}Não dá para convidar mais ninguém depois.`;
+  },
+  fazer: async () => {
+    const r = await acao("editar_campanha", { p: { cid: C.id }, corpo: { status: "closed" } });
+    if (!r.ok && r.status !== 409) return r.erro;  // 409: já estava encerrada (outro toque ou outra aba)
+    location.reload();
+  },
+  classes: { abrir: "texto-link perigo pequeno", confirmar: "pilula", cancelar: "texto-link pequeno" },
+}) : null;
 function pedirEncerrar() {
-  const box = $("encerrar");
-  if (!box) return;
-  box.scrollIntoView({ behavior: "smooth", block: "center" });
-  const conf = equipe.filter((v) => v.status === "confirmed").length;
-  box.replaceChildren(el("p", { texto: `Encerrar a campanha? ${conf ? `${plural(conf, "confirmado recebe", "confirmados recebem")} um aviso. ` : ""}Não dá para convidar mais ninguém depois.` }),
-    el("button", { type: "button", class: "pilula", texto: "Encerrar", onclick: async () => { if (await editar({ status: "closed" })) location.reload(); } }),
-    el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: pintarEncerrar }));
+  if (!encerrar) return;
+  $("encerrar").scrollIntoView({ behavior: "smooth", block: "center" });
+  if (!encerrar.botao.hidden) encerrar.botao.click();
 }
 function pintarEncerrar() {
-  $("encerrar")?.replaceChildren(el("button", { type: "button", class: "texto-link perigo pequeno", texto: "Encerrar campanha", onclick: pedirEncerrar }));
+  if (encerrar) $("encerrar")?.replaceChildren(encerrar.botao, encerrar.caixa);
 }
 
 // ---------- próximo passo (regra da API, sem IA) ----------
 function pintarProximo() {
   const p = S.proximo_passo, botoes = [];
   const n = (p.volunteer_ids || []).length;
-  if (p.acao === "convidar") botoes.push(el("button", { type: "button", class: "pilula", texto: `Convidar ${n === 1 ? "a recomendada" : `as ${n} recomendadas`}`, onclick: (e) => { e.currentTarget.disabled = true; convidar(p.volunteer_ids); } }),
+  if (p.acao === "convidar") botoes.push(el("button", { type: "button", class: "pilula", texto: `Convidar ${n === 1 ? "a recomendada" : `as ${n} recomendadas`}`, onclick: aoConvidar(p.volunteer_ids) }),
     el("button", { type: "button", class: "texto-link seta pequeno", texto: "Ver quem", onclick: () => $("sec-rec").scrollIntoView({ behavior: "smooth", block: "center" }) }));
-  if (p.acao === "reenviar") botoes.push(el("button", { type: "button", class: "pilula", texto: `Reenviar para ${n === 1 ? "1 pessoa" : `as ${n}`}`, onclick: (e) => { e.currentTarget.disabled = true; convidar(p.volunteer_ids, true); } }));
+  if (p.acao === "reenviar") botoes.push(el("button", { type: "button", class: "pilula", texto: `Reenviar para ${n === 1 ? "1 pessoa" : `as ${n}`}`, onclick: aoConvidar(p.volunteer_ids, true) }));
   if (p.acao === "aumentar_meta") botoes.push(el("button", { type: "button", class: "pilula", texto: `Aumentar a meta para ${p.meta_sugerida}`, onclick: async () => {
-    if (await editar({ target_volunteers: p.meta_sugerida }, `Meta agora é ${p.meta_sugerida} pessoas.`)) { document.querySelector('[name="target_volunteers"]').value = p.meta_sugerida; carregar(); } } }));
+    if (await editar({ target_volunteers: p.meta_sugerida }, `Meta agora é ${p.meta_sugerida} pessoas.`)) {
+      const campo = document.querySelector('[name="target_volunteers"]');
+      if (campo) campo.value = p.meta_sugerida;
+      carregar(); } } }));
   if (p.acao === "encerrar") botoes.push(el("button", { type: "button", class: p.tipo === "completa" ? "pilula contorno" : "pilula", texto: "Encerrar campanha", onclick: pedirEncerrar }));
   if (p.acao === "buscar") botoes.push(el("button", { type: "button", class: "pilula", texto: "Buscar outra pessoa", onclick: () => { $("busca").open = true; $("busca").scrollIntoView({ behavior: "smooth" }); filtrar(); } }));
   $("proximo").replaceChildren(...[el("span", { class: "dica", texto: "Próximo passo" }), el("h2", { texto: p.titulo }), el("p", { texto: p.texto }),
@@ -184,9 +215,9 @@ function pintarRecomendados() {
   $("recomendados").replaceChildren(...recs.map((m) => el("li", {}, [
     el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: m.name }), el("span", { class: "item-meta", texto: motivos(m).join(" · ") })]),
     el("span", { class: "compat", title: "compatibilidade" }, [el("span", { class: "compat-barra" }, [el("i", { style: `width:${Math.round(m.score * 100)}%` })]), `${Math.round(m.score * 100)}%`]),
-    el("button", { type: "button", class: "pilula contorno", texto: "Convidar", onclick: (e) => { e.currentTarget.disabled = true; convidar([m.volunteer_id]); } }),
+    el("button", { type: "button", class: "pilula contorno", texto: "Convidar", onclick: aoConvidar([m.volunteer_id]) }),
   ])));
-  $("rec-todos").replaceChildren(recs.length > 1 ? el("button", { type: "button", class: "texto-link pequeno", texto: `Convidar todos (${recs.length})`, onclick: () => convidar(recs.map((m) => m.volunteer_id)) }) : "");
+  $("rec-todos").replaceChildren(recs.length > 1 ? el("button", { type: "button", class: "texto-link pequeno", texto: `Convidar todos (${recs.length})`, onclick: aoConvidar(recs.map((m) => m.volunteer_id)) }) : "");
 }
 
 const horas = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? null : Math.max(0, Math.round((Date.now() - d.getTime()) / 36e5)); };
@@ -198,21 +229,45 @@ function pintarEquipe() {
     return el("div", { class: "grupo" }, [el("p", { class: "grupo-t" }, [nome, el("span", { texto: String(gente.length) })]),
       el("ul", { class: "lista" }, gente.map((v) => {
         const h = st === "selected" ? horas(v.added_at) : null;
+        const tirar = ativa ? comConfirmacao({
+          rotulo: "Remover", nomes: { abrir: `Remover ${v.name}` }, confirmar: "Tirar da campanha", fazendo: "Tirando…",
+          aviso: `Tirar ${v.name} da campanha? ${st === "confirmed" ? "A pessoa já confirmou e deixa de ver a campanha." : "O convite deixa de valer."}`,
+          fazer: async () => {
+            const r = await acao("remover_voluntario", { p: { cid: C.id, vid: v.volunteer_id } });
+            if (!r.ok) return r.erro;
+            avisar(msg, "");
+            toast(`${v.name} não está mais na campanha.`);
+            await carregar(); focarEquipe();
+          },
+          classes: { abrir: "texto-link pequeno", confirmar: "botao botao-perigo botao-pequeno", cancelar: "texto-link pequeno" },
+        }) : null;
         return el("li", {}, [el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: v.name }),
           el("span", { class: "item-meta", texto: [(v.skills || []).join(", ") || null, h != null ? (h < 1 ? "convidado(a) agora" : `convidado(a) há ${h} h`) : null].filter(Boolean).join(" · ") || "—" })]),
-          ativa ? el("button", { type: "button", class: "texto-link pequeno", texto: "Remover", onclick: async () => {
-            const r = await acao("remover_voluntario", { p: { cid: C.id, vid: v.volunteer_id } });
-            if (!r.ok) return avisar(msg, r.erro);
-            toast(`${v.name} saiu da campanha.`); carregar(); } }) : null]);
+          tirar?.botao, tirar?.caixa].filter(Boolean));
       }))]);
   }).filter(Boolean);
   $("equipe").replaceChildren(...(blocos.length ? blocos : [el("p", { class: "vazio", texto: "Ninguém convidado ainda." })]));
 }
 
 // ---------- busca livre (filtros do Crisis original) ----------
+// Lista que falhou: diz que não carregou (e não que não há ninguém), com "Tentar de novo"; com a rede de volta, refaz.
+// Um ouvinte de "online" por lista: várias falhas seguidas (digitar sem rede) refazem uma vez só.
+const refazerOnline = new Map();
+function naoCarregou(alvo, texto, refazer) {
+  window.removeEventListener("online", refazerOnline.get(alvo));
+  const denovo = () => { window.removeEventListener("online", denovo); refazerOnline.delete(alvo); if (alvo.isConnected) refazer(); };
+  refazerOnline.set(alvo, denovo);
+  alvo.replaceChildren(el(/^(UL|OL)$/.test(alvo.tagName) ? "li" : "p", { class: "vazio" }, [`${texto} `,
+    el("button", { type: "button", class: "texto-link", texto: "Tentar de novo", onclick: denovo })]));
+  window.addEventListener("online", denovo, { once: true });
+}
 async function filtrar() {
   if (!$("disponiveis")) return;
-  if (!todos) { const r = await acao("voluntarios_disponiveis", { q: { crisis_id: C.crisis_id, raio_km: 5000, incluir_indisponiveis: true } }); todos = r.ok ? r.dados : []; }
+  if (!todos) {  // na falha nada fica guardado: a próxima busca pede de novo
+    const r = await acao("voluntarios_disponiveis", { q: { crisis_id: C.crisis_id, raio_km: 5000, incluir_indisponiveis: true } });
+    if (!r.ok) return naoCarregou($("disponiveis"), "Não deu para buscar voluntários agora. Confira a conexão.", filtrar);
+    todos = r.dados;
+  }
   const hab = semAcento($("f-hab").value.trim()), nome = semAcento($("f-nome").value.trim());
   const max = Number($("f-dist").value), soDisp = $("f-disp").value === "sim", ja = new Set(equipe.map((v) => v.volunteer_id));
   const lista = todos.filter((v) => !ja.has(v.id) && (!soDisp || v.available) && (v.distancia_km == null || v.distancia_km <= max)
@@ -220,7 +275,7 @@ async function filtrar() {
   $("disponiveis").replaceChildren(...(lista.length ? lista.map((v) => el("li", {}, [
     el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: v.name + (v.available ? "" : " (indisponível)") }),
       el("span", { class: "item-meta", texto: [(v.skills || []).join(", ") || "sem habilidades", v.distancia_km != null ? `${Math.round(v.distancia_km)} km` : null].filter(Boolean).join(" · ") })]),
-    el("button", { type: "button", class: "pilula contorno", texto: "Convidar", onclick: (e) => { e.currentTarget.disabled = true; convidar([v.id]); } }),
+    el("button", { type: "button", class: "pilula contorno", texto: "Convidar", onclick: aoConvidar([v.id]) }),
   ])) : [el("li", { class: "vazio", texto: "Ninguém com esses filtros." })]));
 }
 if ($("busca")) {
@@ -231,11 +286,14 @@ if ($("busca")) {
 }
 
 // ---------- plano e assistente ----------
-$("form-editar").addEventListener("submit", async (e) => {
+$("form-editar")?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
-  if (await editar({ ...f, target_volunteers: Number(f.target_volunteers), skills_needed: f.skills_needed.split(",").map((s) => s.trim()).filter(Boolean) }, "Plano salvo.")) {
-    $("titulo").textContent = C.title; carregar();
+  const form = e.target, f = Object.fromEntries(new FormData(form)), nome = form.elements.namedItem("title");
+  const title = f.title.split(/\s+/).filter(Boolean).join(" ");  // o nome sem os espaços que sobram, como a API grava
+  if (title.length < 3) { erroPerto(nome, "O nome precisa ter pelo menos 3 letras."); nome.focus(); return; }
+  erroPerto(nome, "");
+  if (await editar({ ...f, title, target_volunteers: Number(f.target_volunteers), skills_needed: f.skills_needed.split(",").map((s) => s.trim()).filter(Boolean) }, "Plano salvo.")) {
+    $("titulo").textContent = C.title; nome.value = C.title; carregar();
   }
 });
 montarChat($("chat"), { crisis_id: C.crisis_id, saudacao: "Posso revisar o plano desta campanha: habilidades, quantas pessoas e urgência. O que mudou?",
@@ -256,8 +314,12 @@ montarChat($("chat"), { crisis_id: C.crisis_id, saudacao: "Posso revisar o plano
 async function carregar() {
   const [s, v] = await Promise.all([acao("situacao", { p: { cid: C.id } }), acao("voluntarios_campanha", { p: { cid: C.id } })]);
   if (!s.ok) { avisar(msg, s.erro); $("proximo").replaceChildren(el("span", { class: "dica", texto: "Próximo passo" }), el("h2", { texto: "Não foi possível calcular agora." })); return; }
-  S = s.dados; equipe = v.ok ? v.dados : [];
-  pintarProximo(); pintarProgresso(); pintarRecomendados(); pintarEquipe(); desenharMapa();
+  S = s.dados;
+  // Equipe que não veio: fica a da última carga e o aviso diz o motivo; sem nenhuma carga, a Equipe diz que não carregou.
+  if (v.ok) { equipe = v.dados; equipeCarregada = true; } else avisar(msg, v.erro);
+  pintarProximo(); pintarProgresso(); pintarRecomendados(); desenharMapa();
+  if (equipeCarregada) pintarEquipe();
+  else naoCarregou($("equipe"), "Não deu para carregar a equipe agora.", () => { avisar(msg, ""); carregar(); });
   if ($("busca")?.open) filtrar();
 }
 pintarEncerrar();

@@ -41,6 +41,8 @@
         <div class="barras">{% set top = p.habilidades.values()|max %}{% for h, n in p.habilidades.items() %}
           <div><span title="{{ h }}">{{ h }}</span><i style="width:{{ n / top * 100 }}%"></i><span>{{ n }}</span></div>{% endfor %}</div></div>
       {% endif %}
+      {# a localização da ONG ordena as crises perto de você; ela muda no perfil #}
+      <p class="dica">{% if p.tem_local is defined and not p.tem_local %}Sua ONG ainda não tem localização: as crises perto de você dependem dela. {% endif %}<a class="texto-link seta pequeno" href="{{ url_for('brasil.perfil') }}">Localização da ONG</a></p>
     </section>
     <section class="secao b-7" aria-labelledby="t-todas"><div class="secao-topo"><h2 id="t-todas">Todas as campanhas</h2>
         <a class="texto-link seta pequeno" href="{{ url_for('brasil.ong_nova') }}">Nova campanha</a></div>

@@ -11,9 +11,9 @@
 <script id="br-crise" type="application/json">{{ crise|tojson }}</script>
 <script id="br-local" type="application/json">{{ local|tojson }}</script>
 <script type="module">
-import { el, acao, avisar, rotulo, TIPOS, FONTES, distanciaKm, montarChat } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, acao, avisar, erroPerto, rotulo, TIPOS, FONTES, distanciaKm, montarChat } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
-import { HABILIDADES, URGENCIAS, lerPlano, temPlano, motivos, cobertura, preSelecionar } from "{{ url_for('brasil.static', filename='campanha.js') }}";
+import { HABILIDADES, URGENCIAS, lerPlano, temPlano, motivos, cobertura, preSelecionar, jaNaLista, extraDaBusca } from "{{ url_for('brasil.static', filename='campanha.js') }}";
 import { semAcento, grupoDe } from "{{ url_for('brasil.static', filename='visao.js') }}";
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
@@ -23,6 +23,22 @@ const URG_NOME = { baixa: "baixa", media: "média", alta: "alta", critica: "crí
 const urgDe = (u) => (URGENCIAS.includes(semAcento(u)) ? semAcento(u) : "media");
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
 const ponto = (tipo) => el("i", { class: "ponto-tipo", style: `background:var(--tipo-${grupoDe(tipo)})` });
+const nPessoas = (n) => `${n} ${n === 1 ? "pessoa" : "pessoas"}`;
+// Busca que falhou: diz que não carregou (e não que não há ninguém), com "Tentar de novo"; com a rede de volta, refaz.
+// Nada fica guardado na falha, então a próxima vez também busca. Um ouvinte de "online" por lista: várias falhas
+// seguidas (digitar sem rede) refazem uma vez só.
+const refazerOnline = new Map();
+function naoCarregou(alvo, texto, refazer) {
+  window.removeEventListener("online", refazerOnline.get(alvo));
+  const denovo = () => { window.removeEventListener("online", denovo); refazerOnline.delete(alvo); if (alvo.isConnected) refazer(); };
+  refazerOnline.set(alvo, denovo);
+  alvo.replaceChildren(el(/^(UL|OL)$/.test(alvo.tagName) ? "li" : "p", { class: "vazio" }, [`${texto} `,
+    el("button", { type: "button", class: "texto-link", texto: "Tentar de novo", onclick: denovo })]));
+  window.addEventListener("online", denovo, { once: true });
+}
+const SEM_VOLUNTARIOS = "Não deu para buscar voluntários agora. Confira a conexão.";
+// Quantas pessoas: número inteiro de 1 a 10000 (o mesmo limite da API).
+const metaValida = (n) => Number.isInteger(n) && n >= 1 && n <= 10000;
 
 const O = { crise: pre, plano: null, planoDe: null, titulo: "", hab: [], meta: 10, urg: "media", desc: "", inicio: "", fim: "",
   editado: new Set(), ranking: [], rankingDe: "", conv: new Set(), convPronto: false, extras: new Map() };
@@ -64,45 +80,61 @@ const etapaCrise = {
         [x.uf, `severidade ${Math.round(x.severity)}`, rotulo(FONTES, x.source)].filter(Boolean).join(" · "), b))
         : [el("li", { class: "vazio", texto: r.ok ? "Nenhuma crise com esse nome." : r.erro })]));
     }, 200); });
-    if (!lacunas) {
-      const r = await acao("distribuicao");
-      lacunas = (r.ok ? r.dados.lacunas : []).map((l) => ({ ...l, id: l.crisis_id,
-        distancia: LOCAL.lat != null ? distanciaKm(LOCAL, l) : null }))
-        .sort((a, b) => (a.distancia ?? 1e9) - (b.distancia ?? 1e9) || b.severity - a.severity).slice(0, 5);
+    async function carregarPerto() {
+      if (!lacunas) {
+        perto.replaceChildren(el("li", { class: "vazio", texto: "Procurando crises sem gente…" }));
+        const r = await acao("distribuicao");
+        if (!r.ok) return naoCarregou(perto, "Não deu para buscar as crises agora. Confira a conexão.", carregarPerto);
+        lacunas = r.dados.lacunas.map((l) => ({ ...l, id: l.crisis_id,
+          distancia: LOCAL.lat != null ? distanciaKm(LOCAL, l) : null }))
+          .sort((a, b) => (a.distancia ?? 1e9) - (b.distancia ?? 1e9) || b.severity - a.severity).slice(0, 5);
+      }
+      perto.replaceChildren(...(lacunas.length ? lacunas.map((l) => opcaoCrise(l,
+        [l.distancia != null ? `${Math.round(l.distancia)} km` : null, `severidade ${l.severity}`, `${l.voluntarios} de ${l.meta} voluntários`].filter(Boolean).join(" · "), b))
+        : [el("li", { class: "vazio", texto: "Nenhuma crise grave sem gente agora. Busque abaixo ou escolha no mapa." })]));
     }
-    perto.replaceChildren(...(lacunas.length ? lacunas.map((l) => opcaoCrise(l,
-      [l.distancia != null ? `${Math.round(l.distancia)} km` : null, `severidade ${l.severity}`, `${l.voluntarios} de ${l.meta} voluntários`].filter(Boolean).join(" · "), b))
-      : [el("li", { class: "vazio", texto: "Nenhuma crise grave sem gente agora. Busque abaixo ou escolha no mapa." })]));
+    await carregarPerto();
   },
 };
 
 // ---------- 2. plano ----------
 const etapaPlano = {
   nome: "Plano", pergunta: "Do que a campanha precisa?", ajuda: "O assistente preencheu pelo tipo e pela severidade da crise. Mude o que quiser.",
-  resumo: () => `${O.meta} pessoas · ${O.hab.join(", ")} · urgência ${URG_NOME[O.urg]}`,
+  resumo: () => `${nPessoas(O.meta)} · ${O.hab.join(", ")} · urgência ${URG_NOME[O.urg]}`,
   async corpo(c, ok) {
     if (O.planoDe !== O.crise.id) {
       c.append(el("p", { class: "dica", texto: "O assistente está montando o plano…" }));
       const r = await acao("plano", { p: { crisis_id: O.crise.id } });
       c.replaceChildren();
       if (r.ok) aplicarPlano(r.dados);
-      else { avisar(msg, r.erro); O.planoDe = O.crise.id; O.titulo = O.titulo || "Nova campanha"; }
+      else { avisar(msg, r.erro); O.plano = null; O.planoDe = O.crise.id; O.titulo = O.titulo || "Nova campanha"; }
     }
     const tag = (k) => el("span", { class: `sugestao${O.editado.has(k) ? " editado" : ""}`, "data-tag": k,
       texto: O.editado.has(k) ? "editado por você" : O.plano ? "sugestão do assistente" : "" });
     const editou = (k) => { O.editado.add(k); const t = c.querySelector(`[data-tag="${k}"]`); if (t) { t.textContent = "editado por você"; t.className = "sugestao editado"; } };
-    const titulo = el("input", { value: O.titulo, maxlength: "200", oninput: (e) => { O.titulo = e.target.value; b.disabled = !pode(); } });
+    const titulo = el("input", { value: O.titulo, maxlength: "200", oninput: (e) => { O.titulo = e.target.value; conferir(); } });
     const chips = el("div", { class: "chips" });
-    const meta = el("input", { type: "number", min: "1", max: "10000", value: String(O.meta), oninput: (e) => { O.meta = Math.max(1, Number(e.target.value) || 1); editou("meta"); } });
+    // O.meta só guarda um valor válido: as outras etapas (resumo, Convidar, Publicar) usam O.meta sem conferir.
+    let metaOk = metaValida(O.meta);
+    const meta = el("input", { type: "number", min: "1", max: "10000", required: true, value: String(O.meta),
+      oninput: (e) => { const n = e.target.value === "" ? NaN : Number(e.target.value); metaOk = metaValida(n); if (metaOk) O.meta = n;
+        editou("meta"); conferir(); } });
     const urg = el("div", { class: "segmentado", role: "group", "aria-label": "Urgência" });
     const desc = el("textarea", { rows: "3", oninput: (e) => { O.desc = e.target.value; editou("desc"); } });
     const ini = el("input", { type: "date", value: O.inicio, onchange: (e) => { O.inicio = e.target.value; } });
     const fim = el("input", { type: "date", value: O.fim, onchange: (e) => { O.fim = e.target.value; } });
     const nova = el("input", { placeholder: "Outra habilidade", "aria-label": "Outra habilidade", style: "flex:1;min-width:180px" });
-    const pode = () => O.hab.length > 0 && O.titulo.trim().length >= 3;
+    const tituloOk = () => O.titulo.trim().length >= 3;
+    const pode = () => O.hab.length > 0 && tituloOk() && metaOk;
     const b = continuar("Continuar", pode);
+    // O que trava o Continuar aparece junto do campo (o nome e a meta); sem habilidade, os chips já mostram.
+    function conferir() {
+      erroPerto(titulo, tituloOk() ? "" : "O nome precisa ter pelo menos 3 letras.");
+      erroPerto(meta, metaOk ? "" : "Quantas pessoas: de 1 a 10000.");
+      b.disabled = !pode();
+    }
     function preencher() {
-      titulo.value = O.titulo; meta.value = String(O.meta); desc.value = O.desc;
+      titulo.value = O.titulo; meta.value = String(O.meta); metaOk = metaValida(O.meta); desc.value = O.desc;
       chips.replaceChildren(...[...new Set([...O.hab, ...(O.plano?.habilidades || []), ...HABILIDADES])].map((h) => el("button", {
         type: "button", class: "chip", "aria-pressed": String(O.hab.includes(h)), texto: h,
         onclick: (e) => { O.hab = O.hab.includes(h) ? O.hab.filter((x) => x !== h) : [...O.hab, h];
@@ -110,21 +142,24 @@ const etapaPlano = {
       urg.replaceChildren(...URGENCIAS.map((u) => el("button", { type: "button", "aria-pressed": String(O.urg === u), texto: URG_NOME[u],
         onclick: () => { O.urg = u; editou("urg"); preencherUrg(); } })));
       for (const k of ["hab", "meta", "urg", "desc"]) c.querySelector(`[data-tag="${k}"]`)?.replaceWith(tag(k));
-      b.disabled = !pode();
+      conferir();
     }
     const preencherUrg = () => { for (const x of urg.children) x.setAttribute("aria-pressed", String(x.textContent === URG_NOME[O.urg])); };
     const add = () => { const v = nova.value.trim(); if (v && !O.hab.includes(v)) O.hab.push(v); nova.value = ""; editou("hab"); preencher(); };
     nova.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } });
 
     const p = O.plano;
+    // a ONG já tem campanha ativa nesta crise: avisa, sem travar (pode ser uma segunda frente de propósito)
+    const minha = p?.minha_campanha ? el("p", { class: "dica" }, ["Sua ONG já tem uma campanha ativa nesta crise. ",
+      el("a", { class: "texto-link seta pequeno", href: `{{ url_for('brasil.ong') }}/campanhas/${encodeURIComponent(p.minha_campanha.id)}`, texto: "Abrir a campanha" })]) : null;
     const porque = p ? el("div", { class: "porque" }, [
-      el("span", {}, [`${p.resumo} O assistente sugere `, el("b", { texto: `${p.voluntarios} pessoas` }), ` com ${p.habilidades.join(", ")}.`]),
+      el("span", {}, [`${p.resumo} O assistente sugere `, el("b", { texto: nPessoas(p.voluntarios) }), ` com ${p.habilidades.join(", ")}.`]),
       el("button", { type: "button", class: "texto-link pequeno", texto: "Refazer sugestão", onclick: () => { aplicarPlano(p); preencher(); } })]) : null;
     const chat = el("details", { class: "recolhe" }, [el("summary", { texto: "Ajustar o plano com o assistente" }),
       el("div", { class: "recolhe-corpo chat" }, [el("div", { class: "chat-msgs", "aria-live": "polite" }),
         el("form", { class: "chat-form" }, [el("textarea", { "aria-label": "Mensagem", placeholder: "ex.: temos 2 barcos e uma equipe de cozinha" }),
           el("button", { class: "botao botao-primario", type: "submit", texto: "Enviar" })])])]);
-    c.append(...[porque,
+    c.append(...[minha, porque,
       el("label", { class: "rotulo" }, ["Nome da campanha", titulo]),
       el("div", { class: "rotulo" }, [el("span", {}, ["Habilidades", tag("hab")]), chips, el("div", { class: "acoes" }, [nova,
         el("button", { type: "button", class: "botao botao-neutro", texto: "Adicionar", onclick: add })])]),
@@ -158,8 +193,9 @@ const etapaConvidar = {
       c.append(el("p", { class: "dica", texto: "Procurando voluntários compatíveis…" }));
       const r = await acao("matching", { p: { crisis_id: O.crise.id }, q: { habilidades: O.hab.join(","), limite: 100 } });
       c.replaceChildren();
-      if (!r.ok) avisar(msg, r.erro);
-      O.ranking = r.ok ? r.dados.filter((m) => m.habilidades_comuns.length) : [];
+      // na falha, nada é guardado: a etapa diz que não buscou (e não que não há ninguém) e tenta de novo
+      if (!r.ok) return naoCarregou(c, SEM_VOLUNTARIOS, () => { c.replaceChildren(); etapaConvidar.corpo(c, ok); });
+      O.ranking = r.dados.filter((m) => m.habilidades_comuns.length);
       O.rankingDe = chave; O.convPronto = false;
     }
     if (!O.convPronto) { O.conv = new Set(preSelecionar(O.ranking, O.meta)); O.extras.clear(); O.convPronto = true; }
@@ -171,11 +207,11 @@ const etapaConvidar = {
       const cob = cobertura(O.hab, pessoas());
       const sem = cob.filter((x) => !x.pessoas).map((x) => x.habilidade);
       resumo.replaceChildren(...[
-        el("p", { class: "cob-total" }, [el("b", { texto: `${O.conv.size} de ${O.meta}` }), " pessoas", sem.length ? ` · sem ninguém para ${sem.join(", ")}` : " · todas as habilidades têm alguém"]),
+        el("p", { class: "cob-total" }, [el("b", { texto: `${O.conv.size} de ${O.meta}` }), O.meta === 1 ? " pessoa" : " pessoas", sem.length ? ` · sem ninguém para ${sem.join(", ")}` : " · todas as habilidades têm alguém"]),
         ...cob.map((x) => el("div", { class: `cob-linha${x.pessoas ? "" : " descoberta"}` }, [el("span", { texto: x.habilidade }),
           el("div", { class: "barra" }, [el("i", { style: `width:${Math.min(100, (x.pessoas / Math.max(1, O.conv.size)) * 100)}%` })]),
-          el("b", { texto: x.pessoas ? `${x.pessoas} ${x.pessoas === 1 ? "pessoa" : "pessoas"}` : "ninguém" })])),
-        O.ranking.length < O.meta ? el("p", { class: "dica", texto: `Só ${O.ranking.length} voluntários compatíveis no raio da crise. Depois de publicar, a página da campanha avisa quando aparecer mais gente.` }) : null].filter(Boolean));
+          el("b", { texto: x.pessoas ? nPessoas(x.pessoas) : "ninguém" })])),
+        O.ranking.length < O.meta ? el("p", { class: "dica", texto: `Só ${O.ranking.length} ${O.ranking.length === 1 ? "voluntário compatível" : "voluntários compatíveis"} no raio da crise. Depois de publicar, a página da campanha avisa quando aparecer mais gente.` }) : null].filter(Boolean));
       b.disabled = !O.conv.size;
     }
     function linha(m) {
@@ -196,15 +232,20 @@ const etapaConvidar = {
     const fDisp = el("select", { "aria-label": "Disponibilidade" }, [el("option", { value: "sim", texto: "Só disponíveis" }), el("option", { value: "", texto: "Todos" })]);
     const achados = el("ul", { class: "lista" });
     async function filtrar() {
-      if (!todos) { const r = await acao("voluntarios_disponiveis", { q: { crisis_id: O.crise.id, raio_km: 5000, incluir_indisponiveis: true } }); todos = r.ok ? r.dados : []; }
+      if (!todos) {
+        const r = await acao("voluntarios_disponiveis", { q: { crisis_id: O.crise.id, raio_km: 5000, incluir_indisponiveis: true } });
+        if (!r.ok) return naoCarregou(achados, SEM_VOLUNTARIOS, filtrar);
+        todos = r.dados;
+      }
       const h = semAcento(fHab.value.trim()), n = semAcento(fNome.value.trim()), max = Number(fDist.value), so = fDisp.value === "sim";
-      const lista2 = todos.filter((v) => !O.conv.has(v.id) && (!so || v.available) && (v.distancia_km == null || v.distancia_km <= max)
+      const fora = jaNaLista(O.ranking, O.conv);  // quem já tem linha acima se marca lá, não aparece duas vezes
+      const lista2 = todos.filter((v) => !fora.has(v.id) && (!so || v.available) && (v.distancia_km == null || v.distancia_km <= max)
         && (!h || (v.skills || []).some((s) => semAcento(s).includes(h))) && (!n || semAcento(v.name).includes(n))).slice(0, 30);
       achados.replaceChildren(...(lista2.length ? lista2.map((v) => el("li", {}, [
         el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: v.name + (v.available ? "" : " (indisponível)") }),
           el("span", { class: "item-meta", texto: [(v.skills || []).join(", ") || "sem habilidades", v.distancia_km != null ? `${Math.round(v.distancia_km)} km` : null].filter(Boolean).join(" · ") })]),
         el("button", { type: "button", class: "pilula contorno", texto: "Adicionar", onclick: () => {
-          O.extras.set(v.id, { volunteer_id: v.id, name: v.name, distancia_km: v.distancia_km, skills: v.skills, habilidades_comuns: [], score: null });
+          O.extras.set(v.id, extraDaBusca(v, O.hab));
           O.conv.add(v.id); desenhar(); pintarResumo(); filtrar(); } })]))
         : [el("li", { class: "vazio", texto: "Ninguém com esses filtros." })]));
     }
@@ -230,8 +271,8 @@ const etapaPublicar = {
   async corpo(c) {
     const primeiro = [...O.ranking, ...O.extras.values()].find((p) => O.conv.has(p.volunteer_id));
     const dl = el("dl", { class: "revisao" });
-    for (const [k, v] of [["Crise", O.crise.title], ["Campanha", O.titulo], ["Precisa de", `${O.meta} pessoas · ${O.hab.join(", ")}`],
-      ["Urgência", URG_NOME[O.urg]], ["Convites", `${O.conv.size} ${O.conv.size === 1 ? "pessoa" : "pessoas"}`]]) dl.append(el("dt", { texto: k }), el("dd", { texto: v }));
+    for (const [k, v] of [["Crise", O.crise.title], ["Campanha", O.titulo], ["Precisa de", `${nPessoas(O.meta)} · ${O.hab.join(", ")}`],
+      ["Urgência", URG_NOME[O.urg]], ["Convites", nPessoas(O.conv.size)]]) dl.append(el("dt", { texto: k }), el("dd", { texto: v }));
     const previa = el("p", { class: "previa", texto: "Montando a mensagem…" });
     const canal = el("p", { class: "dica" });
     const b = continuar("Publicar e convidar");
@@ -242,6 +283,8 @@ const etapaPublicar = {
       ? [el("b", { style: "color:var(--acento)", texto: "Telegram em pausa. " }), "Os convites ficam na fila e saem quando ele voltar. No app eles aparecem na hora."]
       : ["Os convites saem agora pelo Telegram."]));
     b.addEventListener("click", async () => {
+      // pelo Editar de uma etapa já feita dá para sair do Plano com o nome curto: a API recusaria
+      if (!metaValida(O.meta) || O.titulo.trim().length < 3) { avisar(msg, "Confira o plano: nome e quantas pessoas."); return; }
       b.disabled = true; b.textContent = "Publicando…";
       const r = await acao("criar_campanha", { corpo: { title: O.titulo.trim(), description: O.desc, crisis_id: O.crise.id, skills_needed: O.hab,
         target_volunteers: O.meta, urgency: O.urg, start_date: O.inicio, end_date: O.fim, convidados: [...O.conv] } });

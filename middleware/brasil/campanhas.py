@@ -8,7 +8,7 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import assistentes, db, notificacoes
 from .acesso import Acesso
@@ -23,6 +23,11 @@ def _haversine_km(lat1, lon1, lat2, lon2):
     return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
+def _juntar_espacos(v):
+    """O nome da campanha sem espaços nas pontas nem repetidos, antes de conferir o tamanho: '   ' não vira nome."""
+    return " ".join(v.split()) if isinstance(v, str) else v
+
+
 class NovaCampanha(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     description: str = ""
@@ -33,6 +38,8 @@ class NovaCampanha(BaseModel):
     end_date: str = ""
     urgency: str = "media"
     convidados: list[int] = []  # publicar e convidar numa chamada só
+
+    _titulo = field_validator("title", mode="before")(_juntar_espacos)
 
 
 # One literal statement per editable field, so no SQL is built from strings.
@@ -46,12 +53,14 @@ ATUALIZAR_CAMPANHA = {
     "urgency": "UPDATE campaigns SET urgency=? WHERE id=?",
     "status": "UPDATE campaigns SET status=? WHERE id=?",
 }
+# A busca da ONG lê lat e lon só para a distância: a resposta leva id, nome, habilidades, disponível e distância
+# (sem contato nem o ponto de casa da voluntária).
 VOLUNTARIOS_BASE = (
-    "SELECT id, name, email, skills, lat, lon, radius_km, available FROM users "
+    "SELECT id, name, skills, lat, lon, available FROM users "
     "WHERE role='volunteer' AND lat!=0 AND lon!=0"
 )
 VOLUNTARIOS_DISPONIVEIS = (
-    "SELECT id, name, email, skills, lat, lon, radius_km, available FROM users "
+    "SELECT id, name, skills, lat, lon, available FROM users "
     "WHERE role='volunteer' AND lat!=0 AND lon!=0 AND available=1"
 )
 
@@ -65,6 +74,8 @@ class EdicaoCampanha(BaseModel):
     end_date: str | None = None
     urgency: str | None = None
     status: str | None = None
+
+    _titulo = field_validator("title", mode="before")(_juntar_espacos)
 
 
 class AdicionarVoluntario(BaseModel):
@@ -131,9 +142,17 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         c = conn.execute("SELECT * FROM crises WHERE id=?", (crisis_id,)).fetchone()
         return dict(c) if c else {"id": crisis_id, "title": "Crise", "lat": None, "lon": None, "severity": 0}
 
+    def travar(conn):
+        """Abre a transação já com a trava de escrita: dois pedidos iguais ao mesmo tempo (duplo toque) não leem o
+        mesmo estado antes do commit um do outro. Dentro de uma transação aberta (criar), a trava já existe."""
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+
     def convidar(conn, cid: int, ids: list[int], reenviar: bool = False) -> dict:
         """Grava os convites e manda a mensagem da campanha (fila ou Telegram). Quem já está na campanha é pulado;
-        `reenviar` só alcança quem ainda não respondeu e renova a data do convite."""
+        `reenviar` só alcança quem ainda não respondeu e renova a data do convite. Só recebe a mensagem quem a
+        gravação de fato mudou: um segundo pedido igual não repete o convite."""
+        travar(conn)
         cam = campanha_completa(conn, cid)
         agora = datetime.now(timezone.utc).isoformat()
         alvo = []
@@ -141,18 +160,17 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             v = conn.execute("SELECT id, name, role, lat, lon, telegram_id, phone FROM users WHERE id=?", (vid,)).fetchone()
             if not v or v["role"] != "volunteer":
                 continue
-            atual = conn.execute("SELECT status FROM campaign_volunteers WHERE campaign_id=? AND volunteer_id=?", (cid, vid)).fetchone()
             if reenviar:
-                if not atual or atual["status"] != "selected":
-                    continue
-                conn.execute("UPDATE campaign_volunteers SET added_at=? WHERE campaign_id=? AND volunteer_id=?", (agora, cid, vid))
+                mudou = conn.execute("""UPDATE campaign_volunteers SET added_at=? WHERE campaign_id=? AND volunteer_id=?
+                                        AND status='selected'""", (agora, cid, vid)).rowcount
             else:
-                if atual and atual["status"] in ("selected", "confirmed"):
-                    continue
-                conn.execute(
+                mudou = conn.execute(
                     """INSERT INTO campaign_volunteers (campaign_id, volunteer_id, status, added_at) VALUES (?,?,'selected',?)
-                       ON CONFLICT(campaign_id, volunteer_id) DO UPDATE SET status='selected', added_at=excluded.added_at""",
-                    (cid, vid, agora))
+                       ON CONFLICT(campaign_id, volunteer_id) DO UPDATE SET status='selected', added_at=excluded.added_at
+                       WHERE campaign_volunteers.status NOT IN ('selected', 'confirmed')""",
+                    (cid, vid, agora)).rowcount
+            if not mudou:
+                continue
             alvo.append({"volunteer_id": v["id"], "name": v["name"], "lat": v["lat"], "lon": v["lon"],
                          "telegram_id": v["telegram_id"], "phone": v["phone"]})
         rel = notificacoes.convidar(cfg, conn, cam, crise_de(conn, cam["crisis_id"]), org_nome(conn, cam["org_id"]), alvo)
@@ -210,13 +228,18 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             raise HTTPException(422, "Status inválido; use active ou closed")
         conn = conectar()
         try:
+            travar(conn)  # dois Encerrar seguidos: o segundo já lê a campanha encerrada
             antes = dono(conn, cid, u)
+            if antes["status"] != "active":  # encerrada não muda mais, nem volta a ativa
+                raise HTTPException(409, "A campanha foi encerrada e não pode mais ser editada.")
             dados = e.model_dump(exclude_none=True)
             if "skills_needed" in dados:
                 dados["skills_needed"] = json.dumps([s.strip() for s in dados["skills_needed"] if s.strip()], ensure_ascii=False)
+            encerrou = dados.pop("status", None) == "closed" and conn.execute(
+                "UPDATE campaigns SET status='closed' WHERE id=? AND status='active'", (cid,)).rowcount == 1
             for campo, valor in dados.items():
                 conn.execute(ATUALIZAR_CAMPANHA[campo], (valor, cid))
-            if dados.get("status") == "closed" and antes["status"] == "active":  # avisa os confirmados
+            if encerrou:  # avisa os confirmados, uma vez só
                 conf = [dict(x) for x in conn.execute(
                     """SELECT u.id AS volunteer_id, u.name, u.telegram_id, u.phone FROM campaign_volunteers cv
                        JOIN users u ON u.id=cv.volunteer_id WHERE cv.campaign_id=? AND cv.status='confirmed'""", (cid,))]
@@ -233,7 +256,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         try:
             dono(conn, cid, u)
             return [dict(x) | {"skills": json.loads(x["skills"] or "[]")} for x in conn.execute(
-                """SELECT cv.id AS cv_id, cv.volunteer_id, cv.status, cv.added_at, u.name, u.email, u.skills, u.lat, u.lon
+                """SELECT cv.id AS cv_id, cv.volunteer_id, cv.status, cv.added_at, u.name, u.skills,
+                          ROUND(u.lat, 1) AS lat, ROUND(u.lon, 1) AS lon
                    FROM campaign_volunteers cv JOIN users u ON u.id=cv.volunteer_id
                    WHERE cv.campaign_id=? AND cv.status != 'removed' ORDER BY cv.added_at DESC""", (cid,))]
         finally:
@@ -243,6 +267,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def adicionar(cid: int, a: AdicionarVoluntario, u: dict = Depends(ong_ou_admin)):
         conn = conectar()
         try:
+            travar(conn)  # um Encerrar ao mesmo tempo: o status é lido depois do commit dele
             c = dono(conn, cid, u)
             if c["status"] != "active":
                 raise HTTPException(409, "A campanha está encerrada")
@@ -260,6 +285,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         """Convida (ou lembra quem não respondeu) vários voluntários; cada um recebe a mensagem da campanha."""
         conn = conectar()
         try:
+            travar(conn)  # um Encerrar ao mesmo tempo: o status é lido depois do commit dele
             if dono(conn, cid, u)["status"] != "active":
                 raise HTTPException(409, "A campanha está encerrada")
             rel = convidar(conn, cid, c.volunteer_ids, c.reenviar)
@@ -315,7 +341,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             alvo = conn.execute("SELECT lat, lon FROM crises WHERE id=?", (crisis_id,)).fetchone() if crisis_id else None
             out = []
             for u in conn.execute(VOLUNTARIOS_BASE if incluir_indisponiveis else VOLUNTARIOS_DISPONIVEIS):
-                d = dict(u) | {"skills": json.loads(u["skills"] or "[]"), "distancia_km": None}
+                d = {"id": u["id"], "name": u["name"], "skills": json.loads(u["skills"] or "[]"),
+                     "available": u["available"], "distancia_km": None}
                 if alvo:
                     d["distancia_km"] = round(_haversine_km(alvo["lat"], alvo["lon"], u["lat"], u["lon"]), 1)
                     if d["distancia_km"] > raio_km:
@@ -333,7 +360,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         try:
             return [dict(x) for x in conn.execute(
                 """SELECT cv.id AS cv_id, cv.campaign_id, cv.status, cv.added_at, cam.title, cam.description,
-                          cam.urgency, cam.target_volunteers, c.title AS crisis_title, c.severity AS crisis_severity,
+                          cam.urgency, cam.target_volunteers, cam.status AS campanha_status, c.title AS crisis_title, c.severity AS crisis_severity,
                           c.uf AS crisis_uf, COALESCE(o.org_name, o.name) AS org_name
                    FROM campaign_volunteers cv JOIN campaigns cam ON cam.id=cv.campaign_id
                    LEFT JOIN crises c ON c.id=cam.crisis_id LEFT JOIN users o ON o.id=cam.org_id
@@ -347,11 +374,14 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             raise HTTPException(422, "Responda com confirmed ou declined")
         conn = conectar()
         try:
-            cv = conn.execute("SELECT volunteer_id, status FROM campaign_volunteers WHERE id=?", (cv_id,)).fetchone()
+            cv = conn.execute("""SELECT cv.volunteer_id, cv.status, cam.status AS campanha_status FROM campaign_volunteers cv
+                                     JOIN campaigns cam ON cam.id=cv.campaign_id WHERE cv.id=?""", (cv_id,)).fetchone()
             if not cv or cv["status"] == "removed":
                 raise HTTPException(404, "Convite não encontrado")
             if cv["volunteer_id"] != u["id"]:
                 raise HTTPException(403, "Este convite é de outro voluntário")
+            if cv["campanha_status"] != "active":
+                raise HTTPException(409, "A campanha foi encerrada.")
             conn.execute("UPDATE campaign_volunteers SET status=? WHERE id=?", (resp.status, cv_id))
             conn.commit()
             return {"ok": True, "status": resp.status}
@@ -413,6 +443,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             "habilidades": dict(sorted(habilidades.items(), key=lambda kv: -kv[1])),
             "campanhas": campanhas,
             "crescimento": crescimento,
+            # sem local, as "crises perto de você" não têm distância: a tela leva ao perfil da ONG
+            "tem_local": bool(org and org["lat"] and org["lon"]),
         }
 
     return r

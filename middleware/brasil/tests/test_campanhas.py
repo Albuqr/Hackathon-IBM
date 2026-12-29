@@ -1,6 +1,8 @@
 """FR-011–FR-014 e FR-016 pela API /brasil."""
 import threading
 
+import pytest
+
 from middleware.brasil import ingestao
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
@@ -139,3 +141,166 @@ def test_ac_017_1_painel_conta_voluntarios_da_ong(api):
     p = cli.get(f"/brasil/ong/{ong}/painel", headers=como(ong)).json()
     # 3 voluntários nas campanhas (extras[2] e [3] existem, disponíveis, mas não são da ONG)
     assert (p["campanhas_ativas"], p["voluntarios"], p["voluntarios_disponiveis"]) == (2, 3, 1)
+
+
+# ── campanha encerrada, duplo toque e nome só com espaços (O1-2, O1-5, O1-7, O1-10, O1-17, V1-9) ──
+def _fila(rotas, uid) -> list[str]:
+    import sqlite3
+    conn = sqlite3.connect(rotas.CFG.db_path)
+    try:
+        return [m for (m,) in conn.execute("SELECT mensagem FROM notificacoes_pendentes WHERE user_id=? AND canal='telegram'", (uid,))]
+    finally:
+        conn.close()
+
+
+def _convite(cli, vol, cid) -> dict:
+    return next(c for c in cli.get(f"/brasil/voluntario/{vol}/campanhas", headers=como(vol)).json() if c["campaign_id"] == cid)
+
+
+def test_o1_2_convite_de_campanha_encerrada_nao_aceita_e_vem_marcado(api):
+    cli, rotas = api
+    ong, vol, extras = preparar(cli, rotas, n_vol=1)
+    cid = campanha(cli, ong, convidados=[vol, extras[0]]).json()["id"]
+    cv_conf = _convite(cli, extras[0], cid)["cv_id"]
+    assert cli.put(f"/brasil/convites/{cv_conf}", json={"status": "confirmed"}, headers=como(extras[0])).status_code == 200
+    assert _convite(cli, vol, cid)["campanha_status"] == "active"
+    antes = len(_fila(rotas, vol))
+    assert cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong)).status_code == 200
+    convite = _convite(cli, vol, cid)
+    assert convite["status"] == "selected" and convite["campanha_status"] == "closed"
+    r = cli.put(f"/brasil/convites/{convite['cv_id']}", json={"status": "confirmed"}, headers=como(vol))
+    assert r.status_code == 409 and r.json()["detail"] == "A campanha foi encerrada."
+    assert _convite(cli, vol, cid)["status"] == "selected"
+    assert cli.get(f"/brasil/campanhas/{cid}", headers=como(ong)).json()["confirmados"] == 1
+    # quem estava só convidado não ganha mensagem nova; o confirmado recebe o aviso de encerramento, como antes
+    assert len(_fila(rotas, vol)) == antes
+    assert sum("encerrou" in m for m in _fila(rotas, extras[0])) == 1
+
+
+def test_v1_9_quem_aceitou_pode_desistir_enquanto_a_campanha_esta_ativa(api):
+    cli, rotas = api
+    ong, vol, _ = preparar(cli, rotas)
+    cid = campanha(cli, ong, convidados=[vol]).json()["id"]
+    cv_id = _convite(cli, vol, cid)["cv_id"]
+    cli.put(f"/brasil/convites/{cv_id}", json={"status": "confirmed"}, headers=como(vol))
+    assert cli.get(f"/brasil/campanhas/{cid}", headers=como(ong)).json()["confirmados"] == 1
+    r = cli.put(f"/brasil/convites/{cv_id}", json={"status": "declined"}, headers=como(vol))
+    assert r.status_code == 200 and r.json()["status"] == "declined"
+    assert cli.get(f"/brasil/campanhas/{cid}", headers=como(ong)).json()["confirmados"] == 0
+    assert cli.get(f"/brasil/campanhas/{cid}/voluntarios", headers=como(ong)).json()[0]["status"] == "declined"
+    cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong))
+    assert cli.put(f"/brasil/convites/{cv_id}", json={"status": "confirmed"}, headers=como(vol)).status_code == 409
+
+
+def test_o1_17_campanha_encerrada_nao_muda_nem_reabre(api):
+    cli, rotas = api
+    ong, _, _ = preparar(cli, rotas)
+    cid = campanha(cli, ong).json()["id"]
+    cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong))
+    for corpo in ({"title": "Nome novo"}, {"target_volunteers": 3}, {"status": "active"}):
+        r = cli.put(f"/brasil/campanhas/{cid}", json=corpo, headers=como(ong))
+        assert r.status_code == 409 and r.json()["detail"] == "A campanha foi encerrada e não pode mais ser editada."
+    c = cli.get(f"/brasil/campanhas/{cid}", headers=como(ong)).json()
+    assert (c["status"], c["title"], c["target_volunteers"]) == ("closed", "Apoio em São Borja", 10)
+
+
+def test_o1_5_dois_encerrar_ao_mesmo_tempo_mandam_um_aviso_so(api, monkeypatch):
+    from middleware.brasil import notificacoes
+    cli, rotas = api
+    ong, vol, _ = preparar(cli, rotas)
+    cid = campanha(cli, ong, convidados=[vol]).json()["id"]
+    cli.put(f"/brasil/convites/{_convite(cli, vol, cid)['cv_id']}", json={"status": "confirmed"}, headers=como(vol))
+    dentro, solta = threading.Event(), threading.Event()
+    original = notificacoes.avisar_encerramento
+
+    def devagar(*a, **kw):  # o primeiro pedido espera aqui, antes do commit, enquanto o segundo chega
+        dentro.set(); solta.wait(5)
+        return original(*a, **kw)
+    monkeypatch.setattr(notificacoes, "avisar_encerramento", devagar)
+    res = []
+    t1 = threading.Thread(target=lambda: res.append(cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong))))
+    t1.start(); assert dentro.wait(5)
+    t2 = threading.Thread(target=lambda: res.append(cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong))))
+    t2.start(); t2.join(0.5); solta.set(); t1.join(5); t2.join(5)
+    assert sorted(r.status_code for r in res) == [200, 409]
+    assert sum("encerrou" in m for m in _fila(rotas, vol)) == 1
+
+
+def test_o1_5_dois_convidar_ao_mesmo_tempo_mandam_um_convite_so(api, monkeypatch):
+    from middleware.brasil import notificacoes
+    cli, rotas = api
+    ong, vol, _ = preparar(cli, rotas)
+    cid = campanha(cli, ong).json()["id"]
+    dentro, solta = threading.Event(), threading.Event()
+    original = notificacoes.convidar
+
+    def devagar(*a, **kw):
+        if not dentro.is_set():
+            dentro.set(); solta.wait(5)
+        return original(*a, **kw)
+    monkeypatch.setattr(notificacoes, "convidar", devagar)
+    res = []
+    corpo = {"volunteer_ids": [vol]}
+    t1 = threading.Thread(target=lambda: res.append(cli.post(f"/brasil/campanhas/{cid}/convites", json=corpo, headers=como(ong))))
+    t1.start(); assert dentro.wait(5)
+    t2 = threading.Thread(target=lambda: res.append(cli.post(f"/brasil/campanhas/{cid}/convites", json=corpo, headers=como(ong))))
+    t2.start(); t2.join(0.5); solta.set(); t1.join(5); t2.join(5)
+    assert sorted(r.json()["convidados"] for r in res) == [0, 1]
+    assert sum("convidou você" in m for m in _fila(rotas, vol)) == 1
+    # em sequência também: o segundo pedido não repete o convite
+    assert cli.post(f"/brasil/campanhas/{cid}/convites", json=corpo, headers=como(ong)).json()["convidados"] == 0
+    assert sum("convidou você" in m for m in _fila(rotas, vol)) == 1
+
+
+@pytest.mark.parametrize("rota", ["convites", "voluntarios"])
+def test_o1_5_convidar_enquanto_encerra_nao_convida_na_campanha_encerrada(api, monkeypatch, rota):
+    from middleware.brasil import notificacoes
+    cli, rotas = api
+    ong, vol, _ = preparar(cli, rotas)
+    cid = campanha(cli, ong).json()["id"]
+    dentro, solta = threading.Event(), threading.Event()
+    original = notificacoes.avisar_encerramento
+
+    def devagar(*a, **kw):  # o Encerrar espera aqui, antes do commit, enquanto o convite chega
+        dentro.set(); solta.wait(5)
+        return original(*a, **kw)
+    monkeypatch.setattr(notificacoes, "avisar_encerramento", devagar)
+    corpo = {"volunteer_ids": [vol]} if rota == "convites" else {"volunteer_id": vol}
+    res = {}
+    t1 = threading.Thread(target=lambda: res.update(fim=cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong))))
+    t1.start(); assert dentro.wait(5)
+    t2 = threading.Thread(target=lambda: res.update(conv=cli.post(f"/brasil/campanhas/{cid}/{rota}", json=corpo, headers=como(ong))))
+    t2.start(); t2.join(0.5); solta.set(); t1.join(5); t2.join(5)
+    assert res["fim"].status_code == 200 and res["conv"].status_code == 409
+    assert cli.get(f"/brasil/campanhas/{cid}/voluntarios", headers=como(ong)).json() == []
+    assert not any("convidou você" in m for m in _fila(rotas, vol))
+
+
+@pytest.mark.parametrize("titulo", ["   ab ", "     ", "\t\t\t", "  a  "])
+def test_o1_7_nome_so_com_espacos_ou_curto_e_recusado(api, titulo):
+    cli, rotas = api
+    ong, _, _ = preparar(cli, rotas)
+    assert campanha(cli, ong, title=titulo).status_code == 422
+    assert cli.get("/brasil/campanhas", headers=como(ong)).json() == []
+    cid = campanha(cli, ong).json()["id"]
+    assert cli.put(f"/brasil/campanhas/{cid}", json={"title": titulo}, headers=como(ong)).status_code == 422
+    assert cli.get(f"/brasil/campanhas/{cid}", headers=como(ong)).json()["title"] == "Apoio em São Borja"
+
+
+def test_o1_7_nome_perde_os_espacos_das_pontas_e_repetidos(api):
+    cli, rotas = api
+    ong, _, _ = preparar(cli, rotas)
+    cid = campanha(cli, ong, title="  Apoio   em  POA ").json()["id"]
+    assert cli.get(f"/brasil/campanhas/{cid}", headers=como(ong)).json()["title"] == "Apoio em POA"
+    assert cli.put(f"/brasil/campanhas/{cid}", json={"title": " Novo  nome "}, headers=como(ong)).json()["title"] == "Novo nome"
+
+
+def test_o1_10_painel_diz_se_a_ong_tem_local(api):
+    import sqlite3
+    cli, rotas = api
+    ong, _, _ = preparar(cli, rotas)
+    conn = sqlite3.connect(rotas.CFG.db_path)
+    conn.execute("UPDATE users SET lat=0, lon=0 WHERE id=?", (ong,)); conn.commit()
+    assert cli.get(f"/brasil/ong/{ong}/painel", headers=como(ong)).json()["tem_local"] is False
+    conn.execute("UPDATE users SET lat=-23.55, lon=-46.63 WHERE id=?", (ong,)); conn.commit(); conn.close()
+    assert cli.get(f"/brasil/ong/{ong}/painel", headers=como(ong)).json()["tem_local"] is True

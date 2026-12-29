@@ -1,7 +1,7 @@
 // Regras puras da campanha guiada (frontend/brasil/static/campanha.js). Rodar: node --test frontend/brasil/tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lerPlano, temPlano, motivos, cobertura, preSelecionar } from "../static/campanha.js";
+import { lerPlano, temPlano, motivos, cobertura, preSelecionar, jaNaLista, extraDaBusca } from "../static/campanha.js";
 
 test("lerPlano lê o formato do assistant_agent e normaliza a urgência", () => {
   const p = lerPlano(`Resumo da necessidade: Evento hidrológico em São Borja (RS), severidade 4.
@@ -39,4 +39,22 @@ test("preSelecionar marca os primeiros até a meta", () => {
   const r = [1, 2, 3].map((volunteer_id) => ({ volunteer_id }));
   assert.deepEqual(preSelecionar(r, 2), [1, 2]);
   assert.deepEqual(preSelecionar(r, 10), [1, 2, 3]);
+});
+
+test("a busca não oferece quem já está no ranking, mesmo desmarcado, nem quem já está marcado (O1-11)", () => {
+  const ranking = [{ volunteer_id: 1 }, { volunteer_id: 2 }];
+  const fora = jaNaLista(ranking, new Set([1, 9]));
+  assert.deepEqual([...fora].sort(), [1, 2, 9]);
+  const todos = [1, 2, 3, 9].map((id) => ({ id }));
+  assert.deepEqual(todos.filter((v) => !fora.has(v.id)).map((v) => v.id), [3]);
+});
+
+test("a pessoa da busca traz as habilidades do plano e conta uma vez na cobertura (O1-11)", () => {
+  const v = { id: 7, name: "Elisa Moura", distancia_km: 239.4, skills: ["Resgate", "primeiros socorros", "cozinha"] };
+  const extra = extraDaBusca(v, ["resgate", "Primeiros Socorros", "logística"]);
+  assert.deepEqual(extra, { volunteer_id: 7, name: "Elisa Moura", distancia_km: 239.4,
+    skills: ["Resgate", "primeiros socorros", "cozinha"], habilidades_comuns: ["Resgate", "primeiros socorros"], score: null });
+  assert.deepEqual(motivos(extra), ["Resgate, primeiros socorros", "239 km"]);
+  assert.deepEqual(cobertura(["resgate", "logística"], [extra]), [{ habilidade: "resgate", pessoas: 1 }, { habilidade: "logística", pessoas: 0 }]);
+  assert.deepEqual(extraDaBusca({ id: 8, name: "Sem", distancia_km: null }, ["resgate"]).habilidades_comuns, []);
 });
