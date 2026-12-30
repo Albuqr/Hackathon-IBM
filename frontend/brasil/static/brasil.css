@@ -207,6 +207,7 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--papel-claro) 80%, transparent) !important; color: var(--tinta-3); border-radius: 6px 0 0 0; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--cartao); color: var(--tinta); border-radius: var(--r-medio); box-shadow: var(--sombra); }
 .leaflet-popup-content { margin: 20px; width: 300px !important; font-size: 14px; line-height: 1.45; }
+.leaflet-container a.botao-primario { color: var(--sobre-verde); }  /* o Leaflet pinta de azul todo link do mapa */
 .leaflet-container a.leaflet-popup-close-button { color: var(--tinta-3); top: 8px; right: 8px; font-size: 20px; }
 .pop { display: grid; gap: 10px; }
 .pop-topo { display: flex; gap: 10px; align-items: flex-start; padding-right: 14px; }

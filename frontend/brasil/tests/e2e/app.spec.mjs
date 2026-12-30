@@ -89,7 +89,11 @@ test("AC-006.2 admin vê Confirmar na notícia; ONG vê Criar campanha e não Co
   const ong = await entrar("ong");
   await ong.evaluate(() => window.__brasil.abrir("teste-noticia-recife"));
   assert.equal(await ong.locator(".pop").getByRole("button", { name: "Confirmar" }).count(), 0);
-  await ong.locator(".pop").getByRole("link", { name: "Criar campanha" }).click();
+  assert.equal(await ong.locator(".pop").getByRole("button", { name: /apoiar/i }).count(), 0);  // a ação da ONG é a campanha
+  const criar = ong.locator(".pop").getByRole("link", { name: "Criar campanha" });
+  assert.equal(await criar.evaluate((a) => getComputedStyle(a).color), "rgb(255, 255, 255)");  // não o azul dos links do Leaflet
+  if (process.env.FOTOS) await ong.screenshot({ path: `${process.env.FOTOS}/popup-ong.png` });
+  await criar.click();
   await ong.waitForURL(/\/brasil\/ong\/nova\?crise=/);
   const crise = ong.locator(".etapa.feita", { hasText: "Teste notícia alagamento Recife" });
   await crise.waitFor();  // a etapa da crise já vem respondida

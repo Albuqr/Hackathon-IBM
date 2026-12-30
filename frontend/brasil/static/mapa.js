@@ -63,7 +63,7 @@ async function carregar() {
   }
   const [r, insc, minhas] = await Promise.all([
     acao("crises"),
-    PAPEL === "volunteer" || PAPEL === "org" ? acao("minhas_inscricoes") : Promise.resolve({ ok: true, dados: [] }),
+    PAPEL === "volunteer" ? acao("minhas_inscricoes") : Promise.resolve({ ok: true, dados: [] }),
     PAPEL === "org" ? acao("campanhas_ong") : Promise.resolve({ ok: true, dados: [] }),
     carregarLacunas(),
   ]);
@@ -318,13 +318,12 @@ function conteudo(c) {
 function acoes(c, msg) {
   const box = el("div", { class: "acoes" });
   if (PAPEL === "org") acoesOng(c, box);
-  if ((PAPEL === "volunteer" || PAPEL === "org") && !ESCOLHER) {
+  if (PAPEL === "volunteer" && !ESCOLHER) {
     const botao = el("button", { type: "button" });
     const pintar = () => {
       const dentro = INSCRITO.has(c.id);
-      // para a ONG, apoiar é secundário: a ação principal do popup é a campanha
-      botao.className = PAPEL === "org" ? "texto-link pequeno" : `botao botao-pequeno ${dentro ? "botao-neutro" : "botao-primario"}`;
-      botao.textContent = dentro ? (PAPEL === "org" ? "Deixar de apoiar" : "Cancelar inscrição") : (PAPEL === "org" ? "Apoiar crise" : "Inscrever-se");
+      botao.className = `botao botao-pequeno ${dentro ? "botao-neutro" : "botao-primario"}`;
+      botao.textContent = dentro ? "Cancelar inscrição" : "Inscrever-se";
     };
     botao.addEventListener("click", async () => {
       botao.disabled = true;
