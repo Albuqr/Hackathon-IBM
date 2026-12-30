@@ -57,7 +57,7 @@ class DadosAbrigo(BaseModel):
     ativo: bool = True
     sensivel: bool = False
     crises: list[str] | None = None  # None na edição = mantém os vínculos
-    # o desenho no mapa do gestor (ADR 0027); sem os dois, fica como está. Os desenhos e as cores moram em pictogramas.js
+    # o desenho no mapa do gestor (ADR 0027); o que não vier fica como está. Os desenhos e as cores moram em pictogramas.js
     icone: Literal["casa", "escola", "ginasio", "igreja", "hospital", "tenda", "predio", "coracao"] | None = None
     cor: Literal["verde", "azul", "roxo", "rosa", "vermelho", "laranja", "turquesa", "grafite"] | None = None
 
@@ -95,9 +95,11 @@ def _vincular(conn, abrigo_id: int, ids: list[str]):
 
 
 def _aparencia(conn, abrigo_id: int, d: DadosAbrigo):
-    if d.icone and d.cor:
+    novo = {k: v for k, v in (("icone", d.icone), ("cor", d.cor)) if v}
+    if novo:
+        a = {**aparencia(conn, abrigo_id), **novo}
         conn.execute("INSERT INTO abrigos_aparencia (abrigo_id, icone, cor) VALUES (?,?,?) "
-                     "ON CONFLICT(abrigo_id) DO UPDATE SET icone=excluded.icone, cor=excluded.cor", (abrigo_id, d.icone, d.cor))
+                     "ON CONFLICT(abrigo_id) DO UPDATE SET icone=excluded.icone, cor=excluded.cor", (abrigo_id, a["icone"], a["cor"]))
 
 
 def aparencia(conn, abrigo_id: int) -> dict:

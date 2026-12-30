@@ -225,8 +225,9 @@ async function montarMapa(caixa) {
   // vários abrigos: o mapa abre com todos à vista
   if (r.dados.abrigos.length > 1) {
     mapa.setMinZoom(0);  // o getBoundsZoom não passa do mínimo do mapa
-    mapa.setMinZoom(Math.min(ZOOM.minimo, mapa.getBoundsZoom(r.dados.limites)));
-    mapa.fitBounds(r.dados.abrigos.map((a) => [a.lat, a.lon]), { paddingTopLeft: [40, 70], paddingBottomRight: [40, 30], maxZoom: ZOOM.inicial, animate: false });
+    const pontos = L.latLngBounds(r.dados.abrigos.map((a) => [a.lat, a.lon]));
+    mapa.setMinZoom(Math.min(ZOOM.minimo, mapa.getBoundsZoom(pontos, false, L.point(80, 100))));  // as margens abaixo
+    mapa.fitBounds(pontos, { paddingTopLeft: [40, 70], paddingBottomRight: [40, 30], maxZoom: ZOOM.inicial, animate: false });
   }
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE · INPE · CEMADEN · INMET");
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);

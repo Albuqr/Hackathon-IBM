@@ -263,6 +263,8 @@ def test_icone_e_cor_do_abrigo_ficam_guardados_e_a_edicao_sem_eles_nao_mexe(gest
     assert (a["icone"], a["cor"]) == ("tenda", "roxo")
     url = f"/brasil/abrigos/{a['id']}"
     assert cli.put(url, json=novo(), headers=como(g1)).json()["icone"] == "tenda"
+    so_icone = cli.put(url, json=novo(icone="igreja"), headers=como(g1)).json()
+    assert (so_icone["icone"], so_icone["cor"]) == ("igreja", "roxo")
     cli.put(url, json=novo(icone="escola", cor="azul"), headers=como(g1))
     assert (cli.get(url, headers=como(g1)).json()["icone"], cli.get(url, headers=como(g1)).json()["cor"]) == ("escola", "azul")
     assert cli.get(url + "/mapa", headers=como(g1)).json()["abrigos"][0]["cor"] == "azul"

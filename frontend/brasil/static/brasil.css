@@ -486,6 +486,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .escolha-icone button[class] { background: var(--fundo); color: #ffffff; }
 .escolha-icone button[aria-pressed="true"] { border-color: var(--cartao); outline: 3px solid var(--tinta); color: var(--tinta); }
 .escolha-icone button[class][aria-pressed="true"] { color: #ffffff; }
+.escolha-icone button:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
 .escolha-previa { display: flex; align-items: center; gap: 12px; }
 .escolha-previa .marca-lugar { width: 48px; height: 48px; flex: none; }
 .abrigo-crises { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 15px; }
