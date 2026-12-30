@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ESTADO, textoPedido, avisoPedidosIndisponiveis, avisoMudou,
   avisoJaRecebido, textoSaida, avisoSaidasIndisponiveis, textoConfirmarCancelamento,
-  faltaParaCancelar, situacaoDoEnvio, rotuloChegou, textoAConfirmar, textosDosAvisos } from "../static/pedidos.js";
+  faltaParaCancelar, situacaoDoEnvio, rotuloChegou, textoAConfirmar, textosDosAvisos,
+  textoChegouMais, textoContestacao } from "../static/pedidos.js";
 
 const pedido = (extra = {}) => ({ id: 1, abrigo_id: 10, abrigo_nome: "Ginásio Fictício", item_id: 3, item_nome: "Água", unidade: "litros",
   so_necessidade: false, prioridade: "urgente", quantidade: 200, estado: "aberto", fonte: null, ...extra });
@@ -103,6 +104,14 @@ const AGORA = new Date(2026, 11, 30, 14, 40);
 test("cancelar o que ainda não saiu não promete devolver nada à origem, e o de doador não fala dela", () => {
   assert.match(textoConfirmarCancelamento(pedido({ estado: "aguardando_saida", fonte_tipo: "abrigo" })), /ainda não saiu: o estoque da origem não muda/);
   assert.doesNotMatch(textoConfirmarCancelamento(pedido({ estado: "a_caminho", fonte_tipo: "doador" })), /origem/);
+});
+
+test("chegou mais do que o enviado: o que entra agora, o que fica em análise e a resposta", () => {
+  assert.equal(textoChegouMais(pedido(), 50), "O envio é de 200 litros, e só isso entra agora. A diferença, 50 litros, vai para o Regional decidir.");
+  const c = { item_nome: "Água", unidade: "litros", extra: 50, aceita: null };
+  assert.equal(textoContestacao(c), "Em análise com o Regional: 50 litros a mais de Água");
+  assert.match(textoContestacao({ ...c, aceita: true }), /^O Regional aceitou 50 litros a mais de Água/);
+  assert.match(textoContestacao({ ...c, aceita: false }), /^O Regional não aceitou 50 litros a mais de Água/);
 });
 
 test("a faixa diz o que confirmar e até que horas; em outro dia, diz o dia", () => {

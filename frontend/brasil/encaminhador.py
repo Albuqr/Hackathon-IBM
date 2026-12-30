@@ -104,6 +104,8 @@ POLITICA: dict[str, Regra] = {
     # necessidades (ADR 0021): a lista com as origens sugeridas, e contar e pedir onde o gestor não conta
     "necessidades_regional": Regra("GET", "/regional/necessidades", ("gestor_regional",)),
     "envios_regional": Regra("GET", "/regional/envios", ("gestor_regional",)),
+    "contestacoes_regional": Regra("GET", "/regional/contestacoes", ("gestor_regional",)),  # ADR 0026
+    "contestacao_decidir": Regra("POST", "/regional/pedidos/{pedido_id}/contestacao", ("gestor_regional",)),
     "regional_contar": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem", ("gestor_regional",)),
     "regional_pedir": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido", ("gestor_regional",)),
     # itens que os gestores criaram (ADR 0022)

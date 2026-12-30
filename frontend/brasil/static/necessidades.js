@@ -268,6 +268,32 @@ export function linhaEnvio(p, { msg, tela, titulo }) {
       mudou: async (erro) => { if (await tela().recarregar()) avisar(msg, avisoMudou(p, erro)); focar(); } })]);
 }
 
+// Uma chegada maior que o envio (ADR 0026): aceitar muda o estoque dos dois lados; recusar não muda nada.
+export function linhaContestacao(x, { msg, tela }) {
+  const oque = `${comUnidade(x.extra, x.unidade)} a mais de ${x.item_nome}`;
+  const responder = (aceita, rotulo, aviso, classe, outro) => comConfirmacao({ rotulo, aviso, confirmar: `Confirmar: ${rotulo.toLowerCase()}`, fazendo: "Registrando…", desistir: "Voltar",
+    fazer: async () => {
+      const r = await acao("contestacao_decidir", { p: { pedido_id: x.id }, corpo: { aceita } });
+      if (!r.ok && r.status !== 409) return r.erro;
+      if (r.ok) toast(`${aceita ? "Aceito" : "Recusado"}: ${oque}`);
+      await tela().recarregar();
+      if (!r.ok) avisar(msg, r.erro);
+      (document.getElementById("t-contestacoes") ?? document.getElementById("t-necessidades"))?.focus();
+      return null;
+    },
+    aoAbrir: () => { outro().botao.hidden = true; }, aoFechar: () => { outro().botao.hidden = false; },
+    classes: { abrir: `botao ${classe}`, confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
+    nomes: { abrir: `${rotulo} ${oque}, ${x.abrigo_nome}` } });
+  const sim = responder(true, "Aceitar", `${x.abrigo_nome} ganha ${comUnidade(x.extra, x.unidade)}${x.fonte_tipo === "doador" ? "." : ", e a origem perde o mesmo, sem passar de zero. Quem já contou de novo fica como está."}`, "botao-primario", () => nao);
+  const nao = responder(false, "Recusar", "Nenhum estoque muda. O gestor vê a resposta.", "botao-secundario", () => sim);
+  return el("li", { class: "regional-pedido" }, [
+    el("p", { class: "item-titulo", texto: `${oque} · ${x.abrigo_nome}` }),
+    el("p", { class: "dica", texto: `Enviado: ${comUnidade(x.quantidade, x.unidade)} · ${x.fonte}. Chegou, segundo o gestor: ${comUnidade(x.quantidade + x.extra, x.unidade)}.` }),
+    el("p", { texto: `Motivo: ${x.motivo}` }),
+    x.propria && el("p", { class: "dica", texto: "Foi você quem registrou esta chegada, então não pode aceitar. Ela espera outro Regional ou o Gestor de Área." }),
+    el("div", { class: "acoes" }, [!x.propria && sim.botao, nao.botao]), sim.caixa, nao.caixa]);
+}
+
 // Várias ações de leitura como uma só: a primeira que falhar é a resposta. montar(...dados) → os dados da tela.
 export async function buscarJuntas(acoes, montar) {
   const rs = await Promise.all(acoes);
@@ -309,15 +335,18 @@ export function iniciarNecessidades(raiz, { msg }) {
   const gaveta = criarGaveta({ msg, titulo: "t-necessidades", tela: () => tela, necessidades: () => tela.dados().necessidades });
   const tela = telaViva(raiz, { msg, desenhar,
     ocupado: () => gaveta.aberta() || Boolean(raiz.querySelector(".regional-confirmar:not([hidden])")),
-    buscar: () => buscarJuntas([acao("necessidades_regional"), acao("envios_regional")], (n, envios) => ({ ...n, envios })) });
+    buscar: () => buscarJuntas([acao("necessidades_regional"), acao("envios_regional"), acao("contestacoes_regional")],
+      (n, envios, contestacoes) => ({ ...n, envios, contestacoes })) });
 
-  function desenhar({ necessidades, envios, sem_pedido: semPedido, sem_contagem: semContagem }) {
+  function desenhar({ necessidades, envios, contestacoes, sem_pedido: semPedido, sem_contagem: semContagem }) {
     const colunas = ["Status", "O que falta", "Onde", "Pessoas", "Espera", "Origem sugerida"];
     raiz.replaceChildren(
       secao("t-necessidades", `O que falta (${necessidades.length})`, [necessidades.length
         ? el("table", { class: "tabela necessidades" }, [el("thead", {}, [el("tr", {}, colunas.map((c) => el("th", { scope: "col", texto: c })))]),
           el("tbody", {}, necessidades.map((n) => linhaNecessidade(n, () => gaveta.mandar(n))))])
         : el("p", { class: "dica", texto: "Nenhum pedido aberto nos abrigos que você vê." })]),
+      ...(contestacoes.length ? [secao("t-contestacoes", `Chegou mais do que o enviado (${contestacoes.length})`, [
+        el("ul", { class: "regional-pedidos" }, contestacoes.map((x) => linhaContestacao(x, { msg, tela: () => tela })))])] : []),
       ...(semPedido.length ? [secao("t-sem-pedido", `Falta, mas ninguém pediu (${semPedido.length})`, [
         el("p", { class: "dica", texto: "Fale com o gestor para ele pedir. Se o abrigo está sem gestor, peça por ele em \"Sem contagem\"." }),
         el("ul", { class: "sem-contagem" }, semPedido.map(linhaSemPedido))])] : []),

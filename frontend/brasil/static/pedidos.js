@@ -40,6 +40,15 @@ export function situacaoDoEnvio(p, agora) {
 }
 export const rotuloChegou = (p) => (p.chegou_ate ? "Chegou mesmo assim" : "Chegou");
 
+// Chegou mais do que o enviado (ADR 0026): o que o gestor lê ao digitar, e a resposta na faixa dele.
+export const textoChegouMais = (p, extra) =>
+  `O envio é de ${comUnidade(p.quantidade, p.unidade)}, e só isso entra agora. A diferença, ${comUnidade(extra, p.unidade)}, vai para o Regional decidir.`;
+export function textoContestacao(c) {
+  const oque = `${comUnidade(c.extra, c.unidade)} a mais de ${c.item_nome}`;
+  if (c.aceita === null) return `Em análise com o Regional: ${oque}`;
+  return c.aceita ? `O Regional aceitou ${oque}. Já está no estoque, a não ser que você tenha contado de novo.` : `O Regional não aceitou ${oque}. O estoque ficou como estava.`;
+}
+
 // A faixa do gestor da origem.
 export const textoAConfirmar = (s, agora) => `Confirme a saída de ${quantoDe(s)} até ${ate(s.prazo, agora)}`;
 export function textosDosAvisos({ contar, pedir }) {

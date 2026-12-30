@@ -62,6 +62,7 @@ REFERENCIAS = {
     "abrigo_margem": {"abrigo_id": "abrigos", "por": "users"},
     "pedido_saidas": {"pedido_id": "pedidos", "saiu_por": "users"},
     "pedido_recebimentos": {"pedido_id": "pedidos", "por": "users"},
+    "pedido_contestacoes": {"pedido_id": "pedidos", "por": "users", "decidido_por": "users"},  # ADR 0026
 }
 # tabela com id próprio e uma coluna UNIQUE: a linha que já existe no Crisis é reaproveitada (ADR 0007)
 CHAVE_NATURAL = {"itens": "nome_busca"}
@@ -72,7 +73,7 @@ ORDEM = ["campaigns", "campaign_volunteers", "crisis_associations", "missions", 
          "regional_municipios_log", "abrigo_aprovacoes", "abrigo_aprovacoes_log", "pedidos",
          "pedido_cancelamentos", "ong_abrigos", "ong_convites", "ong_pedidos", "ong_pedido_partes",
          "itens_tipo", "abrigo_estoque", "estoque_contagens", "abrigo_taxas", "abrigo_margem", "pedido_saidas",
-         "pedido_recebimentos"]
+         "pedido_recebimentos", "pedido_contestacoes"]
 
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")

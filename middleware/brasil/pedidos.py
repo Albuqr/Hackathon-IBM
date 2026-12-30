@@ -40,6 +40,7 @@ OUTRO_ABRIGO = "Outro abrigo da região"  # a outra ponta de um envio, sem nome 
 LIMITE_SAIDAS = 50
 PRAZO_URGENTE, PRAZO = timedelta(hours=2), timedelta(hours=12)  # para a origem confirmar "Saiu"
 CHEGOU_MESMO_ASSIM = timedelta(hours=24)  # depois do prazo
+CONTESTACAO_VISIVEL = timedelta(hours=48)  # quanto tempo a resposta fica nos avisos de quem contestou
 MOTIVO_RECUSA = "A origem avisou que não vai sair"
 
 SQL_PEDIDO = ("SELECT id, abrigo_id, item_id, quantidade, estado, fonte_abrigo_id, criado_em, escalado_por, escalado_em, "
@@ -66,9 +67,10 @@ SQL_LISTA = (
 # o que chegou sem ninguém confirmar "Saiu" (tem prazo e não tem saída) tirou da origem o que chegou, na hora em que chegou
 SQL_SAIDAS = (
     "SELECT i.nome AS item_nome, i.unidade, CASE WHEN p.saida_prazo IS NOT NULL AND p.saiu_em IS NULL "
-    "THEN MIN(r.recebida, p.quantidade) ELSE p.quantidade END AS quantidade, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
+    "THEN MIN(r.recebida, p.quantidade) ELSE p.quantidade END + COALESCE(c.extra, 0) AS quantidade, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
     "ELSE COALESCE(p.saiu_em, p.recebido_em) END AS saiu FROM vista_pedidos p JOIN itens i ON i.id = p.item_id "
     "LEFT JOIN pedido_recebimentos r ON r.pedido_id = p.id "
+    "LEFT JOIN pedido_contestacoes c ON c.pedido_id = p.id AND c.aceita = 1 "
     "WHERE p.fonte_abrigo_id=? AND p.estado IN ('a_caminho','recebido') ORDER BY saiu DESC, p.id DESC LIMIT ?"
 )
 # de todos os abrigos de quem gere este: o prazo é curto, e a tela mostra um abrigo por vez
@@ -77,6 +79,14 @@ SQL_A_CONFIRMAR = (
     "p.saida_urgente AS urgente, p.saida_prazo AS prazo "
     "FROM vista_abrigos a JOIN vista_pedidos p ON p.fonte_abrigo_id = a.id JOIN itens i ON i.id = p.item_id "
     "WHERE a.gestor_id = (SELECT gestor_id FROM vista_abrigos WHERE id=?) AND p.estado = 'aguardando_saida' ORDER BY p.saida_prazo, p.id"
+)
+
+SQL_CONTESTADOS = ("SELECT c.pedido_id, c.extra, c.motivo, c.em, c.por FROM pedido_contestacoes c JOIN pedidos p ON p.id = c.pedido_id "
+                   "WHERE c.aceita IS NULL AND p.abrigo_id IN (SELECT value FROM json_each(?)) ORDER BY c.em, c.pedido_id")
+# o que este lugar contestou: o que espera resposta e o que foi decidido há pouco
+SQL_CONTESTACOES_DO_LUGAR = (
+    "SELECT i.nome AS item_nome, i.unidade, c.extra, c.aceita FROM pedido_contestacoes c JOIN pedidos p ON p.id = c.pedido_id "
+    "JOIN itens i ON i.id = p.item_id WHERE p.abrigo_id=? AND (c.aceita IS NULL OR c.decidido_em > ?) ORDER BY c.em, c.pedido_id"
 )
 
 
@@ -117,6 +127,18 @@ class Cancelamento(BaseModel):
 
 class Chegada(BaseModel):
     quantidade: float | None = Field(None, ge=0, le=1_000_000_000, allow_inf_nan=False)  # ausente: chegou o que foi enviado
+    motivo: str = Field("", max_length=5000)  # só quando chegou mais do que o enviado
+
+
+class Decisao(BaseModel):
+    aceita: bool
+
+
+def _motivo(texto: str) -> str:
+    motivo = " ".join(texto.split())
+    if not 3 <= len(motivo) <= 500:
+        raise HTTPException(422, "Escreva o motivo, com 3 a 500 caracteres")
+    return motivo
 
 
 def _agora() -> str:
@@ -187,16 +209,21 @@ def refazer(conn, abrigo_id: int):
 def juntar_item(conn, sai: int, fica: int, fator: float, agora: datetime):
     """Passa para `fica` o estoque, a marca e os pedidos do item `sai` em todos os lugares, somando com o que já havia (ADR
     0022). `fator`: quantas unidades de `fica` há em uma de `sai`. O pedido aberto fecha no item antigo e abre no outro, com a
-    data e a escalada dele; o que está em curso, ou venceu e ainda pode chegar, muda de item. O que já terminou não muda."""
+    data e a escalada dele; o que está em curso, venceu e ainda pode chegar, ou tem contestação sem resposta muda de item. O que já terminou não muda."""
     abertos = conn.execute("SELECT abrigo_id, criado_em, escalado_por, escalado_em FROM pedidos WHERE item_id=? "
                            "AND estado IN ('aberto','escalado')", (sai,)).fetchall()
     conn.execute("UPDATE pedidos SET estado='fechado', fechado_em=? WHERE item_id=? AND estado IN ('aberto','escalado')",
                  (agora.isoformat(), sai))
     em_curso = conn.execute(
         "SELECT p.id, p.abrigo_id FROM pedidos p LEFT JOIN pedido_saidas s ON s.pedido_id = p.id WHERE p.item_id=? "
-        "AND (p.estado = 'a_caminho' OR (p.estado = 'cancelado' AND s.expirou_em >= ?))",
+        "AND (p.estado = 'a_caminho' OR (p.estado = 'cancelado' AND s.expirou_em >= ?) "
+        "OR p.id IN (SELECT pedido_id FROM pedido_contestacoes WHERE aceita IS NULL))",
         (sai, (agora - CHEGOU_MESMO_ASSIM).isoformat())).fetchall()
     conn.executemany("UPDATE pedidos SET item_id=?, quantidade=quantidade*? WHERE id=?", [(fica, fator, p["id"]) for p in em_curso])
+    # destes, só o contestado já foi recebido
+    conn.executemany("UPDATE pedido_recebimentos SET enviada=enviada*?, recebida=recebida*? WHERE pedido_id=?",
+                     [(fator, fator, p["id"]) for p in em_curso])
+    conn.executemany("UPDATE pedido_contestacoes SET extra=extra*? WHERE pedido_id=?", [(fator, p["id"]) for p in em_curso])
     # quem não tem nada a passar fica como está, até com o outro item em "Não usamos"
     usam = conn.execute("SELECT abrigo_id, estoque, status_manual, status_manual_em, pedida FROM abrigo_estoque WHERE item_id=? "
                         "AND nao_usa=0 AND (pedida > 0 OR estoque > 0 OR status_manual IN ('urgente','precisa'))", (sai,)).fetchall()
@@ -488,9 +515,7 @@ def escalar(conn, pedido_id: int, u: dict) -> dict:
 def cancelar(conn, pedido_id: int, d: Cancelamento, u: dict) -> dict:
     """Cancela um envio aguardando saída ou a caminho, com motivo. Receber e cancelar ao mesmo tempo: a transação deixa valer
     só o primeiro."""
-    motivo = " ".join(d.motivo.split())
-    if not 3 <= len(motivo) <= 500:
-        raise HTTPException(422, "Escreva o motivo, com 3 a 500 caracteres")
+    motivo = _motivo(d.motivo)
     agora = _comecar(conn)
     p = _pedido_do_regional(conn, pedido_id, u)
     if p["estado"] not in EM_CURSO:
@@ -531,18 +556,21 @@ def recusar(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
 
 def avisos(conn, abrigo_id: int) -> dict:
     """O que espera uma ação do gestor: as saídas a confirmar em todos os abrigos dele (destino sem nome, Q14) e
-    quantos itens contar e pedir neste."""
+    quantos itens contar e pedir neste. E as contestações deste, com a resposta do Regional."""
     itens = cartoes.por_lugar(conn, [abrigo_id], cartoes.agora(), usados=False)[abrigo_id]
     return {"saidas": [{**dict(x), "urgente": bool(x["urgente"]), "destino": OUTRO_ABRIGO}
                        for x in conn.execute(SQL_A_CONFIRMAR, (abrigo_id,))],
+            "contestacoes": [{**dict(x), "aceita": None if x["aceita"] is None else bool(x["aceita"])} for x in conn.execute(
+                SQL_CONTESTACOES_DO_LUGAR, (abrigo_id, (cartoes.agora() - CONTESTACAO_VISIVEL).isoformat()))],
             "contar": sum(c["precisa_contar"] for c in itens),
             "pedir": sum((c["sugestao"] or 0) > c["aberto"] for c in itens if c["usa"])}
 
 
-def receber(conn, abrigo_id: int, pedido_id: int, u: dict, quantidade: float | None = None) -> dict:
+def receber(conn, abrigo_id: int, pedido_id: int, u: dict, quantidade: float | None = None, motivo: str = "") -> dict:
     """O gestor do destino confirma a chegada, com a quantidade real (sem ela, a enviada): o estoque do destino sobe e a
     diferença reabre. Sem o "Saiu" da origem, ou até 24 horas depois do prazo dela, vale pelos dois passos: a origem perde o
-    que chegou, no máximo o que foi enviado. Devolve o pedido e o cartão do item como ficou (`item_agora`), lidos na mesma
+    que chegou. O que passa do enviado não muda estoque nenhum: vira uma contestação, com motivo, para um Regional decidir
+    (ADR 0026). Devolve o pedido e o cartão do item como ficou (`item_agora`), lidos na mesma
     transação."""
     agora = _comecar(conn)
     lugar = lugar_do_gestor(conn, abrigo_id, u)
@@ -554,18 +582,59 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict, quantidade: float | N
         raise HTTPException(409, "Passou o prazo para confirmar esta chegada. Conte o estoque de novo.")
     if p["estado"] not in EM_CURSO and not limite:
         raise HTTPException(409, "Este envio já foi recebido ou cancelado.")
-    recebida = p["quantidade"] if quantidade is None else quantidade
+    recebida = p["quantidade"] if quantidade is None else min(quantidade, p["quantidade"])
+    extra = round((quantidade or 0) - p["quantidade"], 6)
+    if extra > 0:
+        conn.execute("INSERT INTO pedido_contestacoes (pedido_id, extra, motivo, por, em) VALUES (?,?,?,?,?)",
+                     (pedido_id, extra, _motivo(motivo), u["id"], agora.isoformat()))
     conn.execute("UPDATE pedidos SET estado='recebido', recebido_em=? WHERE id=?", (agora.isoformat(), pedido_id))
     conn.execute("INSERT INTO pedido_recebimentos (pedido_id, enviada, recebida, por, em) VALUES (?,?,?,?,?)",
                  (pedido_id, p["quantidade"], recebida, u["id"], agora.isoformat()))
     if p["estado"] != "a_caminho":
-        _tirar_da_origem(conn, pedido_id, p["item_id"], min(recebida, p["quantidade"]), agora)
+        _tirar_da_origem(conn, pedido_id, p["item_id"], recebida, agora)
     _receber_no_destino(conn, abrigo_id, p["item_id"], recebida, bool(lugar["centro"]), agora)
     if recebida < p["quantidade"]:
         _reabrir(conn, p)
     saida = {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": cartoes.um(conn, abrigo_id, p["item_id"], agora, do_gestor=True)}
     conn.commit()
     return saida
+
+
+def contestacoes(conn, u: dict) -> list[dict]:
+    """As chegadas maiores que o envio que esperam resposta, nos lugares que este Regional vê, da mais antiga à mais nova."""
+    ids = {a["id"] for a, _ in lugares_visiveis(conn, u["id"])}
+    return [{**_para_regional(_um(conn, x["pedido_id"]), ids), "extra": x["extra"], "motivo": x["motivo"], "contestado_em": x["em"],
+             "propria": x["por"] == u["id"]}
+            for x in conn.execute(SQL_CONTESTADOS, (json.dumps(list(ids)),)).fetchall()]
+
+
+def decidir(conn, pedido_id: int, aceita: bool, u: dict) -> list[dict]:
+    """O Regional aceita ou recusa o que chegou a mais. Aceito: o destino ganha e a origem perde, sem passar de zero. Quem
+    contou o item depois de a carga chegar (ou sair) já tem o número certo, e nada muda para ele. Ninguém
+    aceita a própria contestação, só recusa. Devolve as que ficaram."""
+    agora = _comecar(conn)
+    p = _pedido_do_regional(conn, pedido_id, u)
+    x = conn.execute("SELECT c.extra, c.em, c.por, c.aceita, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
+                     "ELSE COALESCE(p.saiu_em, p.recebido_em) END AS saiu FROM pedido_contestacoes c "
+                     "JOIN vista_pedidos p ON p.id = c.pedido_id WHERE c.pedido_id=?", (pedido_id,)).fetchone()
+    if not x:
+        raise HTTPException(404, NAO_ENCONTRADO)
+    if x["aceita"] is not None:
+        raise HTTPException(409, "Outra pessoa já respondeu a esta contestação")
+    if aceita and x["por"] == u["id"]:  # no centro, quem recebe é um Regional
+        raise HTTPException(403, "Foi você quem registrou esta chegada, então não pode aceitar. Ela espera outro Regional ou o Gestor de Área")
+    conn.execute("UPDATE pedido_contestacoes SET aceita=?, decidido_por=?, decidido_em=? WHERE pedido_id=?",
+                 (int(aceita), u["id"], agora.isoformat(), pedido_id))
+    if aceita:
+        def contou_depois(lugar: int, em: str) -> bool:
+            return (cartoes.um(conn, lugar, p["item_id"], agora)["contado_em"] or "") > em
+        if p["fonte_abrigo_id"] and not contou_depois(p["fonte_abrigo_id"], x["saiu"]):
+            _tirar_da_origem(conn, pedido_id, p["item_id"], x["extra"], agora)
+        if not contou_depois(p["abrigo_id"], x["em"]):
+            centro = conn.execute("SELECT centro FROM vista_lugares WHERE id=?", (p["abrigo_id"],)).fetchone()["centro"]
+            _receber_no_destino(conn, p["abrigo_id"], p["item_id"], x["extra"], bool(centro), agora)
+    conn.commit()
+    return contestacoes(conn, u)
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
@@ -610,6 +679,22 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             return cancelar(conn, pedido_id, d, u)
+        finally:
+            conn.close()
+
+    @r.get("/regional/contestacoes")
+    def rota_contestacoes(u: dict = Depends(regional)):
+        conn = db.conectar(cfg)
+        try:
+            return contestacoes(conn, u)
+        finally:
+            conn.close()
+
+    @r.post("/regional/pedidos/{pedido_id}/contestacao")
+    def rota_decidir(pedido_id: int, d: Decisao, u: dict = Depends(regional)):
+        conn = db.conectar(cfg)
+        try:
+            return decidir(conn, pedido_id, d.aceita, u)
         finally:
             conn.close()
 
@@ -664,7 +749,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def rota_receber(abrigo_id: int, pedido_id: int, d: Chegada | None = None, u: dict = Depends(gestor)):
         conn = db.conectar(cfg)
         try:
-            return receber(conn, abrigo_id, pedido_id, u, d.quantidade if d else None)
+            return receber(conn, abrigo_id, pedido_id, u, *((d.quantidade, d.motivo) if d else ()))
         finally:
             conn.close()
 

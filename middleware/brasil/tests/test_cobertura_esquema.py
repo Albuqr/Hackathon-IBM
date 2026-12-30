@@ -11,7 +11,7 @@ from middleware.brasil.merge_brasil import ORDEM, REFERENCIAS
 
 ANTES = json.loads((Path(__file__).parent / "fixtures" / "esquema_antes_cobertura.json").read_text(encoding="utf-8"))
 NOVAS = {"itens_tipo", "abrigo_estoque", "estoque_contagens", "abrigo_taxas", "abrigo_margem", "pedido_saidas",
-         "pedido_recebimentos"}
+         "pedido_recebimentos", "pedido_contestacoes"}
 T = "2026-12-28T12:00:00+00:00"
 
 
@@ -42,7 +42,7 @@ def dados(c):
     return {linha for linha in c.iterdump() if linha.startswith("INSERT") and "sqlite_sequence" not in linha}
 
 
-def test_so_entram_as_sete_tabelas_e_nenhuma_outra_muda(conn):
+def test_so_entram_as_oito_tabelas_e_nenhuma_outra_muda(conn):
     assert tabelas(conn) - set(ANTES) == NOVAS
     for tabela, colunas in ANTES.items():
         assert [list(r)[1:] for r in conn.execute(f"PRAGMA table_info({tabela})")] == colunas, tabela
@@ -120,6 +120,8 @@ def test_abrir_de_novo_nao_desfaz_uma_decisao_e_poe_na_fila_o_item_de_gestor(cfg
     "INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (1, 1.1, 1, :t)",
     "INSERT INTO pedido_saidas (pedido_id, urgente, prazo, saiu_em, expirou_em) VALUES (1, 1, :t, :t, :t)",
     "INSERT INTO pedido_recebimentos (pedido_id, enviada, recebida, por, em) VALUES (1, 200, -1, 1, :t)",
+    "INSERT INTO pedido_contestacoes (pedido_id, extra, motivo, por, em) VALUES (1, 0, 'x', 1, :t)",
+    "INSERT INTO pedido_contestacoes (pedido_id, extra, motivo, por, em, aceita) VALUES (1, 5, 'x', 1, :t, 1)",  # sem quem decidiu
     "UPDATE itens_tipo SET tipo='consumo_dia', base=NULL WHERE item_id=1",
     "UPDATE itens_tipo SET situacao='juntado', juntado_em=NULL WHERE item_id=1",
     "UPDATE itens_tipo SET situacao='juntado', juntado_em=1 WHERE item_id=1",  # nele mesmo
