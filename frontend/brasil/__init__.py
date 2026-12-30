@@ -14,7 +14,7 @@ from flask import (Blueprint, Response, abort, current_app, jsonify, redirect, r
 from token_api import modo_dev
 
 from .api_cliente import ApiHttp
-from .encaminhador import Recusa, encaminhar
+from .encaminhador import QUEM_CONFIRMA_REGIONAL, Recusa, encaminhar
 
 PERFIS = {"voluntario": "volunteer", "ong": "org", "ong2": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
           "regional": "gestor_regional", "regional2": "gestor_regional", "regional_pendente": "gestor_regional"}
@@ -127,43 +127,6 @@ def entrar():
             return redirect(_destino())
         erro = d.get("detail", "Não foi possível entrar") if isinstance(d, dict) else "Não foi possível entrar"
     return render_template("brasil/entrar.html", erro=erro, dev_login=dev_login_ligado())
-
-
-def _cadastrar(caminho: str, template: str, extra: dict | None = None):
-    """Cadastro aberto: confere o básico, cria a conta na API, entra e vai para a tela do papel.
-    O papel é decidido pela rota da API, nunca pelo formulário."""
-    erro, f = None, request.form
-    if request.method == "POST":
-        corpo = {"name": f.get("nome", "").strip(), "email": f.get("email", "").strip(),
-                 "phone": f.get("telefone", "").strip() or None, **{k: f.get(k, "").strip() for k in (extra or {})},
-                 "senha": f.get("senha", "")}
-        faltando = [msg for k, msg in (extra or {}).items() if len(corpo[k]) < 2]
-        if len(corpo["name"]) < 2:
-            erro = "Informe seu nome."
-        elif faltando:
-            erro = faltando[0]
-        elif len(corpo["senha"]) < 8:
-            erro = "A senha precisa ter pelo menos 8 caracteres."
-        else:
-            st, d = api()("POST", caminho, json=corpo)
-            if st == 200:
-                _entrar(d)
-                return redirect(_destino())
-            detalhe = d.get("detail") if isinstance(d, dict) else None
-            erro = detalhe if isinstance(detalhe, str) else "Não foi possível cadastrar. Confira os dados."
-    return render_template(template, erro=erro, f=f)
-
-
-@bp.route("/cadastro", methods=["GET", "POST"])
-def cadastro():
-    """Cadastro aberto de gestor de abrigo (ADR 0005); entra e vai direto para o abrigo."""
-    return _cadastrar("/cadastro", "brasil/cadastro.html")
-
-
-@bp.route("/cadastro/regional", methods=["GET", "POST"])
-def cadastro_regional():
-    """Cadastro aberto de Gestor Regional (ADR 0010); a conta espera como pendente até ser confirmada."""
-    return _cadastrar("/cadastro/regional", "brasil/cadastro_regional.html", {"orgao": "Informe o órgão em que você trabalha."})
 
 
 @bp.route("/dev-login/<perfil>")
@@ -563,6 +526,13 @@ def convite():
 @exige_login("admin")
 def admin():
     return render_template("brasil/admin.html")
+
+
+@bp.route("/admin/contas")
+@exige_login(*QUEM_CONFIRMA_REGIONAL)
+def admin_contas():
+    """O cadastro de Gestor de Abrigo e de Gestor Regional (ADR 0025)."""
+    return render_template("brasil/admin_contas.html")
 
 
 @bp.route("/previsoes")

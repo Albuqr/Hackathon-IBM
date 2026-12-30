@@ -37,32 +37,33 @@ def crise(rotas, id_="cemaden-poa"):
     conn.close()
 
 
-def test_cadastro_cria_so_gestor_de_abrigo_e_email_repetido_409(api):
+def test_admin_cadastra_so_gestor_de_abrigo_e_email_repetido_409(api):
     cli, rotas = api
-    r = cli.post("/brasil/cadastro", json={"name": "Maria Fictícia", "email": " Maria@Teste.Brasil ", "phone": "51 99999-0000",
-                                           "senha": "senha-forte-1", "role": "admin"})
+    adm = como(cli.post("/brasil/dev/usuario/admin").json()["id"])
+    r = cli.post("/brasil/admin/gestores-abrigo", json={"name": "Maria Fictícia", "email": " Maria@Teste.Brasil ", "phone": "51 99999-0000",
+                                                        "role": "admin"}, headers=adm)
     assert r.status_code == 200
     u = r.json()
-    assert u["role"] == "gestor_abrigo" and u["email"] == "maria@teste.brasil" and u["phone"] == "51 99999-0000"
-    assert "password_hash" not in u and u["link_code"] is None
+    assert set(u) == {"id", "name", "email", "role", "senha"}
+    assert u["role"] == "gestor_abrigo" and u["email"] == "maria@teste.brasil" and len(u["senha"]) == 19
     conn = db.conectar(rotas.CFG)
-    assert conn.execute("SELECT password_hash FROM users WHERE id=?", (u["id"],)).fetchone()[0] == rotas._hash("senha-forte-1")
+    linha = conn.execute("SELECT password_hash, phone FROM users WHERE id=?", (u["id"],)).fetchone()
+    assert linha["password_hash"] == rotas._hash(u["senha"]) and linha["phone"] == "51 99999-0000"
     conn.close()
-    assert cli.post("/brasil/login", json={"email": "maria@teste.brasil", "senha": "senha-forte-1"}).json()["id"] == u["id"]
-    dup = cli.post("/brasil/cadastro", json={"name": "Outra", "email": "MARIA@teste.brasil", "senha": "outra-senha-2"})
+    assert cli.post("/brasil/login", json={"email": "maria@teste.brasil", "senha": u["senha"]}).json()["id"] == u["id"]
+    dup = cli.post("/brasil/admin/gestores-abrigo", json={"name": "Outra", "email": "MARIA@teste.brasil"}, headers=adm)
     assert dup.status_code == 409
+    outra = cli.post("/brasil/admin/gestores-abrigo", json={"name": "Outra", "email": "outra@teste.brasil"}, headers=adm).json()
+    assert outra["senha"] != u["senha"]
     # já pode criar abrigo
     assert cli.post("/brasil/abrigos", json=novo(), headers=como(u["id"])).status_code == 200
 
 
-@pytest.mark.parametrize("corpo", [
-    {"name": "Maria", "email": "m@teste.brasil", "senha": "curta"},
-    {"name": "Maria", "email": "sem-arroba", "senha": "senha-forte-1"},
-    {"name": "", "email": "m@teste.brasil", "senha": "senha-forte-1"},
-])
+@pytest.mark.parametrize("corpo", [{"name": "Maria", "email": "sem-arroba"}, {"name": "", "email": "m@teste.brasil"}])
 def test_cadastro_invalido_422(api, corpo):
     cli, _ = api
-    assert cli.post("/brasil/cadastro", json=corpo).status_code == 422
+    adm = como(cli.post("/brasil/dev/usuario/admin").json()["id"])
+    assert cli.post("/brasil/admin/gestores-abrigo", json=corpo, headers=adm).status_code == 422
 
 
 def test_cria_abrigo_nao_verificado_com_municipio_e_uf(gestores):

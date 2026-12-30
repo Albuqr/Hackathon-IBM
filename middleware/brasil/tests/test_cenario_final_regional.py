@@ -52,9 +52,8 @@ def test_cenario_final_do_regional_pela_api(api):
     p1, p2 = painel(ids["regional"]), painel(ids["regional2"])
     ginasio, eldorado, escola, casa = (p1[GINASIO]["id"], p1[ELDORADO_ESCOLA]["id"], p1[ESCOLA]["id"], p1[CASA]["id"])
 
-    # 1. cadastro do Regional pendente e confirmação pelo admin
-    nova = cli.post("/brasil/cadastro/regional", json={"name": "Regional Nova Fictícia", "email": "nova@teste.brasil",
-                                                       "senha": "senha-de-teste", "orgao": "Defesa Civil Fictícia"}).json()["id"]
+    # 1. Regional pendente e confirmação pelo admin
+    nova = cli.post("/brasil/dev/usuario/regional_pendente").json()["id"]
     assert ok("GET", "regional/eu", nova).json()["status"] == "pendente"
     assert chamar("GET", "regional/painel", nova).status_code == 403  # pendente não vê nada
     assert nova in {x["id"] for x in ok("GET", "admin/regionais", ids["admin"]).json()}

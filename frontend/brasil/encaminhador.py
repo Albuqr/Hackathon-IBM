@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 # Todos os papéis com login; do Gestor Regional, a API ainda recusa o pendente (ADR 0010)
 TODOS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
-# Quem confirma um Gestor Regional: igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
+# Quem confirma um Gestor Regional e cadastra os gestores (ADR 0025): igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
 QUEM_CONFIRMA_REGIONAL = ("admin",)
 GEREM_CENTROS = ("gestor_regional", "admin")  # centros de distribuição (ADR 0013)
 # estoque e recebimento: o gestor no próprio abrigo, Regional e admin só em centros; a API confere o lugar
@@ -86,6 +86,8 @@ POLITICA: dict[str, Regra] = {
     "meu_status_regional": Regra("GET", "/regional/eu", ("gestor_regional",)),
     "regionais_pendentes": Regra("GET", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
     "confirmar_regional": Regra("POST", "/admin/regionais/{uid}/confirmar", QUEM_CONFIRMA_REGIONAL),
+    "cadastrar_gestor": Regra("POST", "/admin/gestores-abrigo", QUEM_CONFIRMA_REGIONAL),
+    "cadastrar_regional": Regra("POST", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
     # cobertura do Regional confirmado (ADR 0011); a API recusa o pendente e responde 404 fora da cobertura
     "mapa_regional": Regra("GET", "/regional/mapa", ("gestor_regional",)),
     "buscar_municipios": Regra("GET", "/municipios", ("gestor_regional",)),

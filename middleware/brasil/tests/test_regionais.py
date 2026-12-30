@@ -6,25 +6,49 @@ from middleware.brasil import db
 
 
 def regional(**kw) -> dict:
-    return {"name": "Regional Fictícia", "email": "regional.nova@teste.brasil", "senha": "senha-de-teste",
-            "orgao": "Defesa Civil Fictícia de Canoas", **kw}
+    return {"name": "Regional Fictícia", "email": "regional.nova@teste.brasil", "orgao": "Defesa Civil Fictícia de Canoas", **kw}
 
 
-def test_cadastro_de_regional_cria_conta_pendente(api):
+def test_admin_cadastra_regional_ja_confirmado_e_a_senha_gerada_entra(api):
+    cli, rotas = api
+    adm = cli.post("/brasil/dev/usuario/admin").json()["id"]
+    r = cli.post("/brasil/admin/regionais", json=regional(role="admin", status="pendente", senha="escolhida-1"), headers=identidade(adm))
+    assert r.status_code == 200
+    u = r.json()
+    assert u["role"] == "gestor_regional" and u["senha"] != "escolhida-1"  # papel e senha não vêm do corpo
+    assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json() == {
+        "status": "confirmado", "orgao": "Defesa Civil Fictícia de Canoas"}
+    assert cli.post("/brasil/login", json={"email": u["email"], "senha": u["senha"]}).json()["id"] == u["id"]
+    conn = db.conectar(rotas.CFG)
+    try:
+        linha = conn.execute("SELECT confirmado_por, confirmado_em FROM regionais WHERE user_id=?", (u["id"],)).fetchone()
+        assert linha["confirmado_por"] == adm and linha["confirmado_em"]
+        assert u["senha"] not in str(dict(conn.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()))
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("rota", ["regionais", "gestores-abrigo"])
+@pytest.mark.parametrize("perfil", ["voluntario", "ong", "gestor", "regional", None])
+def test_so_o_admin_cadastra_gestores(api, rota, perfil):
     cli, _ = api
-    u = cli.post("/brasil/cadastro/regional", json=regional()).json()
-    assert u["role"] == "gestor_regional"
-    eu = cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()
-    assert eu == {"status": "pendente", "orgao": "Defesa Civil Fictícia de Canoas"}
+    cab = identidade(cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]) if perfil else {}
+    assert cli.post(f"/brasil/admin/{rota}", json=regional(), headers=cab).status_code == (403 if perfil else 401)
+
+
+@pytest.mark.parametrize("rota", ["/brasil/cadastro", "/brasil/cadastro/regional"])
+def test_o_cadastro_aberto_nao_existe_mais(api, rota):
+    cli, _ = api
+    assert cli.post(rota, json=regional(senha="senha-de-teste")).status_code == 404
 
 
 def test_admin_lista_pendentes_e_confirma(api):
     cli, _ = api
-    u = cli.post("/brasil/cadastro/regional", json=regional()).json()
+    u = cli.post("/brasil/dev/usuario/regional_pendente").json()
     adm = cli.post("/brasil/dev/usuario/admin").json()["id"]
     pendentes = cli.get("/brasil/admin/regionais", headers=identidade(adm)).json()
     assert [(p["id"], p["name"], p["email"], p["orgao"]) for p in pendentes] == [
-        (u["id"], "Regional Fictícia", "regional.nova@teste.brasil", "Defesa Civil Fictícia de Canoas")]
+        (u["id"], "Regional Pendente de Teste", "regional.pendente@teste.brasil", "Defesa Civil Fictícia, Serra")]
     r = cli.post(f"/brasil/admin/regionais/{u['id']}/confirmar", headers=identidade(adm))
     assert r.status_code == 200 and r.json()["status"] == "confirmado"
     assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()["status"] == "confirmado"
@@ -34,7 +58,7 @@ def test_admin_lista_pendentes_e_confirma(api):
 @pytest.mark.parametrize("perfil", ["voluntario", "ong", "gestor"])
 def test_so_quem_confirma_regional_ve_a_fila_e_confirma(api, perfil):
     cli, _ = api
-    u = cli.post("/brasil/cadastro/regional", json=regional()).json()
+    u = cli.post("/brasil/dev/usuario/regional_pendente").json()
     outro = cli.post(f"/brasil/dev/usuario/{perfil}").json()["id"]
     assert cli.get("/brasil/admin/regionais", headers=identidade(outro)).status_code == 403
     assert cli.post(f"/brasil/admin/regionais/{u['id']}/confirmar", headers=identidade(outro)).status_code == 403
@@ -51,15 +75,16 @@ def test_confirmar_quem_nao_e_regional_da_404(api):
     assert cli.post("/brasil/admin/regionais/99999/confirmar", headers=identidade(adm)).status_code == 404
 
 
-def test_cadastro_ignora_papel_no_corpo_exige_orgao_e_recusa_email_repetido(api):
+def test_cadastro_de_regional_exige_orgao_e_recusa_email_repetido(api):
     cli, _ = api
-    u = cli.post("/brasil/cadastro/regional", json=regional(role="admin", status="confirmado")).json()
-    assert u["role"] == "gestor_regional"
-    assert cli.get("/brasil/regional/eu", headers=identidade(u["id"])).json()["status"] == "pendente"
-    assert cli.post("/brasil/cadastro/regional", json=regional()).status_code == 409
-    sem_orgao = {k: v for k, v in regional(email="outra@teste.brasil").items() if k != "orgao"}
-    assert cli.post("/brasil/cadastro/regional", json=sem_orgao).status_code == 422
-    assert cli.post("/brasil/cadastro/regional", json=regional(email="sem-arroba")).status_code == 422
+    adm = identidade(cli.post("/brasil/dev/usuario/admin").json()["id"])
+
+    def criar(corpo):
+        return cli.post("/brasil/admin/regionais", json=corpo, headers=adm).status_code
+    assert criar(regional()) == 200
+    assert criar(regional()) == 409
+    assert criar({k: v for k, v in regional(email="outra@teste.brasil").items() if k != "orgao"}) == 422
+    assert criar(regional(email="sem-arroba")) == 422
 
 
 @pytest.mark.parametrize("perfil,status", [("regional", "confirmado"), ("regional2", "confirmado"),

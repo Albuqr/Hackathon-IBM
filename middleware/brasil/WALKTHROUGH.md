@@ -11,7 +11,7 @@ Para explicar do começo ao fim o que entrou na branch `feat/brasil-abrigos`. De
 > Pendências da fatia: [BACKLOG.md](BACKLOG.md).
 
 ## O que foi construído
-- Papel novo `gestor_abrigo`, com cadastro aberto (`/brasil/cadastro`) e dois logins de teste (`gestor`, `gestor2`).
+- Papel novo `gestor_abrigo`, cadastrado pelo admin (`/brasil/admin/contas`, ADR 0025), e dois logins de teste (`gestor`, `gestor2`).
 - Abrigos do gestor (um gestor pode ter vários): nome, endereço livre, local por GPS ou lat/lon (município IBGE pela
   malha; fora do Brasil = 422), capacidade, permanente/temporário, ativo, sensível, crises vinculadas. Funciona na hora,
   marcado "Não verificado". Verificação de verdade ainda não existe; há uma verificação só de teste.
@@ -47,16 +47,17 @@ API_URL=http://127.0.0.1:8000 python frontend/app.py
     regional."; a Casa de Acolhimento, sensível, nunca aparece para `gestor`). Em outros abrigos a busca pede nome e
     sobrenome (2+ palavras de 2+ letras), traz até 10 e vale 30 por hora. Cada busca entre abrigos fica em
     `buscas_abrigados_log`.
-- Cadastro: http://localhost:5000/brasil/cadastro cria uma conta `gestor_abrigo` e cai na criação do abrigo em etapas.
+- Cadastro: como admin, em http://localhost:5000/brasil/admin/contas, crie um Gestor de Abrigo. Ao entrar com a senha gerada, ele cai na criação do abrigo em etapas.
 
 ## Telas
 Todo `acao(...)` do navegador vai para `POST /brasil/acao/<nome>` e passa pela `POLITICA`
 (`frontend/brasil/encaminhador.py`); "servidor" = o Flask chama a API com a identidade da sessão (`como_eu`).
 
-### `/brasil/cadastro` (`frontend/brasil/__init__.py:cadastro`)
+### `/brasil/admin/contas` (`frontend/brasil/__init__.py:admin_contas`; `static/contas.js`)
 | POLITICA | API | Tabelas |
 |---|---|---|
-| nenhuma (formulário no servidor) | `POST /brasil/cadastro` | escreve `users` (sempre `role='gestor_abrigo'`) |
+| `cadastrar_gestor` | `POST /brasil/admin/gestores-abrigo` | escreve `users` (sempre `role='gestor_abrigo'`) |
+| `cadastrar_regional` | `POST /brasil/admin/regionais` | escreve `users` e `regionais` (já confirmado) |
 
 ### `/brasil/abrigo` e `/brasil/abrigo/<id>/editar` (`abrigo`, `abrigo_editar`; `static/abrigo.js`)
 | POLITICA | API | Tabelas |
@@ -171,8 +172,8 @@ O Gestor Regional fecha quando o cenário final passa: `middleware/brasil/tests/
 Ainda fora: a tela da Área (fatia 3).
 
 ## O que foi construído
-- Papel `gestor_regional`: cadastro aberto em `/brasil/cadastro/regional`, a conta espera como pendente até o admin
-  confirmar. Pendente só vê o próprio status.
+- Papel `gestor_regional`: o admin cadastra e a conta já nasce confirmada (ADR 0025). Quem ficou pendente de antes só vê o
+  próprio status até o admin confirmar.
 - Cobertura: o Regional escolhe os municípios. Todo abrigo desses municípios entra no painel dele, inclusive os novos.
   Município dividido: os dois veem até um assumir. Abrigo em município sem Regional vai para o mais próximo.
 - Abrigo sensível só aparece com aprovação do admin para aquele par Regional + abrigo.
