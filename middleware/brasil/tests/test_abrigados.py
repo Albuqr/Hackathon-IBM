@@ -324,6 +324,16 @@ def test_passar_da_capacidade_avisa_mas_registra(api):
     assert r.status_code == 200
     assert r.json()["lotacao"] == {"capacidade": 2, "presentes": 3, "livres": 0, "lotado": True, "acima": 1}
     assert any("capacidade" in a for a in r.json()["avisos"])
+    assert "O abrigo passou da capacidade: 3 pessoas para 2 vagas." in r.json()["avisos"]
+
+
+def test_aviso_de_capacidade_com_1_vaga_fala_no_singular(api):
+    cli, _ = api
+    g1 = cli.post("/brasil/dev/usuario/gestor").json()["id"]
+    aid = abrigo(cli, g1, capacidade=1)
+    r = chegar(cli, g1, aid, FAMILIA[:2])
+    assert r.status_code == 200
+    assert "O abrigo passou da capacidade: 2 pessoas para 1 vaga." in r.json()["avisos"]
 
 
 def test_cpf_repetido_no_mesmo_abrigo_avisa_sem_bloquear(cena):

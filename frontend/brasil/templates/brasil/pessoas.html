@@ -4,7 +4,7 @@
 {% block principal %}
 {% set presentes = a.presentes or 0 %}
 <div class="rolagem"><div class="pagina pessoas-pagina">
-  <p><a class="voltar" href="{{ url_for('brasil.abrigo') }}">‹ Meus abrigos</a></p>
+  <p><a class="voltar" href="{{ url_for('brasil.abrigo', abrigo=a.id) }}">‹ Meus abrigos</a></p>
   <div class="pagina-cabeca">
     <h1>{{ a.nome }}</h1>
     <p>{{ [a.municipio, a.uf]|select|join(' · ') }}{% if not a.ativo %} · Inativo{% endif %}</p>
@@ -12,10 +12,10 @@
 
   <section class="secao lotacao" aria-label="Lotação">
     <div class="numeros">
-      <div><b id="lot-num">{{ presentes }} de {{ a.capacidade }}</b><span>pessoas presentes</span></div>
+      <div><b id="lot-num">{{ presentes|milhar }} de {{ a.capacidade|milhar }}</b><span>pessoas presentes</span></div>
     </div>
     <p class="aviso" id="lot-aviso" role="status" {% if presentes < a.capacidade %}hidden{% endif %}>
-      {% if presentes > a.capacidade %}Acima da capacidade: {{ presentes - a.capacidade }} {{ 'pessoa' if presentes - a.capacidade == 1 else 'pessoas' }} a mais.{% else %}Abrigo lotado: não há vagas livres.{% endif %}
+      {% if presentes > a.capacidade %}Acima da capacidade: {{ (presentes - a.capacidade)|milhar }} {{ 'pessoa' if presentes - a.capacidade == 1 else 'pessoas' }} a mais.{% else %}Abrigo lotado: não há vagas livres.{% endif %}
     </p>
   </section>
 
@@ -32,7 +32,7 @@
   {% endif %}
 
   <section class="secao" aria-labelledby="t-presentes">
-    <h2 id="t-presentes">Quem está no abrigo</h2>
+    <h2 id="t-presentes" tabindex="-1">Quem está no abrigo</h2>
     <ul class="lista" id="presentes"><li class="vazio">Carregando…</li></ul>
   </section>
 

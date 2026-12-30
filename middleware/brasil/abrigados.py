@@ -207,7 +207,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             conn.commit()
             lot = lotacao(conn, a)
             if lot["acima"]:
-                avisos.append(f"O abrigo passou da capacidade: {lot['presentes']} pessoas para {lot['capacidade']} vagas.")
+                vagas = "vaga" if lot["capacidade"] == 1 else "vagas"
+                avisos.append(f"O abrigo passou da capacidade: {lot['presentes']} pessoas para {lot['capacidade']} {vagas}.")
             return {"familia_id": familia, "pessoas": [_pessoa(conn.execute(SQL_PESSOA, (i,)).fetchone()) for i in ids],
                     "lotacao": lot, "avisos": avisos}
         finally:
