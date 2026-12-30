@@ -70,10 +70,12 @@ SQL_SAIDAS = (
     "LEFT JOIN pedido_recebimentos r ON r.pedido_id = p.id "
     "WHERE p.fonte_abrigo_id=? AND p.estado IN ('a_caminho','recebido') ORDER BY saiu DESC, p.id DESC LIMIT ?"
 )
+# de todos os abrigos de quem gere este: o prazo é curto, e a tela mostra um abrigo por vez
 SQL_A_CONFIRMAR = (
-    "SELECT p.id, i.nome AS item_nome, i.unidade, p.quantidade, p.saida_urgente AS urgente, p.saida_prazo AS prazo "
-    "FROM vista_pedidos p JOIN itens i ON i.id = p.item_id WHERE p.fonte_abrigo_id=? AND p.estado = 'aguardando_saida' "
-    "ORDER BY p.saida_prazo, p.id"
+    "SELECT p.id, a.id AS abrigo_id, a.nome AS abrigo_nome, i.nome AS item_nome, i.unidade, p.quantidade, "
+    "p.saida_urgente AS urgente, p.saida_prazo AS prazo "
+    "FROM vista_abrigos a JOIN vista_pedidos p ON p.fonte_abrigo_id = a.id JOIN itens i ON i.id = p.item_id "
+    "WHERE a.gestor_id = (SELECT gestor_id FROM vista_abrigos WHERE id=?) AND p.estado = 'aguardando_saida' ORDER BY p.saida_prazo, p.id"
 )
 
 
@@ -474,7 +476,8 @@ def recusar(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
 
 
 def avisos(conn, abrigo_id: int) -> dict:
-    """O que espera uma ação do gestor: as saídas a confirmar (destino sem nome, Q14) e quantos itens contar e pedir."""
+    """O que espera uma ação do gestor: as saídas a confirmar em todos os abrigos dele (destino sem nome, Q14) e
+    quantos itens contar e pedir neste."""
     itens = cartoes.por_lugar(conn, [abrigo_id], cartoes.agora(), usados=False)[abrigo_id]
     return {"saidas": [{**dict(x), "urgente": bool(x["urgente"]), "destino": OUTRO_ABRIGO}
                        for x in conn.execute(SQL_A_CONFIRMAR, (abrigo_id,))],

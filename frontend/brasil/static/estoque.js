@@ -413,7 +413,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const faixa = el("div");
     raiz.before(faixa);
     iniciarAvisos(faixa, { abrigo_id: abrigo.id, aoResponder: async (s, saiu) => {
-      if (saiu && S.saidas) S.saidas = [{ ...s, enviado_em: new Date().toISOString() }, ...S.saidas];
+      if (saiu && s.abrigo_id === abrigo.id && S.saidas) S.saidas = [{ ...s, enviado_em: new Date().toISOString() }, ...S.saidas];
       if (await recarregar() && !mexeu) desenhar();
     } });
   }

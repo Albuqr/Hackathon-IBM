@@ -318,11 +318,21 @@ def test_avisos_trazem_as_saidas_a_confirmar_sem_dizer_o_destino(c):
     antes = avisos(c)
     pid = mandar(c)
     d = avisos(c)
-    assert d["saidas"] == [{"id": pid, "item_nome": "Água", "unidade": "litros", "quantidade": 200, "urgente": True,
+    assert d["saidas"] == [{"id": pid, "abrigo_id": c.a, "abrigo_nome": d["saidas"][0]["abrigo_nome"], "item_nome": "Água", "unidade": "litros", "quantidade": 200, "urgente": True,
                             "prazo": (AGORA + DUAS_HORAS).isoformat(), "destino": "Outro abrigo da região"}]
     assert d["contar"] == antes["contar"] - 1  # a água foi contada
     assert avisos(c, c.gb, c.b)["saidas"] == []
     assert saiu(c, pid).json() == {**d, "saidas": []}  # a resposta já traz os avisos que ficaram
+
+
+def test_avisos_juntam_as_saidas_de_todos_os_abrigos_do_gestor_e_de_mais_ninguem(c):
+    outro = novo_abrigo(c.cli, c.ga, "poa", "Segundo Abrigo Fictício")
+    pid = mandar(c)
+    d = avisos(c, aid=outro)
+    assert [(s["id"], s["abrigo_id"]) for s in d["saidas"]] == [(pid, c.a)]
+    assert d["contar"] == avisos(c)["contar"] + 1  # as contagens são só do abrigo pedido: aqui a água não foi contada
+    assert avisos(c, c.gb, c.b)["saidas"] == []
+    assert saiu(c, pid, aid=outro).status_code == 404  # a resposta é pelo abrigo de onde sai
 
 
 def test_avisos_contam_os_itens_com_pedido_sugerido(c):

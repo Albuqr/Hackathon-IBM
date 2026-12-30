@@ -59,6 +59,16 @@ test("a origem vê a saída a confirmar no início e no estoque, nos dois temas"
   }
 });
 
+test("com outro abrigo aberto, a faixa diz de qual abrigo sai", async () => {
+  const page = await entrar("gestor", "/brasil/abrigo");
+  const outro = await page.locator("#escolher-abrigo option:not([selected])").first().getAttribute("value");
+  await page.goto(`${BASE}/brasil/abrigo?abrigo=${outro}`);
+  await page.getByText(/^Sai de .*Escola.* para outro abrigo da região/).waitFor();
+  await foto(page, "inicio-outro-abrigo");
+  await conferirTela(page, ".avisos-gestor");
+  await page.context().close();
+});
+
 test("o destino e o Regional leem que o envio aguarda a saída", async () => {
   const destino = await entrar("gestor2", "/brasil/abrigo");
   await abrirEstoque(destino, "Eldorado");

@@ -23,11 +23,10 @@ Quando o Regional mandava um item de um abrigo para outro, o estoque da origem c
 - **Chegou sem "Saiu".** Vale pelos dois passos: a origem perde o que chegou. Depois do prazo, o destino ainda tem 24 horas para dizer "Chegou mesmo assim". O que alguém cancelou não aceita chegada.
 - **Cancelar** antes do "Saiu" só solta a reserva. Depois, a quantidade enviada volta inteira para a origem, porque ela saiu de verdade, mesmo que o estoque registrado fosse menor.
 - **Privacidade.** A origem vê "Outro abrigo da região", nunca o nome do destino. O transporte é combinado com o Regional.
-- **Avisos do gestor** em `GET /abrigos/{id}/avisos`: saídas a confirmar, itens para contar e pedidos sugeridos. A faixa se atualiza a cada minuto.
+- **Avisos do gestor** em `GET /abrigos/{id}/avisos`: saídas a confirmar, itens para contar e pedidos sugeridos. As saídas são de todos os abrigos do gestor, cada uma com o nome do abrigo de onde sai (João, 30 de dezembro de 2026). As contagens são só do abrigo aberto. A faixa se atualiza a cada minuto.
 
 ## Consequences
 - Um GET pode gravar: a primeira leitura depois do prazo cancela o envio vencido. Sem nada vencido, é só uma consulta.
 - Código novo que mostra pedido lê `vista_pedidos`. Um teste limita quem lê a tabela `pedidos`.
 - O relatório ainda soma o que aguarda saída como "a caminho", para usar o índice da ADR 0016.
 - O envio que já estava a caminho na publicação não tem linha em `pedido_saidas` e segue a regra antiga: a origem já tinha perdido a quantidade.
-- Com mais de um abrigo, o gestor vê a faixa do abrigo que está aberto na tela.
