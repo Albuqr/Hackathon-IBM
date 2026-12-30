@@ -260,6 +260,7 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .editar { border: 0; background: none; color: var(--link); cursor: pointer; font-size: 15px; padding: 6px 2px; white-space: nowrap; }
 .editar:hover { text-decoration: underline; text-underline-offset: 3px; }
 .etapa.feita { background: var(--cartao); }
+.marcador .pictograma { width: 16px; height: 16px; stroke-width: 2.4; }
 .etapa.feita .marcador { background: var(--verde); color: var(--sobre-verde); }
 .etapa.travada .etapa-linha { color: var(--tinta-2); }
 .etapa.travada .marcador { border: 1.5px solid var(--linha); color: var(--tinta-2); }
