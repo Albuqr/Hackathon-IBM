@@ -1,0 +1,26 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}{{ "Centros de distribuição" if centros else "Abrigos" }} · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <div class="pagina-cabeca"><h1>{{ "Centros de distribuição" if centros else "Abrigos" }}</h1></div>
+  <nav class="abas" aria-label="Abrigos e centros">
+    <a href="{{ url_for('brasil.regional_abrigos') }}" {{ 'aria-current=page' if not centros }}>Abrigos</a>
+    <a href="{{ url_for('brasil.regional_centros') }}" {{ 'aria-current=page' if centros }}>Centros de distribuição</a>
+  </nav>
+  {% if request.args.get('salvo') %}<p class="aviso ok" role="status">Municípios salvos.</p>{% endif %}
+  {% if request.args.get('centro') == 'criado' %}<p class="aviso ok" role="status">Centro criado. Só você e o admin o veem.</p>{% endif %}
+  {% if request.args.get('centro') == 'salvo' %}<p class="aviso ok" role="status">Centro salvo.</p>{% endif %}
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  {% include "brasil/_regional_atualizacao.html" %}
+  <div id="lista"><p class="dica">Carregando…</p></div>
+  {% if centros %}<div class="acoes regional-acoes"><a class="botao botao-secundario" href="{{ url_for('brasil.centro_novo') }}">Novo centro</a></div>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarLista } from "{{ url_for('brasil.static', filename='regional.js') }}";
+iniciarLista(document.getElementById("lista"), { msg: document.getElementById("msg"), centros: {{ centros|tojson }},
+  municipiosUrl: "{{ url_for('brasil.regional_municipios') }}" });
+</script>
+{% endblock %}

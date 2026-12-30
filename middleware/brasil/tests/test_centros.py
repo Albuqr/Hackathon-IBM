@@ -695,6 +695,7 @@ SEM_CENTRO = {
     ("POST", "/brasil/abrigos/{abrigo_id}/chegadas"): [("gestor", "centro", CHEGADA)],
     ("POST", "/brasil/abrigos/{abrigo_id}/busca"): [("gestor", "centro", BUSCA), ("gestor", "abrigo", BUSCA)],
     ("POST", "/brasil/abrigados/{pessoa_id}/saida"): [("gestor", "pessoa", None)],
+    ("GET", "/brasil/regional/abrigos/{abrigo_id}"): [("regional", "centro", None)],
     ("POST", "/brasil/regional/abrigos/{abrigo_id}/verificar"): [("regional", "centro", None)],
     ("GET", "/brasil/admin/sensiveis"): [("admin", "nenhum", None)],
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar"): [("admin", "centro", None)],

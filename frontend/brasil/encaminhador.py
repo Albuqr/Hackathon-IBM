@@ -93,9 +93,9 @@ POLITICA: dict[str, Regra] = {
     "assumir_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/assumir", ("gestor_regional",)),
     "verificar_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/verificar", ("gestor_regional",)),
     "painel_regional": Regra("GET", "/regional/painel", ("gestor_regional",)),
+    "abrigo_regional": Regra("GET", "/regional/abrigos/{abrigo_id}", ("gestor_regional",)),
     # pedidos (ADR 0012): o Regional manda ou escala; o gestor do destino recebe. Os a caminho chegam ao gestor
     # embutidos na página do estoque, então a lista do abrigo não tem ação aqui.
-    "pedidos_regional": Regra("GET", "/regional/pedidos", ("gestor_regional",)),
     "pedido_enviar": Regra("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
     "pedido_escalar": Regra("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
     "pedido_cancelar": Regra("POST", "/regional/pedidos/{pedido_id}/cancelar", ("gestor_regional",)),

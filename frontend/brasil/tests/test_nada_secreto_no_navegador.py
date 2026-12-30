@@ -78,7 +78,9 @@ def navegador(front, logar, monkeypatch, tmp_path):
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
     api.respostas[("GET", "/regional/painel")] = (200, PAINEL_REGIONAL)
     api.respostas[("GET", "/regional/municipios")] = (200, PAINEL_REGIONAL["municipios"])
-    api.respostas[("GET", "/regional/pedidos")] = (200, [PEDIDO_DO_REGIONAL])
+    api.respostas[("GET", "/regional/envios")] = (200, [PEDIDO_DO_REGIONAL])
+    api.respostas[("GET", "/regional/necessidades")] = (200, {"necessidades": [], "sem_contagem": []})
+    api.respostas[("GET", "/regional/abrigos/1")] = (200, {**PAINEL_REGIONAL["abrigos"][0], "id": 1, "itens": []})
     # a ApiFalsa casa por prefixo: o mais específico primeiro; "/abrigos/1" é o que a varredura abre (<int:aid> vira 1)
     api.respostas[("POST", "/abrigos/x1/pedidos/x1/receber")] = (200, RECEBIDO)
     api.respostas[("GET", "/abrigos/1/saidas")] = (200, [SAIDA])
@@ -138,21 +140,23 @@ def test_a_varredura_cobre_crisis_brasil_estaticos_e_encaminhador(navegador):
                              "chave da sessão", "X-Brasil-Usuario"}
 
 
-def test_a_varredura_viu_o_painel_e_os_municipios_do_regional_confirmado(navegador):
+def test_a_varredura_viu_as_paginas_do_regional_confirmado(navegador):
     """Sem isto a varredura só via a página de erro (a API falsa respondia 404 a /regional/eu)."""
     respostas, _ = navegador
     textos = dict(respostas)
-    assert 'id="br-painel"' in textos["GET /brasil/regional como gestor_regional"]
+    for pagina, codigo in (("necessidades", "iniciarNecessidades"), ("abrigos", "iniciarLista"), ("centros", "iniciarLista"),
+                           ("abrigos/<int:aid>", "iniciarAbrigo"), ("mapa", "iniciarMapa")):
+        assert codigo in textos[f"GET /brasil/regional/{pagina} como gestor_regional"], pagina
     assert 'id="br-cobertura"' in textos["GET /brasil/regional/municipios como gestor_regional"]
 
 
 def test_a_varredura_viu_os_pedidos_nas_duas_telas(navegador):
-    """Regional: a ação que carrega os pedidos e a que recarrega o painel; gestor do abrigo: o estoque com os a caminho
+    """Regional: a ação que carrega os envios e a do painel; gestor do abrigo: o estoque com os a caminho
     embutidos e a resposta de receber. Sem isto a varredura não passaria pelos dados novos."""
     respostas, _ = navegador
     textos = dict(respostas)
-    assert "Doador: Doador Ficticio" in textos.get("POST /brasil/acao/pedidos_regional", "")
-    assert 'id="br-painel"' in textos["GET /brasil/regional como gestor_regional"]
+    assert "Doador: Doador Ficticio" in textos.get("POST /brasil/acao/envios_regional", "")
+    assert PAINEL_REGIONAL["abrigos"][0]["uf"] in textos["POST /brasil/acao/painel_regional"]
     assert "Doador: Doador Ficticio" in textos.get("GET /brasil/abrigo/<int:aid>/estoque como gestor_abrigo", "")
     assert "item_agora" in textos.get("POST /brasil/acao/pedido_receber", "")
 

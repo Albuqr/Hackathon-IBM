@@ -46,8 +46,7 @@ def test_regional_confirmado_ve_o_mapa_de_crises_so_para_ler(front, logar):
     cli, api = front
     logar(cli, "gestor_regional", uid=21)
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
-    api.respostas[("GET", "/regional/painel")] = (200, {"municipios": [], "abrigos": []})
-    assert URL_MAPA in cli.get("/brasil/regional").get_data(as_text=True)  # o menu passa a ter o Mapa
+    assert URL_MAPA in cli.get("/brasil/regional/necessidades").get_data(as_text=True)  # o menu passa a ter o Mapa de crises
     assert cli.get("/brasil/mapa").status_code == 200
     api.respostas[("GET", "/crises")] = (200, [])
     assert cli.post("/brasil/acao/crises", json={}).status_code == 200
@@ -88,7 +87,6 @@ def test_acoes_do_regional_na_politica():
                            "salvar_municipios": ("PUT", "/regional/municipios"),
                            "assumir_abrigo": ("POST", "/regional/abrigos/{abrigo_id}/assumir"),
                            "verificar_abrigo": ("POST", "/regional/abrigos/{abrigo_id}/verificar"),
-                           "pedidos_regional": ("GET", "/regional/pedidos"),
                            "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar"),
                            "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar"),
                            "pedido_cancelar": ("POST", "/regional/pedidos/{pedido_id}/cancelar"),
@@ -97,7 +95,8 @@ def test_acoes_do_regional_na_politica():
                            "regional_contar": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem"),
                            "regional_pedir": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido"),
                            "buscar_pessoas_regional": ("POST", "/regional/busca"),
-                           "painel_regional": ("GET", "/regional/painel"), **COMPARTILHADAS}
+                           "painel_regional": ("GET", "/regional/painel"),
+                           "abrigo_regional": ("GET", "/regional/abrigos/{abrigo_id}"), **COMPARTILHADAS}
     for nome in do_regional.keys() - {"crises"} - COMPARTILHADAS.keys():
         assert POLITICA[nome].papeis == ("gestor_regional",), nome
     for nome in COMPARTILHADAS:
@@ -122,14 +121,51 @@ def confirmado(cli, api, logar):
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
 
 
-def test_regional_confirmado_ve_o_painel_com_os_abrigos(front, logar):
+MENU = {"Necessidades": "necessidades", "Abrigos": "abrigos", "Mapa": "mapa", "Relatório": "relatorio", "Buscar pessoa": "busca",
+        "Configurações": "municipios"}
+
+
+def test_regional_confirmado_entra_nas_necessidades(front, logar):
     cli, api = front
     confirmado(cli, api, logar)
-    api.respostas[("GET", "/regional/painel")] = (200, PAINEL)
-    html = cli.get("/brasil/regional").get_data(as_text=True)
-    assert "Cadastro em análise" not in html and embutido(html, "br-painel") == PAINEL
-    assert 'id="mapa-regional"' in html and "/brasil/regional/municipios" in html
-    assert [c[1] for c in api.chamadas] == ["/regional/eu", "/regional/painel"]
+    r = cli.get("/brasil/regional")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional/necessidades")
+
+
+@pytest.mark.parametrize("pagina,atual", [("necessidades", "Necessidades"), ("abrigos", "Abrigos"), ("centros", "Abrigos"),
+                                          ("abrigos/5", "Abrigos"), ("mapa", "Mapa"), ("busca", "Buscar pessoa")])
+def test_o_menu_do_regional_vai_a_todas_as_telas_e_marca_a_atual(front, logar, pagina, atual):
+    """Duas vezes: ao lado, no computador, e dentro do "Menu", no celular; o CSS mostra uma de cada vez."""
+    cli, api = front
+    confirmado(cli, api, logar)
+    api.respostas[("GET", "/regional/abrigos/5")] = (200, {**PAINEL["abrigos"][0], "itens": []})
+    api.respostas[("GET", "/itens/grupos")] = (200, [])
+    achados = elementos(cli.get(f"/brasil/regional/{pagina}").get_data(as_text=True))
+    for classe in ("menu-lateral", "menu-do-regional"):
+        links = [e for e in achados if e["tag"] == "a" and any(x.get("class") == classe for x in e["ancestrais"])]
+        assert {e["texto"]: e["attrs"]["href"] for e in links} == {n: f"/brasil/regional/{u}" for n, u in MENU.items()}
+        assert [e["texto"] for e in links if e["attrs"].get("aria-current") == "page"] == [atual]
+
+
+@pytest.mark.parametrize("pagina", ["necessidades", "abrigos", "centros", "abrigos/5", "mapa"])
+def test_as_telas_do_regional_so_para_o_confirmado(front, logar, pagina):
+    cli, api = front
+    url = f"/brasil/regional/{pagina}"
+    assert cli.get(url).headers["Location"].endswith("/brasil/entrar")
+    logar(cli, "gestor_abrigo", uid=20)
+    assert cli.get(url).status_code == 403
+    logar(cli, "gestor_regional", uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente"})
+    r = cli.get(url)
+    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
+    assert [c[1] for c in api.chamadas] == ["/regional/eu"]
+
+
+def test_pagina_do_abrigo_fora_da_visao_e_404(front, logar):
+    cli, api = front
+    confirmado(cli, api, logar)
+    api.respostas[("GET", "/regional/abrigos/5")] = (404, {"detail": "Abrigo não encontrado"})
+    assert cli.get("/brasil/regional/abrigos/5").status_code == 404
 
 
 VAZIOS = {"area", "base", "br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"}
@@ -166,8 +202,7 @@ def elementos(html: str):
 def painel_html(front, logar):
     cli, api = front
     confirmado(cli, api, logar)
-    api.respostas[("GET", "/regional/painel")] = (200, PAINEL)
-    return elementos(cli.get("/brasil/regional").get_data(as_text=True))
+    return elementos(cli.get("/brasil/regional/necessidades").get_data(as_text=True))
 
 
 def por_id(achados, id_):
@@ -191,14 +226,6 @@ def test_painel_anuncia_quando_nao_deu_para_atualizar(front, logar):
 def test_painel_tem_o_botao_atualizar(front, logar):
     botoes = [e for e in painel_html(front, logar) if e["tag"] == "button" and e["texto"].strip() == "Atualizar"]
     assert [b["attrs"].get("type") for b in botoes] == ["button"]
-
-
-def test_painel_que_nao_carrega_avisa(front, logar):
-    cli, api = front
-    confirmado(cli, api, logar)
-    api.respostas[("GET", "/regional/painel")] = (502, {"detail": "fora"})
-    html = cli.get("/brasil/regional").get_data(as_text=True)
-    assert "Não foi possível carregar seus abrigos agora" in html
 
 
 def test_tela_de_municipios_traz_a_cobertura_atual(front, logar):
@@ -329,19 +356,18 @@ def test_municipios_que_nao_carregam_nao_mostram_o_editor(front, logar):
     assert "iniciarMunicipios" not in html and 'id="br-cobertura"' not in html
 
 
-def test_painel_sem_abrigos_e_aviso_de_municipios_salvos(front, logar):
+def test_municipios_salvos_volta_aos_abrigos_com_o_aviso(front, logar):
     cli, api = front
     confirmado(cli, api, logar)
-    api.respostas[("GET", "/regional/painel")] = (200, {"municipios": [], "abrigos": []})
-    html = cli.get("/brasil/regional?salvo=1").get_data(as_text=True)
-    assert "Municípios salvos." in html and "Você ainda não escolheu municípios." in html
-    assert embutido(html, "br-painel") == {"municipios": [], "abrigos": []}
+    api.respostas[("GET", "/regional/municipios")] = (200, [])
+    assert 'painelUrl: "/brasil/regional/abrigos"' in cli.get("/brasil/regional/municipios").get_data(as_text=True)
+    assert "Municípios salvos." in cli.get("/brasil/regional/abrigos?salvo=1").get_data(as_text=True)
 
 
 # ── pedidos pela tela (ADR 0012): quem alcança cada rota ─────────────
 PAPEIS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
 ACOES_DE_PEDIDOS = {  # ação: (método, caminho na API, papéis que a alcançam)
-    "pedidos_regional": ("GET", "/regional/pedidos", ("gestor_regional",)),
+    "envios_regional": ("GET", "/regional/envios", ("gestor_regional",)),
     "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
     "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
     "pedido_cancelar": ("POST", "/regional/pedidos/{pedido_id}/cancelar", ("gestor_regional",)),
@@ -351,12 +377,12 @@ ACOES_DE_PEDIDOS = {  # ação: (método, caminho na API, papéis que a alcança
 }
 
 
-def test_politica_dos_pedidos_tem_as_cinco_acoes_e_nenhuma_do_pedidos_abrigo():
+def test_politica_dos_pedidos_tem_as_quatro_acoes_e_nenhuma_do_pedidos_abrigo():
     """O gestor do abrigo recebe os pedidos a caminho embutidos na página (Q20): `pedidos_abrigo` não existe aqui."""
     from brasil.encaminhador import POLITICA
     achadas = {n: (r.metodo, r.caminho, r.papeis) for n, r in POLITICA.items() if "pedidos" in r.caminho and not r.caminho.startswith("/ong")}
     esperadas = {n: (m, c, papeis) for n, (m, c, papeis) in ACOES_DE_PEDIDOS.items() if "pedidos" in c and not c.startswith("/ong")}
-    assert len(esperadas) == 5
+    assert len(esperadas) == 4
     assert achadas == esperadas
     assert POLITICA["painel_regional"][:3] == ("GET", "/regional/painel", ("gestor_regional",))
     assert "pedidos_abrigo" not in POLITICA
@@ -391,21 +417,6 @@ def test_paginas_do_centro_do_regional_pendente_voltam_ao_status_sem_chamar_mais
 
 
 # ── busca de pessoas pelo Regional (ADR 0017) ────────────────────────
-def test_necessidades_so_para_o_regional_confirmado(front, logar):
-    """A página não embute nada: a lista vem pela ação, com a identidade da sessão."""
-    cli, api = front
-    assert cli.get("/brasil/regional/necessidades").status_code == 302  # sem login
-    logar(cli, "gestor_abrigo", uid=20)
-    assert cli.get("/brasil/regional/necessidades").status_code in (302, 403)
-    logar(cli, "gestor_regional", uid=21)
-    api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente"})
-    r = cli.get("/brasil/regional/necessidades")
-    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
-    confirmado(cli, api, logar)
-    html = cli.get("/brasil/regional/necessidades").get_data(as_text=True)
-    assert "iniciarNecessidades" in html
-
-
 PAGINA_BUSCA = "/brasil/regional/busca"
 
 
@@ -447,10 +458,3 @@ def test_pagina_de_busca_recusa_outros_papeis_e_sem_login_vai_para_a_entrada(fro
     assert cli.get(PAGINA_BUSCA).status_code == 302
     logar(cli, papel)
     assert cli.get(PAGINA_BUSCA).status_code == 403 and api.chamadas == []
-
-
-def test_painel_tem_o_botao_buscar_pessoa(front, logar):
-    cli, api = front
-    confirmado(cli, api, logar)
-    api.respostas[("GET", "/regional/painel")] = (200, {"municipios": [], "abrigos": []})
-    assert f'href="{PAGINA_BUSCA}">Buscar pessoa</a>' in cli.get("/brasil/regional").get_data(as_text=True)

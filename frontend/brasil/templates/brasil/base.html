@@ -23,6 +23,14 @@
 </head>
 {% set atual = request.endpoint %}
 {% set tem_lateral = self.lateral() | trim | length > 0 %}
+{# o menu do Regional confirmado: ao lado no computador, dentro do "Menu" no celular #}
+{% set do_regional = [("regional_necessidades", "Necessidades", ("regional_necessidades",)),
+  ("regional_abrigos", "Abrigos", ("regional_abrigos", "regional_abrigo", "regional_centros", "centro_novo", "centro_editar", "centro_estoque")),
+  ("regional_mapa", "Mapa", ("regional_mapa",)), ("regional_relatorio", "Relatório", ("regional_relatorio",)),
+  ("regional_busca", "Buscar pessoa", ("regional_busca",)), ("regional_municipios", "Configurações", ("regional_municipios",))]
+  if br_role == 'gestor_regional' and br_ve_mapa else [] %}
+{% macro links_do_regional() %}{% for rota, nome, dentro in do_regional %}
+<a href="{{ url_for('brasil.' ~ rota) }}" {{ 'aria-current=page' if atual and atual[7:] in dentro }}>{{ nome }}</a>{% endfor %}{% endmacro %}
 <body class="app">
   <a class="skip" href="#conteudo">Pular para o conteúdo</a>
   {% include "_modo_dev.html" %}
@@ -32,7 +40,7 @@
         <span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span>
       </a>
       <nav class="menu" id="menu" aria-label="Navegação">
-        {% if br_ve_mapa %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>Mapa</a>{% endif %}
+        {% if br_ve_mapa %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>{{ "Mapa de crises" if do_regional else "Mapa" }}</a>{% endif %}
         {% if br_role == 'volunteer' %}
           <a href="{{ url_for('brasil.perfil') }}" {{ 'aria-current=page' if atual == 'brasil.perfil' }}>Começar</a>
           <a href="{{ url_for('brasil.minhas_campanhas') }}" {{ 'aria-current=page' if atual == 'brasil.minhas_campanhas' }}>Minhas campanhas<span class="badge" id="badge-convites" hidden></span></a>
@@ -45,7 +53,8 @@
           <a href="{{ url_for('brasil.abrigo') }}" {{ 'aria-current=page' if atual and atual.startswith('brasil.abrigo') }}>Meu abrigo</a>
           <a href="{{ url_for('brasil.convite') }}" {{ 'aria-current=page' if atual == 'brasil.convite' }}>Tenho um código de convite</a>
         {% elif br_role == 'gestor_regional' %}
-          <a href="{{ url_for('brasil.regional') }}" {{ 'aria-current=page' if atual == 'brasil.regional' }}>Minha região</a>
+          {% if do_regional %}<span class="menu-do-regional">{{ links_do_regional() }}</span>
+          {% else %}<a href="{{ url_for('brasil.regional') }}" {{ 'aria-current=page' if atual == 'brasil.regional' }}>Minha região</a>{% endif %}
         {% elif br_role == 'admin' %}
           <a href="{{ url_for('brasil.admin') }}" {{ 'aria-current=page' if atual == 'brasil.admin' }}>Rotina</a>
           <a href="{{ url_for('brasil.previsoes') }}" {{ 'aria-current=page' if atual == 'brasil.previsoes' }}>Previsões</a>
@@ -67,6 +76,7 @@
     {% if tem_lateral %}
     <aside class="lateral" id="lateral" aria-label="Filtros e números">{% block lateral %}{% endblock %}</aside>
     <button class="alternar-lateral" id="alternar-lateral" type="button" aria-controls="lateral" aria-expanded="true"><span aria-hidden="true">‹</span></button>
+    {% elif do_regional %}<nav class="menu-lateral" aria-label="Minha região">{{ links_do_regional() }}</nav>
     {% endif %}
     <main class="principal" id="conteudo">{% block principal %}{% endblock %}</main>
   </div>

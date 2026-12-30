@@ -465,10 +465,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-atualizacao .botao { min-height: 44px; }
 /* sem atualizar, a linha acompanha a rolagem: quem está lendo embaixo precisa saber que os dados são de antes */
 .regional-atualizacao.presa { position: sticky; top: 0; z-index: 1000; padding: 8px 0; background: var(--papel); border-bottom: 1px solid var(--linha); }
-.regional-painel { display: grid; gap: 12px; }
-.regional-mapa { height: 260px; }
-.regional-lista { display: grid; gap: 12px; align-content: start; min-width: 0; }
-.regional-lista h2 { font-size: 20px; }
+.regional-mapa { height: min(70vh, 640px); }
 .regional-abrigo { display: grid; gap: 8px; }
 .regional-abrigo h3 { font-size: 20px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .regional-abrigo .selos { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -508,8 +505,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-sugestoes .botao { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .regional-cobertos { list-style: none; margin: 0; padding: 0; }
 .regional-cobertos .chip button { min-width: 44px; min-height: 44px; font-size: 20px; }
-/* pedidos do Regional (ADR 0012): coluna da direita com os pedidos em cima e os abrigos embaixo */
-.regional-coluna { display: grid; gap: 24px; align-content: start; min-width: 0; }
+/* envios em curso do Regional (ADR 0012 e 0020) */
 .regional-pedidos { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .regional-pedido { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .regional-pedido + .regional-pedido { border-top: 1px solid var(--linha-suave); padding-top: 12px; }
@@ -522,9 +518,6 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .avisos-gestor p { margin: 0; }
 .avisos-gestor :is(.botao, a) { min-height: 44px; }
 .avisos-gestor a { display: inline-flex; align-items: center; }
-.regional-mandar { display: grid; gap: 12px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
-.regional-mandar select, .regional-mandar input { min-height: 44px; }
-.regional-mandar :is(select, input):disabled { background: var(--linha-suave); color: var(--tinta-2); cursor: not-allowed; }
 /* a caminho no estoque do abrigo: o erro do "Chegou" fica numa linha só dele */
 .lista > li.a-caminho { flex-wrap: wrap; }
 .a-caminho .item-form { flex: 1 1 100%; }
@@ -586,8 +579,6 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .abrigo-painel:has(.abrigo-mapa) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .abrigo-lado { order: 2; }
   .abrigo-mapa { height: 420px; }
-  .regional-painel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  .regional-mapa { height: 560px; position: sticky; top: 16px; }
   .regional-municipios { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .abrigo-painel:not(:has(.abrigo-mapa)), .abrigo-sem-local { max-width: calc(50% - 8px); }
 }
@@ -800,4 +791,26 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .necessidades td { padding: 0; border: 0; }
   .necessidades td.num { text-align: left; }
   .necessidades td[data-rotulo]:not(.necessidade-status)::before { content: attr(data-rotulo) ": "; color: var(--tinta-2); }
+}
+
+/* ---------- o menu do Regional e a página do abrigo (ADR 0021) ---------- */
+.menu-do-regional { display: none; }
+.menu-lateral { flex: none; width: 220px; display: grid; gap: 4px; align-content: start; padding: 40px 12px; background: var(--papel-claro); border-right: 1px solid var(--linha-suave); }
+.menu-lateral a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--r-medio); color: var(--tinta-2); text-decoration: none; }
+.menu-lateral a:hover { color: var(--tinta); background: var(--linha-suave); }
+.menu-lateral a[aria-current="page"] { color: var(--tinta); font-weight: 600; background: var(--linha-suave); }
+.abas { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-bottom: 20px; border-bottom: 1px solid var(--linha-suave); }
+.abas a { display: inline-flex; align-items: center; min-height: 44px; color: var(--tinta-2); text-decoration: none; border-bottom: 2px solid transparent; }
+.abas a[aria-current="page"] { color: var(--tinta); font-weight: 600; border-color: var(--tinta); }
+.regional-grade { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); align-items: start; }
+.regional-faltas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+a.regional-abrigo { color: inherit; text-decoration: none; }
+a.regional-abrigo h2 { font-size: 20px; overflow-wrap: anywhere; }
+a.regional-abrigo:hover h2 { text-decoration: underline; text-underline-offset: 3px; }
+.regional-pagina { display: grid; gap: 40px; }
+.itens-leitura { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.so-leitura { cursor: default; }
+@media (max-width: 860px) {
+  .menu-lateral { display: none; }
+  .menu-do-regional { display: contents; }
 }

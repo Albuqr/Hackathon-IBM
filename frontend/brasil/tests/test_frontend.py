@@ -933,7 +933,7 @@ def test_estoque_do_abrigo_traz_embutidas_as_saidas_e_o_null_quando_a_api_falha(
 
 @pytest.mark.parametrize("papel,url,destino,texto", [
     ("gestor_abrigo", "/brasil/abrigo/4/estoque", "/brasil/abrigo", "Meus abrigos"),
-    ("gestor_regional", "/brasil/centros/8/estoque", "/brasil/regional", "Minha região"),
+    ("gestor_regional", "/brasil/centros/8/estoque", "/brasil/regional/centros", "Centros de distribuição"),
     ("admin", "/brasil/centros/8/estoque", "/brasil/admin", "Rotina")])
 def test_o_link_de_volta_do_estoque_leva_cada_perfil_para_a_sua_tela(front, logar, papel, url, destino, texto):
     import re

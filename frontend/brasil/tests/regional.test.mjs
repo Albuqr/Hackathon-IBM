@@ -1,7 +1,7 @@
 // Painel do Gestor Regional (frontend/brasil/static/regional.js). Rodar: node --test frontend/brasil/tests/regional.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textoVisao, podeAssumir, ordenarAbrigos, marcasAbrigos, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
+import { textoVisao, podeAssumir, textoFaltas, ordenarAbrigos, marcasAbrigos, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
 import * as regional from "../static/regional.js";
 import { textoItem } from "../static/cliente.js";
 
@@ -29,6 +29,14 @@ test("primeiro quem tem Urgente, depois os não verificados, depois por nome", (
     abrigo(4, "Casa"), abrigo(5, "Barco", { necessidades: [PRECISA], verificado: true })];
   assert.deepEqual(ordenarAbrigos(lista).map((a) => a.nome), ["Zona", "Ábaco", "Casa", "Barco", "Escola"]);  // Precisa não sobe
   assert.deepEqual(lista.map((a) => a.nome), ["Escola", "Ábaco", "Zona", "Casa", "Barco"]);  // não mexe na lista recebida
+});
+
+test("o cartão do abrigo conta o que falta e o que sobra", () => {
+  const PRECISA = { ...URGENTE, status: "precisa" };
+  assert.equal(textoFaltas(abrigo(1, "A", { necessidades: [URGENTE, URGENTE, PRECISA], sobras: [URGENTE] })),
+    "2 itens urgentes · 1 item que precisa · sobra de 1 item");
+  assert.equal(textoFaltas(abrigo(1, "A", { sobras: [URGENTE, URGENTE] })), "sobra de 2 itens");
+  assert.equal(textoFaltas(abrigo(1, "A")), "Nada em falta");
 });
 
 test("item com e sem quantidade", () => {

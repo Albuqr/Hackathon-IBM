@@ -117,15 +117,14 @@ test("o destino confirma que chegaram 2 dos 3", async () => {
 
 test("a origem avisa que não vai sair: o envio some da faixa", async () => {
   const regional = await entrar("regional", "/brasil/regional");
-  const aberto = regional.locator("li[id^=pedido-]", { hasText: "Colchões" }).filter({ has: regional.getByRole("button", { name: /^Mandar/ }) }).first();
-  const pedido = regional.locator(`#${await aberto.getAttribute("id")}`);
-  await pedido.getByRole("button", { name: /^Mandar/ }).click();
-  const form = pedido.locator("form");
-  await form.locator("select").selectOption({ label: await form.locator("option", { hasText: "Escola" }).first().textContent() });
-  await form.locator("input").first().fill("1");
-  await form.getByRole("button", { name: /^Mandar/ }).click();
-  await pedido.locator(".regional-confirmar").getByRole("button", { name: /mandar|confirmar/i }).first().click();
-  await toast(regional, "Aguardando saída");
+  await regional.locator(".necessidades tbody tr", { hasText: "Colchões" }).filter({ hasText: "Escola" }).first().locator("button").click();
+  const gaveta = regional.locator(".gaveta");
+  for (const linha of await gaveta.locator("li", { has: regional.locator("input[type=number]") }).all()) {
+    await linha.locator("input[type=number]").fill((await linha.textContent()).includes("Escola") ? "1" : "0");
+  }
+  await gaveta.getByRole("button", { name: "Mandar", exact: true }).click();
+  await gaveta.getByRole("button", { name: "Confirmar envio" }).click();
+  await toast(regional, "Enviado para");
   await foto(regional, "regional-mandou");
   await regional.context().close();
   const page = await entrar("gestor", "/brasil/abrigo");

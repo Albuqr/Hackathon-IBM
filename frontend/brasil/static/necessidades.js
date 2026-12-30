@@ -2,10 +2,10 @@
 // envios em curso; e os abrigos sem contagem. A ordem e a sugestão vêm da API. Tocar numa linha abre a gaveta, com um envio
 // por origem e um só "Mandar"; com ela aberta, a atualização de cada minuto espera.
 import { el, acao, avisar, toast, data, seloEstado, comConfirmacao, comUnidade } from "./cliente.js";
-import { ESTADO, ate, textoPedido, avisoMudou } from "./pedidos.js";
+import { ESTADO, ate, textoPedido, avisoMudou, textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { nivel, soPedido } from "./itens.js";
 import { pictogramaDoItem, corDoItem } from "./pictogramas.js";
-import { ligarAtualizacao, cancelarEnvio } from "./regional.js";
+import { telaViva } from "./regional.js";
 
 const MAX_ENVIOS = 10;  // o mesmo limite da API (pedidos.Envios)
 const km = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -197,6 +197,81 @@ const painelContar = (a, { fechar }) => [
   cabecaDaGaveta(a.abrigo_nome, a.sem_gestor ? "Abrigo sem gestor: você conta e pede por ele." : "Conte o que o gestor não conta há mais de 2 dias.", fechar),
   el("ul", { class: "sem-contagem-itens" }, a.itens.map((x) => linhaContar(a, x)))];
 
+// A gaveta de uma tela do Regional. `tela` é a telaViva em volta; `titulo`, o id de quem recebe o foco quando a linha some;
+// `necessidades()`, as que a tela mostra agora.
+export function criarGaveta({ msg, titulo, tela, necessidades }) {
+  let aoFechar = null;
+  const gaveta = el("dialog", { class: "gaveta", "aria-labelledby": "gaveta-titulo" });
+  document.body.append(gaveta);
+  // Com uma confirmação aberta o Esc não fecha: durante o envio, fechar pareceria cancelar.
+  gaveta.addEventListener("cancel", (e) => { if (gaveta.querySelector(".regional-confirmar:not([hidden])")) e.preventDefault(); });
+  gaveta.addEventListener("close", () => { aoFechar?.(); aoFechar = null; });
+  const fechar = () => gaveta.close();
+  const mostrar = (conteudo) => {
+    gaveta.replaceChildren(...conteudo.filter(Boolean));
+    if (!gaveta.open) gaveta.showModal();
+    gaveta.scrollTop = 0;
+    gaveta.querySelector("#gaveta-titulo").focus();
+  };
+  const focar = (id) => (document.getElementById(id) ?? document.getElementById(titulo))?.focus();
+  const mandar = (n, aviso) => mostrar(painelMandar(n, { aviso, fechar,
+    feito: async (texto) => { fechar(); toast(texto); await tela().recarregar(); focar(`pedido-${n.pedido_id}`); },
+    // 409: o pedido ou a sobra mudou. Se ainda falta, a gaveta traz a sugestão nova; senão, fecha e avisa.
+    mudou: async (erro) => {
+      const veio = await tela().recarregar(), nova = veio && necessidades().find((x) => x.pedido_id === n.pedido_id);
+      if (nova) { mandar(nova, `${erro}. Confira a sugestão nova.`); return; }
+      fechar();
+      if (veio) avisar(msg, avisoMudou(n, erro));
+      focar(titulo);
+    } }));
+  const contar = (a) => {
+    aoFechar = async () => { await tela().recarregar(); focar(`contar-${a.abrigo_id}`); };
+    mostrar(painelContar(a, { fechar }));
+  };
+  return { mandar, contar, aberta: () => gaveta.open };
+}
+
+// "Cancelar envio" (ADR 0014): a caixa pede o motivo, e só o segundo toque cancela.
+function cancelarEnvio(p, { depois, mudou }) {
+  const motivo = el("textarea", { rows: "2", maxlength: "500" });
+  const doAbrigo = `${p.item_nome} para ${p.abrigo_nome}`;
+  const { botao, caixa } = comConfirmacao({ rotulo: "Cancelar envio", desistir: "Voltar",
+    aviso: textoConfirmarCancelamento(p),
+    confirmar: "Confirmar cancelamento", fazendo: "Cancelando…",
+    fazer: async () => {
+      const falta = faltaParaCancelar(motivo.value);
+      if (falta) return falta;
+      const r = await acao("pedido_cancelar", { p: { pedido_id: p.id }, corpo: { motivo: motivo.value } });
+      if (r.status === 409) { await mudou(r.erro); return null; }
+      if (!r.ok) return r.erro;
+      await depois(`Envio cancelado: ${doAbrigo}`);
+      return null;
+    },
+    classes: { abrir: "botao botao-secundario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
+    nomes: { abrir: `Cancelar envio de ${doAbrigo}`, confirmar: `Confirmar cancelamento de ${doAbrigo}` } });
+  caixa.querySelector(".acoes").before(el("label", { class: "rotulo" }, ["Motivo (fica no registro)", motivo]));
+  botao.addEventListener("click", () => motivo.focus());
+  motivo.addEventListener("input", () => caixa.querySelector("[role=alert]")?.remove());
+  return [el("div", { class: "acoes" }, [botao]), caixa];
+}
+
+// Um envio em curso. `titulo`: o id de quem recebe o foco depois de cancelar, porque a linha some.
+export function linhaEnvio(p, { msg, tela, titulo }) {
+  const focar = () => document.getElementById(titulo)?.focus();
+  return el("li", { class: "regional-pedido", id: `envio-${p.id}`, tabindex: "-1" }, [
+    el("div", { class: "selos" }, [el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
+    el("p", { texto: `${textoPedido(p)} · para ${p.abrigo_nome}` }),
+    p.prazo && el("p", { class: "dica", texto: `A origem confirma a saída até ${ate(p.prazo)}.` }),
+    ...cancelarEnvio(p, { depois: async (texto) => { toast(texto); await tela().recarregar(); focar(); },
+      mudou: async (erro) => { if (await tela().recarregar()) avisar(msg, avisoMudou(p, erro)); focar(); } })]);
+}
+
+// Várias ações de leitura como uma só: a primeira que falhar é a resposta. montar(...dados) → os dados da tela.
+export async function buscarJuntas(acoes, montar) {
+  const rs = await Promise.all(acoes);
+  return rs.find((r) => !r.ok) ?? { ok: true, dados: montar(...rs.map((r) => r.dados)) };
+}
+
 // ---------- tela ----------
 
 function linhaNecessidade(n, abrir) {
@@ -207,7 +282,8 @@ function linhaNecessidade(n, abrir) {
       n.estado === "escalado" && el("span", { class: "selo pedido-escalado", texto: ESTADO.escalado })], "necessidade-status"),
     el("td", { class: `necessidade-item ${corDoItem(x)}` }, [el("div", {}, [pictogramaDoItem(x, nivel(x)),
       el("button", { type: "button", id: `pedido-${n.pedido_id}`, "aria-haspopup": "dialog", texto: textoPedido(n) })])]),
-    celula("Onde", n.abrigo_nome),
+    celula("Onde", el("a", { id: `onde-${n.pedido_id}`, onclick: (e) => e.stopPropagation(), texto: n.abrigo_nome,
+      href: n.centro ? `/brasil/centros/${n.abrigo_id}/estoque` : `/brasil/regional/abrigos/${n.abrigo_id}` })),
     celula("Pessoas", String(n.pessoas), "num"),
     celula("Espera", textoEspera(n.criado_em)),
     celula("Origem sugerida", [textoOrigens(n),
@@ -215,75 +291,24 @@ function linhaNecessidade(n, abrir) {
   ]);
 }
 
-const secao = (id, titulo, filhos) => el("section", { class: "necessidades-secao", "aria-labelledby": id }, [
+export const secao = (id, titulo, filhos) => el("section", { class: "necessidades-secao", "aria-labelledby": id }, [
   el("h2", { id, tabindex: "-1", texto: titulo }), ...filhos]);
 
-export function iniciarNecessidades(raiz, { msg, atualizacao }) {
-  let dados = null, versao = 0, visto = "", aoFechar = null;
-  const gaveta = el("dialog", { class: "gaveta", "aria-labelledby": "gaveta-titulo" });
-  document.body.append(gaveta);
-  // Durante o envio o Esc não fecha: o pedido já saiu, e fechar pareceria cancelar.
-  gaveta.addEventListener("cancel", (e) => { if (gaveta.querySelector(".regional-confirmar:not([hidden])")) e.preventDefault(); });
-  gaveta.addEventListener("close", () => { aoFechar?.(); aoFechar = null; });
-  const fechar = () => gaveta.close();
-  const mostrar = (conteudo) => {
-    gaveta.replaceChildren(...conteudo.filter(Boolean));
-    if (!gaveta.open) gaveta.showModal();
-    gaveta.scrollTop = 0;
-    gaveta.querySelector("#gaveta-titulo").focus();
-  };
-  const focar = (id) => (document.getElementById(id) ?? document.getElementById("t-necessidades"))?.focus();
+export function iniciarNecessidades(raiz, { msg }) {
+  const gaveta = criarGaveta({ msg, titulo: "t-necessidades", tela: () => tela, necessidades: () => tela.dados().necessidades });
+  const tela = telaViva(raiz, { msg, desenhar,
+    ocupado: () => gaveta.aberta() || Boolean(raiz.querySelector(".regional-confirmar:not([hidden])")),
+    buscar: () => buscarJuntas([acao("necessidades_regional"), acao("envios_regional")], (n, envios) => ({ ...n, envios })) });
 
-  const buscar = async () => {
-    const [rn, re] = await Promise.all([acao("necessidades_regional"), acao("envios_regional")]);
-    const ruim = [rn, re].find((r) => !r.ok);
-    return ruim ? { ok: false, status: ruim.status, erro: ruim.erro } : { ok: true, dados: { ...rn.dados, envios: re.dados } };
-  };
-  // Depois de uma ação da pessoa: a recarga automática que saiu antes chega velha e é descartada (versao).
-  const recarregar = async () => {
-    versao += 1;
-    const r = await buscar();
-    if (!r.ok) { avisar(msg, `${r.erro} A lista pode estar velha: toque em "Atualizar".`); return false; }
-    avisar(msg, "");
-    dados = r.dados; visto = JSON.stringify(dados);
-    desenhar();
-    atualizador.carregou();
-    return true;
-  };
-
-  const abrirMandar = (n, aviso) => mostrar(painelMandar(n, { aviso, fechar,
-    feito: async (texto) => { fechar(); toast(texto); await recarregar(); focar(`pedido-${n.pedido_id}`); },
-    // 409: o pedido ou a sobra mudou. Se ainda falta, a gaveta traz a sugestão nova; senão, fecha e avisa.
-    mudou: async (erro) => {
-      const veio = await recarregar(), nova = veio && dados.necessidades.find((x) => x.pedido_id === n.pedido_id);
-      if (nova) { abrirMandar(nova, `${erro}. Confira a sugestão nova.`); return; }
-      fechar();
-      if (veio) avisar(msg, avisoMudou(n, erro));
-      focar("t-necessidades");
-    } }));
-  const abrirContar = (a) => {
-    aoFechar = async () => { await recarregar(); focar(`contar-${a.abrigo_id}`); };
-    mostrar(painelContar(a, { fechar }));
-  };
-
-  const linhaEnvio = (p) => el("li", { class: "regional-pedido", id: `envio-${p.id}`, tabindex: "-1" }, [
-    el("div", { class: "selos" }, [el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
-    el("p", { texto: `${textoPedido(p)} · para ${p.abrigo_nome}` }),
-    p.prazo && el("p", { class: "dica", texto: `A origem confirma a saída até ${ate(p.prazo)}.` }),
-    ...cancelarEnvio(p, { limparMudou: () => avisar(msg, ""),
-      depois: async (_id, texto) => { toast(texto); await recarregar(); focar("t-envios"); },
-      mudou: async (_p, erro) => { if (await recarregar()) avisar(msg, avisoMudou(p, erro)); focar("t-envios"); } })]);
-
-  function desenhar() {
-    const { necessidades, envios, sem_contagem: semContagem } = dados;
+  function desenhar({ necessidades, envios, sem_contagem: semContagem }) {
     const colunas = ["Status", "O que falta", "Onde", "Pessoas", "Espera", "Origem sugerida"];
     raiz.replaceChildren(
       secao("t-necessidades", `O que falta (${necessidades.length})`, [necessidades.length
         ? el("table", { class: "tabela necessidades" }, [el("thead", {}, [el("tr", {}, colunas.map((c) => el("th", { scope: "col", texto: c })))]),
-          el("tbody", {}, necessidades.map((n) => linhaNecessidade(n, () => abrirMandar(n))))])
+          el("tbody", {}, necessidades.map((n) => linhaNecessidade(n, () => gaveta.mandar(n))))])
         : el("p", { class: "dica", texto: "Nenhum pedido aberto nos abrigos que você vê." })]),
       secao("t-envios", `Aguardando saída e a caminho (${envios.length})`, [envios.length
-        ? el("ul", { class: "regional-pedidos" }, envios.map(linhaEnvio)) : el("p", { class: "dica", texto: "Nenhum envio em curso." })]),
+        ? el("ul", { class: "regional-pedidos" }, envios.map((p) => linhaEnvio(p, { msg, tela: () => tela, titulo: "t-envios" }))) : el("p", { class: "dica", texto: "Nenhum envio em curso." })]),
       secao("t-sem-contagem", `Sem contagem (${semContagem.length})`, [
         el("p", { class: "dica", texto: "Abrigos sem gestor ou sem contagem há mais de 2 dias. O que falta neles pode não aparecer acima." }),
         semContagem.length > 0 && el("ul", { class: "sem-contagem" }, semContagem.map((a) => el("li", {}, [
@@ -291,22 +316,6 @@ export function iniciarNecessidades(raiz, { msg, atualizacao }) {
             texto: [a.sem_gestor && "Sem gestor", `${a.itens.length} ${a.itens.length === 1 ? "item" : "itens"}`].filter(Boolean).join(" · ") })]),
           el("button", { type: "button", class: "botao botao-secundario", id: `contar-${a.abrigo_id}`, "aria-haspopup": "dialog",
             texto: a.sem_gestor ? "Contar e pedir" : "Contar", "aria-label": `${a.sem_gestor ? "Contar e pedir" : "Contar"}: ${a.abrigo_nome}`,
-            onclick: () => abrirContar(a) })])))].filter(Boolean)));
+            onclick: () => gaveta.contar(a) })])))].filter(Boolean)));
   }
-
-  const ocupado = () => gaveta.open || Boolean(raiz.querySelector(".regional-confirmar:not([hidden])"));
-  const atualizador = ligarAtualizacao(atualizacao, { ocupado, recarregar: async () => {
-    const antes = versao;
-    const r = await buscar();
-    if (r.status === 401 || r.status === 403) return "sair";
-    if (versao !== antes || ocupado()) return "adiado";
-    if (!r.ok) return "falhou";
-    const chegou = JSON.stringify(r.dados), foco = raiz.contains(document.activeElement) && document.activeElement.closest("[id]")?.id;
-    if (chegou !== visto) avisar(msg, "");
-    dados = r.dados; visto = chegou;
-    desenhar();  // também sem novidade: a espera anda com o relógio
-    if (foco) document.getElementById(foco)?.focus({ preventScroll: true });
-    return "ok";
-  } });
-  recarregar().then((ok) => { if (!ok) raiz.replaceChildren(); });
 }
