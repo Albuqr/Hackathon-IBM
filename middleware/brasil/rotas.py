@@ -5,6 +5,7 @@ import re
 import secrets
 import sqlite3
 import string
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, estoque_calculado, ingestao, inteligencia, itens_novos, malha,
                necessidades, noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
-from .acesso import Acesso
+from .acesso import QUEM_CONFIRMA_REGIONAL, Acesso
 from .config import carregar
 
 CFG = carregar()  # falha rápido na subida da API se a configuração for inválida
@@ -134,36 +135,40 @@ class Cadastro(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     email: str = Field(max_length=254)
     phone: str | None = Field(None, max_length=40)
-    senha: str = Field(min_length=8, max_length=200)
 
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-EMAIL_REPETIDO = "Já existe uma conta com este e-mail. Entre com a sua senha."
+EMAIL_REPETIDO = "Já existe uma conta com este e-mail."
 
 
-def _criar_conta(conn, d: Cadastro, papel: str) -> int:
-    """Insere o usuário com o papel fixado pela rota (nunca pelo corpo); não faz commit."""
+LETRAS_SENHA = "abcdefghjkmnpqrstuvwxyz23456789"  # sem i, l, o, 0 e 1, que se confundem quando ditados
+
+
+def _criar_conta(conn, d: Cadastro, papel: str) -> dict:
+    """Insere o usuário com o papel fixado pela rota (nunca pelo corpo) e uma senha gerada aqui; não faz commit.
+    A senha só existe nesta resposta: no banco fica o hash (ADR 0025)."""
     email = d.email.strip().lower()
     if not EMAIL.match(email):
         raise HTTPException(422, "Informe um e-mail válido")
     if conn.execute("SELECT 1 FROM users WHERE lower(email)=?", (email,)).fetchone():
         raise HTTPException(409, EMAIL_REPETIDO)
+    senha = "-".join("".join(secrets.choice(LETRAS_SENHA) for _ in range(4)) for _ in range(4))
     try:
         cur = conn.execute("INSERT INTO users (email, password_hash, role, name, phone, lat, lon) VALUES (?,?,?,?,?,?,?)",
-                           (email, _hash(d.senha), papel, d.name.strip(), (d.phone or "").strip() or None, 0, 0))
+                           (email, _hash(senha), papel, d.name.strip(), (d.phone or "").strip() or None, 0, 0))
     except sqlite3.IntegrityError:  # e-mail repetido (também na corrida entre dois cadastros)
         raise HTTPException(409, EMAIL_REPETIDO)
-    return cur.lastrowid
+    return {"id": cur.lastrowid, "name": d.name.strip(), "email": email, "role": papel, "senha": senha}
 
 
-@router.post("/cadastro")
-def cadastro(d: Cadastro):
-    """Cadastro aberto, só de gestor de abrigo (ADR 0005). Voluntário, ONG e admin continuam como estão."""
+@router.post("/admin/gestores-abrigo")
+def cadastrar_gestor(d: Cadastro, u: dict = Depends(ACESSO.exige(*QUEM_CONFIRMA_REGIONAL))):
+    """Conta de Gestor de Abrigo, criada por quem confirma Regionais (ADR 0025)."""
     conn = db.conectar(CFG)
     try:
-        uid = _criar_conta(conn, d, "gestor_abrigo")
+        conta = _criar_conta(conn, d, "gestor_abrigo")
         conn.commit()
-        return _usuario(conn, uid)
+        return conta
     finally:
         conn.close()
 
@@ -172,15 +177,16 @@ class CadastroRegional(Cadastro):
     orgao: str = Field(min_length=2, max_length=200)
 
 
-@router.post("/cadastro/regional")
-def cadastro_regional(d: CadastroRegional):
-    """Cadastro aberto de Gestor Regional (ADR 0010): a conta nasce pendente e não vê nada até ser confirmada."""
+@router.post("/admin/regionais")
+def cadastrar_regional(d: CadastroRegional, u: dict = Depends(ACESSO.exige(*QUEM_CONFIRMA_REGIONAL))):
+    """Conta de Gestor Regional, já confirmada por quem a criou (ADR 0025)."""
     conn = db.conectar(CFG)
     try:
-        uid = _criar_conta(conn, d, regionais.PAPEL)
-        conn.execute("INSERT INTO regionais (user_id, orgao) VALUES (?,?)", (uid, d.orgao.strip()))
+        conta = _criar_conta(conn, d, regionais.PAPEL)
+        conn.execute("INSERT INTO regionais (user_id, orgao, status, confirmado_por, confirmado_em) VALUES (?,?,'confirmado',?,?)",
+                     (conta["id"], d.orgao.strip(), u["id"], datetime.now(timezone.utc).isoformat()))
         conn.commit()
-        return _usuario(conn, uid)
+        return conta
     finally:
         conn.close()
 

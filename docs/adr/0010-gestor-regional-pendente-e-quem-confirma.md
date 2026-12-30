@@ -1,5 +1,5 @@
 # 0010 — Gestor Regional: cadastro pendente e quem confirma num lugar só
-status: accepted · date: 2026-12-09
+status: accepted (o cadastro aberto foi fechado na 0025) · date: 2026-12-09
 
 ## Context
 A fatia 2a traz o Gestor Regional: pessoal da Defesa Civil que cobre um conjunto de municípios, verifica abrigos e move insumos entre eles. O cliente decidiu que todo mundo se cadastra sozinho e que cada nível é confirmado pelo nível de cima. Pela regra final, a Área confirma os Regionais. A decisão de 9 de dezembro de 2026 adianta a confirmação: ela é construída agora, com o admin da plataforma confirmando. Na fatia 3, a mesma ação passa para o Gestor de Área sem outra mudança. Até ser confirmado, o Regional não vê nada além do próprio status. A ADR 0005 reservou `gestor_regional` como valor de `users.role`. Os documentos do cliente ficam fora do Git (`docs-cliente/` está no `.gitignore`), então as decisões estão repetidas aqui.

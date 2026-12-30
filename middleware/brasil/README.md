@@ -33,7 +33,7 @@ Próximo passo, nesta ordem: crise saiu do mapa › agravou (sugere a meta da no
 sem resposta há 24 h › equipe completa. Regras em `middleware/brasil/assistentes.py` (`proximo_passo`, `situacao_campanha`).
 
 ### Gestor de abrigo (ADR 0005)
-Cadastro aberto em `/brasil/cadastro` (cria só `gestor_abrigo`). Em `/brasil/abrigo` o gestor cadastra o abrigo em etapas
+O admin cria a conta em `/brasil/admin/contas` (ADR 0025). Em `/brasil/abrigo` o gestor cadastra o abrigo em etapas
 (nome e tipo, local por GPS ou lat/lon, capacidade, situação, crises) e vê um painel por abrigo. O abrigo funciona na hora,
 marcado "Não verificado". API em `middleware/brasil/abrigos.py` (`/brasil/abrigos...`); abrigo de outro gestor responde 404.
 

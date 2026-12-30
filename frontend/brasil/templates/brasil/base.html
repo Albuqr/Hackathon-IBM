@@ -58,6 +58,7 @@
           {% else %}<a href="{{ url_for('brasil.regional') }}" {{ 'aria-current=page' if atual == 'brasil.regional' }}>Minha região</a>{% endif %}
         {% elif br_role == 'admin' %}
           <a href="{{ url_for('brasil.admin') }}" {{ 'aria-current=page' if atual == 'brasil.admin' }}>Rotina</a>
+          <a href="{{ url_for('brasil.admin_contas') }}" {{ 'aria-current=page' if atual == 'brasil.admin_contas' }}>Cadastrar gestor</a>
           <a href="{{ url_for('brasil.previsoes') }}" {{ 'aria-current=page' if atual == 'brasil.previsoes' }}>Previsões</a>
         {% endif %}
       </nav>

@@ -170,8 +170,6 @@ ABERTAS = {
     ("GET", "/brasil/saude"): "saúde da API",
     ("GET", "/brasil/malha"): "malha IBGE pública",
     ("POST", "/brasil/login"): "login",
-    ("POST", "/brasil/cadastro"): "cadastro aberto",
-    ("POST", "/brasil/cadastro/regional"): "cadastro aberto",
     ("POST", "/brasil/dev/usuario/{perfil}"): "login de teste",
     ("GET", "/brasil/voluntario/{uid}/campanhas"): "identidade própria: só o próprio usuário ou o admin (Acesso.proprio)",
     ("POST", "/brasil/eventos"): "ingestão pelo segredo da API, sem usuário",

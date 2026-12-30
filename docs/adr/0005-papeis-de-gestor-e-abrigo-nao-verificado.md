@@ -1,5 +1,5 @@
 # 0005 — Papéis de gestor e abrigo não verificado
-status: accepted · date: 2026-11-18
+status: accepted (o cadastro aberto foi fechado na 0025) · date: 2026-11-18
 
 > A liberação da busca por gestor foi substituída pela liberação por abrigo verificado: ver [ADR 0009](0009-busca-liberada-por-abrigo-verificado.md).
 

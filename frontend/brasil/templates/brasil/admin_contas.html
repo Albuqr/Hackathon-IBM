@@ -1,0 +1,28 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Cadastrar gestor · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <div class="pagina-cabeca"><h1>Cadastrar gestor</h1><p class="sub">Crie a conta e entregue a senha à pessoa.</p></div>
+  <div id="conta-criada" class="cartao conta-criada" role="status" tabindex="-1" hidden></div>
+  <form class="form cartao conta-form" id="conta" novalidate>
+    <div class="segmentado conta-papel" role="group" aria-label="Quem você vai cadastrar">
+      <button type="button" data-acao="cadastrar_gestor" aria-pressed="true">Gestor de Abrigo</button>
+      <button type="button" data-acao="cadastrar_regional" aria-pressed="false">Gestor Regional</button>
+    </div>
+    <p class="dica" id="conta-dica"></p>
+    <label>Nome <input name="name" required minlength="2" maxlength="200" autocomplete="off"></label>
+    <label>E-mail <input type="email" name="email" required maxlength="254" autocomplete="off"></label>
+    <label>Telefone (opcional) <input type="tel" name="phone" maxlength="40" autocomplete="off" inputmode="tel"></label>
+    <label id="conta-orgao" hidden>Órgão <input name="orgao" required minlength="2" maxlength="200" placeholder="ex.: Defesa Civil de Canoas" autocomplete="off" disabled></label>
+    <p class="erro-campo" id="conta-erro" role="alert"></p>
+    <button class="botao botao-primario" type="submit" disabled>Criar conta</button>
+  </form>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarContas } from "{{ url_for('brasil.static', filename='contas.js') }}";
+iniciarContas({ form: document.getElementById("conta"), criada: document.getElementById("conta-criada") });
+</script>
+{% endblock %}

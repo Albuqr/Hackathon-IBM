@@ -14,7 +14,7 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 
 ## 3. Ligar o CSRF em modo de bloqueio (bloqueia deploy)
 - **O quê:** ligar `CSRF_MODE=enforce`. Antes, todo formulário leva `{% csrf_token %}` (hoje só
-  `cadastro_regional.html`; faltam `entrar.html`, `cadastro.html` e os de `frontend/templates/`) e o fetch do
+  `entrar.html`; faltam os de `frontend/templates/`) e o fetch do
   encaminhador leva o cabeçalho `X-CSRF-Token` (o `csrf.js` e a `<meta name="csrf-token">` da `fix/security-backlog`).
 - **Por quê:** `frontend/csrf.py` está instalado em modo `report`: ele só registra no log o POST sem token e deixa
   passar. Até o `enforce`, nenhum formulário está protegido por token; só pelo cookie `SameSite=Lax`.
@@ -128,11 +128,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   confirmada, não mexer no conteúdo ou devolvê-la para "não verificada".
 - **Quem decide / o que destrava:** o João. Muda a regra de gravação da ingestão interna também.
 
-## 16. Cadastro revela se o e-mail já tem conta (bloqueia deploy)
-- **O quê:** `POST /brasil/cadastro` e `POST /brasil/cadastro/regional` respondem 409 "Já existe uma conta com este
-  e-mail" (`rotas.py`), e nada limita as tentativas. Dá para testar e-mails e encher a fila do admin com Regionais
-  falsos. Correção proposta (ainda não decidida): mensagem genérica e limite de tentativas por IP.
-- **Bloqueio de deploy:** não publicar em produção sem este item; branch própria (decisão do João, 2026-12-15).
+## 16. Cadastro revela se o e-mail já tem conta (feito)
+- Feito na ADR 0025: o cadastro aberto não existe mais, e só o admin, já dentro do sistema, recebe o "Já existe uma conta com este e-mail".
 
 ## 17. Senhas com SHA-256 sem sal (bloqueia deploy)
 - **O quê:** `rotas._hash` guarda a senha com SHA-256 sem sal. Trocar por `generate_password_hash` do Werkzeug (já
@@ -217,3 +214,7 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **O quê:** uma tela para mudar o nome, o grupo, o tipo ou o consumo de um item já aprovado, e para juntar dois aprovados.
 - **Por quê:** hoje a decisão do Regional não tem volta pela tela (ADR 0022). O abrigo só muda o próprio consumo, em "Taxas".
 - **Quem decide / o que destrava:** o João, depois do teste com o cliente. Não bloqueia deploy.
+
+## 36. Trocar a própria senha
+- **O quê:** não há tela para a pessoa trocar a senha. Quem entra com a senha gerada pelo admin (ADR 0025) continua com ela, e
+  o admin a conhece. Direção possível: trocar no primeiro acesso. Fazer junto com o item 17.

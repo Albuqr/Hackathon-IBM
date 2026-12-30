@@ -866,3 +866,11 @@ a.regional-abrigo:hover h2 { text-decoration: underline; text-underline-offset: 
 .item-novo .botao { min-height: 44px; }
 .ong-grupos { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 14px; font-size: 14px; }
 .ong-grupos li { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ---------- admin: cadastrar gestor (ADR 0025) ---------- */
+.conta-form, .conta-criada { max-width: 560px; padding: 28px; }
+.conta-criada { display: grid; gap: 10px; margin-bottom: 16px; }
+.conta-criada[hidden], .conta-form label[hidden] { display: none; }
+.conta-criada:focus { outline: none; }
+.conta-papel { background: var(--cartao-2); justify-self: start; }
+.conta-papel button { min-height: 44px; }

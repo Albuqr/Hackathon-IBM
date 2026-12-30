@@ -8,29 +8,6 @@ URL_MAPA = 'href="/brasil/mapa"'
 REGIONAL = {"id": 21, "role": "gestor_regional", "name": "Regional Fictícia", "email": "r@teste.brasil"}
 
 
-def test_cadastro_de_regional_envia_o_orgao_entra_e_vai_para_a_tela_do_regional(front):
-    cli, api = front
-    html = cli.get("/brasil/entrar").get_data(as_text=True)
-    assert "/brasil/cadastro/regional" not in html  # quem cadastra é o admin ou a Área
-    assert 'name="orgao"' in cli.get("/brasil/cadastro/regional").get_data(as_text=True)
-    api.respostas[("POST", "/cadastro/regional")] = (200, REGIONAL)
-    r = cli.post("/brasil/cadastro/regional", data={"nome": "Regional Fictícia", "email": "r@teste.brasil", "telefone": "",
-                                                    "orgao": "Defesa Civil Fictícia", "senha": "senha-forte-1"})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
-    assert api.chamadas[-1][:2] == ("POST", "/cadastro/regional")
-    assert api.chamadas[-1][3] == {"name": "Regional Fictícia", "email": "r@teste.brasil", "phone": None,
-                                   "orgao": "Defesa Civil Fictícia", "senha": "senha-forte-1"}
-    with cli.session_transaction() as s:
-        assert s["br_user_id"] == 21 and s["br_role"] == "gestor_regional"
-
-
-def test_cadastro_de_regional_sem_orgao_nao_chega_a_api(front):
-    cli, api = front
-    html = cli.post("/brasil/cadastro/regional", data={"nome": "Regional", "email": "r@teste.brasil", "orgao": "",
-                                                       "senha": "senha-forte-1"}).get_data(as_text=True)
-    assert "Informe o órgão" in html and api.chamadas == []
-
-
 def test_regional_pendente_ve_so_o_proprio_status(front, logar):
     cli, api = front
     logar(cli, "gestor_regional", uid=21)
@@ -305,7 +282,7 @@ def test_quem_gere_centros_e_o_mesmo_na_politica_e_na_api():
 
 
 def test_acoes_de_quem_confirma_regional_na_politica():
-    """O que o navegador do admin alcança em /admin/regionais e /admin/sensiveis (ADR 0010, 0011): exatamente estas seis,
+    """O que o navegador do admin alcança em /admin/regionais e /admin/sensiveis (ADR 0010, 0011): exatamente estas sete,
     todas só para quem confirma Regional."""
     from brasil.encaminhador import POLITICA
     from middleware.brasil.acesso import QUEM_CONFIRMA_REGIONAL
@@ -314,6 +291,7 @@ def test_acoes_de_quem_confirma_regional_na_politica():
     assert sobre_regionais == {
         "regionais_pendentes": ("GET", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
         "confirmar_regional": ("POST", "/admin/regionais/{uid}/confirmar", QUEM_CONFIRMA_REGIONAL),
+        "cadastrar_regional": ("POST", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
         "sensiveis_pendentes": ("GET", "/admin/sensiveis", QUEM_CONFIRMA_REGIONAL),
         "aprovar_sensivel": ("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar", QUEM_CONFIRMA_REGIONAL),
         "revogar_sensivel": ("POST", "/admin/sensiveis/{regional_id}/{abrigo_id}/revogar", QUEM_CONFIRMA_REGIONAL),
@@ -335,9 +313,8 @@ def test_entrar_com_outra_conta_limpa_o_mapa_do_regional(front, logar):
     logar(cli, "gestor_regional", uid=21)
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
     cli.get("/brasil/regional")
-    api.respostas[("POST", "/cadastro/regional")] = (200, {**REGIONAL, "id": 22})
-    cli.post("/brasil/cadastro/regional", data={"nome": "Outra Regional", "email": "o@teste.brasil", "orgao": "Defesa Civil",
-                                                "senha": "senha-forte-1"})
+    api.respostas[("POST", "/login")] = (200, {**REGIONAL, "id": 22})
+    cli.post("/brasil/entrar", data={"email": "o@teste.brasil", "senha": "senha-forte-1"})
     with cli.session_transaction() as s:
         assert s["br_user_id"] == 22 and "br_regional_confirmado" not in s
 

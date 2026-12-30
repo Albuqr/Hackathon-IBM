@@ -66,7 +66,7 @@ function caixaDoCodigo(codigo, email) {
   });
   return el("div", { class: "aviso ok", role: "status" }, [
     el("p", { texto: `Código para ${email}:` }), el("p", {}, [el("strong", { class: "codigo-convite", texto: codigo })]),
-    el("p", { class: "dica", texto: "Entregue ao gestor. Não é enviado por e-mail e não aparece de novo." }), linhaAcoes(copiar)]);
+    el("p", { class: "dica", texto: "Entregue ao gestor. Não é enviado por e-mail e não aparece de novo. Se a pessoa ainda não tem conta, peça ao admin." }), linhaAcoes(copiar)]);
 }
 
 function formConvite({ rotulo, abrigoId, aoCriar, aoErro }) {

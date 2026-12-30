@@ -434,28 +434,35 @@ def test_abrigo_exige_login(front):
     assert cli.get("/brasil/abrigo").headers["Location"].endswith("/brasil/entrar")
 
 
-def test_cadastro_de_gestor_entra_e_vai_para_o_abrigo(front):
+@pytest.mark.parametrize("url", ["/brasil/cadastro", "/brasil/cadastro/regional"])
+def test_o_cadastro_aberto_nao_existe_mais(front, url):
     cli, api = front
-    assert "/brasil/cadastro" not in cli.get("/brasil/entrar").get_data(as_text=True)  # quem cadastra é o admin ou a Área
-    assert cli.get("/brasil/cadastro").status_code == 200
-    api.respostas[("POST", "/cadastro")] = (200, {"id": 12, "role": "gestor_abrigo", "name": "Maria Fictícia", "email": "m@teste.brasil"})
-    r = cli.post("/brasil/cadastro", data={"nome": "Maria Fictícia", "email": "m@teste.brasil", "telefone": "", "senha": "senha-forte-1"})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/abrigo")
-    assert api.chamadas[-1][3] == {"name": "Maria Fictícia", "email": "m@teste.brasil", "phone": None, "senha": "senha-forte-1"}
-    with cli.session_transaction() as s:
-        assert s["br_user_id"] == 12 and s["br_role"] == "gestor_abrigo"
+    assert "/brasil/cadastro" not in cli.get("/brasil/entrar").get_data(as_text=True)
+    assert cli.get(url).status_code == 404 and cli.post(url, data={"nome": "Maria"}).status_code == 404
+    assert api.chamadas == []
 
 
-def test_cadastro_com_erro_mostra_a_mensagem_e_nao_entra(front):
+def test_admin_cadastra_gestor_de_abrigo_e_regional(front, logar):
     cli, api = front
-    api.respostas[("POST", "/cadastro")] = (409, {"detail": "Já existe uma conta com este e-mail. Entre com a sua senha."})
-    html = cli.post("/brasil/cadastro", data={"nome": "Maria", "email": "m@teste.brasil", "senha": "senha-forte-1"}).get_data(as_text=True)
-    assert "Já existe uma conta com este e-mail" in html and 'value="m@teste.brasil"' in html
-    n = len(api.chamadas)
-    html = cli.post("/brasil/cadastro", data={"nome": "Maria", "email": "m@teste.brasil", "senha": "curta"}).get_data(as_text=True)
-    assert "pelo menos 8 caracteres" in html and len(api.chamadas) == n  # nem chega à API
-    with cli.session_transaction() as s:
-        assert "br_user_id" not in s
+    logar(cli, "admin", uid=1)
+    assert 'href="/brasil/admin/contas"' in cli.get("/brasil/admin").get_data(as_text=True)
+    html = cli.get("/brasil/admin/contas").get_data(as_text=True)
+    assert 'data-acao="cadastrar_gestor"' in html and 'data-acao="cadastrar_regional"' in html and 'name="orgao"' in html
+    for nome, caminho in (("cadastrar_gestor", "/admin/gestores-abrigo"), ("cadastrar_regional", "/admin/regionais")):
+        api.respostas[("POST", caminho)] = (200, {"id": 30, "senha": "abcd-efgh-jkmn-pqrs"})
+        r = cli.post(f"/brasil/acao/{nome}", json={"corpo": {"name": "Maria Fictícia", "email": "m@teste.brasil"}})
+        assert r.status_code == 200 and api.chamadas[-1][:3] == ("POST", caminho, 1)
+
+
+@pytest.mark.parametrize("papel", ["volunteer", "org", "gestor_abrigo", "gestor_regional"])
+def test_so_o_admin_abre_a_tela_e_as_acoes_de_cadastrar_gestor(front, logar, papel):
+    cli, api = front
+    logar(cli, papel, uid=9)
+    assert cli.get("/brasil/admin/contas").status_code == 403
+    antes = len(api.chamadas)
+    for nome in ("cadastrar_gestor", "cadastrar_regional"):
+        assert cli.post(f"/brasil/acao/{nome}", json={"corpo": {}}).status_code == 403
+    assert len(api.chamadas) == antes
 
 
 # ── estoque do abrigo (ADR 0007) ─────────────────────────────────────
@@ -771,7 +778,6 @@ def test_registro_de_buscas_nao_tem_acao_nem_pagina(front):
 def _paginas(cli, logar):
     """Uma página de cada molde que não herda de outro: Brasil e o Crisis antigo."""
     yield "/brasil/entrar", cli.get("/brasil/entrar")
-    yield "/brasil/cadastro", cli.get("/brasil/cadastro")
     yield "/", cli.get("/")
     yield "/login", cli.get("/login")
     yield "/register", cli.get("/register")
@@ -810,7 +816,7 @@ def test_todo_molde_de_pagina_inclui_a_faixa():
               *glob.glob(os.path.join(raiz, "brasil", "templates", "brasil", "*.html"))]
     textos = {os.path.relpath(m, raiz): open(m, encoding="utf-8").read() for m in moldes}
     soltos = [n for n, t in textos.items() if "<body" in t and "{% extends" not in t]
-    assert len(soltos) >= 8
+    assert len(soltos) >= 7
     assert not [n for n in soltos if '{% include "_modo_dev.html" %}' not in textos[n]]
 
 

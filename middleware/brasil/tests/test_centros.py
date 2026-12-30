@@ -743,7 +743,7 @@ NAO_DEVOLVEM_LUGAR = {
     ("POST", "/brasil/itens"), ("GET", "/brasil/admin/regionais"),
     ("POST", "/brasil/admin/regionais/{uid}/confirmar"), ("GET", "/brasil/regional/eu"), ("GET", "/brasil/municipios"),
     ("GET", "/brasil/regional/municipios"), ("GET", "/brasil/saude"), ("GET", "/brasil/malha"), ("POST", "/brasil/login"),
-    ("POST", "/brasil/cadastro"), ("POST", "/brasil/cadastro/regional"), ("POST", "/brasil/dev/usuario/{perfil}"),
+    ("POST", "/brasil/admin/gestores-abrigo"), ("POST", "/brasil/admin/regionais"), ("POST", "/brasil/dev/usuario/{perfil}"),
     ("GET", "/brasil/usuarios/{uid}"), ("GET", "/brasil/crises"), ("POST", "/brasil/crises/{crisis_id}/inscrever"),
     ("POST", "/brasil/crises/{crisis_id}/cancelar"), ("GET", "/brasil/usuarios/{uid}/inscricoes"),
     ("GET", "/brasil/ingestao/status"),
