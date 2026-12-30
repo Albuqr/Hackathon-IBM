@@ -114,7 +114,7 @@ def navegador(front, logar, monkeypatch, tmp_path):
             sessao(crisis, brasil)
             guardar(f"GET {regra.rule} como {crisis or brasil or 'anônimo'}", cli.get(url(regra)))
 
-    for pasta, prefixo in ((RAIZ / "frontend" / "static", "/static"), (RAIZ / "frontend" / "brasil" / "static", "/brasil/static")):
+    for pasta, prefixo in ((RAIZ / "frontend" / "static", "/static"), (RAIZ / "frontend" / "brasil" / "static", "/brasil" + cli.application.blueprints["brasil"].static_url_path)):
         for arq in pasta.rglob("*"):
             if arq.is_file():  # todo arquivo, inclusive .map, .svg e .txt
                 guardar(f"estático {arq.relative_to(RAIZ)}", cli.get(f"{prefixo}/{arq.relative_to(pasta).as_posix()}"))

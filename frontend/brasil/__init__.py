@@ -4,9 +4,12 @@ Fala só com a API /brasil/... (nunca abre banco). A sessão usa chaves própria
 (br_user_id, br_role, br_nome, br_regional_confirmado) porque os IDs vêm do brasil.db, não do banco do Crisis.
 O navegador só alcança a API pelo encaminhador (/brasil/acao/<nome>), que aplica a POLITICA.
 """
+import gzip
+import hashlib
 import os
 import re
 from functools import wraps
+from pathlib import Path
 
 from flask import (Blueprint, Response, abort, current_app, jsonify, redirect, render_template, request,
                    session, url_for)
@@ -21,8 +24,19 @@ PERFIS = {"voluntario": "volunteer", "ong": "org", "ong2": "org", "admin": "admi
 NOME_PAPEL = {"volunteer": "Voluntário", "org": "ONG", "admin": "Admin", "gestor_abrigo": "Gestor de Abrigo",
               "gestor_regional": "Gestor Regional"}
 
-bp = Blueprint("brasil", __name__, url_prefix="/brasil",
-               template_folder="templates", static_folder="static", static_url_path="/static")
+
+def _versao_dos_estaticos() -> str:
+    """Muda quando qualquer JS ou CSS muda. Vai no caminho, então os `import "./x.js"` também pegam a versão nova."""
+    h = hashlib.sha256()
+    for arq in sorted(p for p in (Path(__file__).parent / "static").rglob("*") if p.is_file()):
+        h.update(arq.name.encode() + arq.read_bytes())
+    return h.hexdigest()[:12]
+
+
+bp = Blueprint("brasil", __name__, url_prefix="/brasil", template_folder="templates", static_folder="static",
+               static_url_path=f"/static/{_versao_dos_estaticos()}")
+# um ano no navegador; no modo de desenvolvimento, nada: o arquivo muda sem o endereço mudar
+bp.get_send_file_max_age = lambda nome: None if modo_dev() else 31536000
 
 _malha_cache: dict = {}
 
@@ -547,11 +561,14 @@ def previsoes():
 @bp.route("/malha.js")
 def malha_js():
     """Malha IBGE vinda da API, servida como script e guardada em memória (muda só com o deploy)."""
-    if "js" not in _malha_cache:
+    if "gz" not in _malha_cache:  # o último a ser gravado: quem chega no meio não pega a cópia pela metade
         conteudo = api().bruto("/malha")
         if conteudo is None:
             return Response("window.MALHA=null;", mimetype="application/javascript", status=503)
         _malha_cache["js"] = b"window.MALHA=" + conteudo + b";"
-    return Response(_malha_cache["js"], mimetype="application/javascript",
-                    headers={"Cache-Control": "public, max-age=86400"})
+        _malha_cache["gz"] = gzip.compress(_malha_cache["js"])  # 3,7 MB: comprime uma vez só
+    cabecalhos_malha = {"Cache-Control": "public, max-age=86400", "Vary": "Accept-Encoding"}
+    if "gzip" in request.accept_encodings:
+        return Response(_malha_cache["gz"], mimetype="application/javascript", headers=cabecalhos_malha | {"Content-Encoding": "gzip"})
+    return Response(_malha_cache["js"], mimetype="application/javascript", headers=cabecalhos_malha)
 
