@@ -1,7 +1,7 @@
 // Regras dos cartões de estoque (frontend/brasil/static/itens.js, ADR 0019). Rodar: node --test frontend/brasil/tests/itens.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ordenarItens, resumoDoGrupo, textoEstoque, textoCobertura, textoContar, pedidoSugerido, opcoesDeStatus, textoPedidoDoItem,
+import { ordenarItens, resumoDoGrupo, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus, textoPedidoDoItem,
   textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "../static/itens.js";
 
 // Um cartão como a API devolve; o padrão é a água do exemplo do desenho.
@@ -62,12 +62,24 @@ test("contagem velha pede outra; a que nunca houve já está dita no estoque", (
 });
 
 test("pedir em um toque: a sugestão da API mais o que já vem; pedido menor que o preciso oferece o resto", () => {
-  assert.deepEqual(pedidoSugerido(item()), { texto: "Pedir 6.320 litros", quantidade: 6320 });
-  assert.deepEqual(pedidoSugerido(item({ sugestao: 6120, vindo: 200, pedida: 200 })), { texto: "Pedir mais 6.120 litros", quantidade: 6320 });
-  assert.deepEqual(pedidoSugerido(item({ pedida: 5520, aberto: 5520 })), { texto: "Pedir mais 800 litros", quantidade: 6320 });
-  assert.equal(pedidoSugerido(item({ pedida: 6320, aberto: 6320 })), null);
-  assert.equal(pedidoSugerido(item({ sugestao: 0 })), null);
-  assert.equal(pedidoSugerido(nunca("X")), null);
+  assert.deepEqual(pedidoSugerido(item()), 6320);
+  assert.deepEqual(pedidoSugerido(item({ sugestao: 6120, vindo: 200, pedida: 200 })), 6120);
+  assert.deepEqual(pedidoSugerido(item({ pedida: 5520, aberto: 5520 })), 800);
+  assert.equal(pedidoSugerido(item({ pedida: 6320, aberto: 6320 })), 0);
+  assert.equal(pedidoSugerido(item({ sugestao: 0 })), 0);
+  assert.equal(pedidoSugerido(nunca("X")), 0);
+  assert.equal(textoSugestao(item()), "Sugestão: 6.320 litros, para 7 dias. Você pode pedir menos.");
+  assert.match(textoSugestao(item({ tipo_item: "por_pessoa" })), /para todas as pessoas/);
+  assert.equal(textoSugestao(item({ sugestao: 0 })), "");
+});
+
+test("o pictograma enche com o estoque diante do alvo; sem conta, um degrau por status; nunca passa de cheio", () => {
+  assert.equal(nivel(item({ estoque: 3906 })), 0.5);
+  assert.equal(nivel(item({ estoque: 0 })), 0);
+  assert.equal(nivel(item({ estoque: 9000 })), 1);
+  const degraus = ["urgente", "precisa", "ok", "sobrando"].map((status) => nivel(item({ alvo: null, status })));
+  assert.deepEqual(degraus, [...degraus].sort((a, b) => a - b));
+  assert.equal(nivel(nunca("X")), 0);
 });
 
 test("com conta só dá para aumentar a urgência; sem conta valem os quatro; só pedido não passa por aqui", () => {
