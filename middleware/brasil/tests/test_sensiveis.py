@@ -181,8 +181,8 @@ def test_enviar_para_pedido_de_sensivel_sem_aprovacao_da_o_mesmo_404_do_pedido_i
     marcar(cli, ids["gestor2"], s, "agua", "urgente", 300)
     pid = pedido_aberto(cli, ids["gestor2"], s, "agua")
     h = como(ids["regional"])
-    do_sensivel = cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": 300, "fonte": DOADOR}, headers=h)
-    inexistente = cli.post("/brasil/regional/pedidos/999999/enviar", json={"quantidade": 300, "fonte": DOADOR}, headers=h)
+    do_sensivel = cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"envios": [{"quantidade": 300, "fonte": DOADOR}]}, headers=h)
+    inexistente = cli.post("/brasil/regional/pedidos/999999/enviar", json={"envios": [{"quantidade": 300, "fonte": DOADOR}]}, headers=h)
     assert (do_sensivel.status_code, do_sensivel.json()) == (inexistente.status_code, inexistente.json()) == (
         404, {"detail": "Pedido não encontrado"})
     assert cli.get(f"/brasil/abrigos/{s}/pedidos", headers=como(ids["gestor2"])).json()[0]["estado"] == "aberto"
@@ -198,9 +198,9 @@ def test_sensivel_sem_aprovacao_nao_serve_de_origem_e_a_sobra_dele_fica_intacta(
     pid = pedido_aberto(cli, ids["gestor"], destino, "agua")
     h = como(ids["regional"])
     de_sensivel = cli.post(f"/brasil/regional/pedidos/{pid}/enviar",
-                           json={"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": s}}, headers=h)
+                           json={"envios": [{"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": s}}]}, headers=h)
     de_inexistente = cli.post(f"/brasil/regional/pedidos/{pid}/enviar",
-                              json={"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": 999999}}, headers=h)
+                              json={"envios": [{"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": 999999}}]}, headers=h)
     assert (de_sensivel.status_code, de_sensivel.json()) == (de_inexistente.status_code, de_inexistente.json()) == (
         404, NAO_ENCONTRADO)
     estoque = cli.get(f"/brasil/abrigos/{s}/estoque", headers=como(ids["gestor2"])).json()
@@ -252,8 +252,8 @@ def test_sensivel_aprovado_serve_de_origem_de_pedido(cena):
     aprovar(cli, ids, ids["regional"], s)
     pid = pedido_aberto(cli, ids["gestor"], destino, "agua")
     r = cli.post(f"/brasil/regional/pedidos/{pid}/enviar",
-                 json={"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": s}}, headers=como(ids["regional"]))
-    assert r.status_code == 200 and r.json()["estado"] == "aguardando_saida"
+                 json={"envios": [{"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": s}}]}, headers=como(ids["regional"]))
+    assert r.status_code == 200 and r.json()[0]["estado"] == "aguardando_saida"
 
 
 # ── 3. dois Regionais cobrem o município, só um foi aprovado ─────────────────────────────────────

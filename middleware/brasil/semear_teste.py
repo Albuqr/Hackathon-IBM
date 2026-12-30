@@ -473,19 +473,19 @@ def pedidos_teste(cfg, centro: int):
 
         # a caminho, e o resto continua aberto: 200 dos 500 litros de água da Escola, de um doador
         doador = pedidos.Envio(quantidade=200, fonte={"tipo": "doador", "nome": "Doador Fictício"})
-        pedidos.enviar(conn, aberto(escola, "agua"), doador, regional)
+        pedidos.enviar(conn, aberto(escola, "agua"), [doador], regional)
         # escalado: os cobertores do Ginásio Municipal
         pedidos.escalar(conn, aberto(municipal, "cobertores"), regional)
         # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola, que confirmou "Saiu"
         sobra = pedidos.Envio(quantidade=10, fonte={"tipo": "abrigo", "abrigo_id": escola})
-        enviado = pedidos.enviar(conn, aberto(eldorado, "colchoes"), sobra, regional)
+        [enviado] = pedidos.enviar(conn, aberto(eldorado, "colchoes"), [sobra], regional)
         pedidos.saiu(conn, escola, enviado["id"], rotas.dev_usuario("gestor"))
         pedidos.receber(conn, eldorado, enviado["id"], gestor2)
         # aguardando saída: mais 3 colchões da Escola, que ela ainda não confirmou; 2 continuam abertos
-        pedidos.enviar(conn, aberto(eldorado, "colchoes"), pedidos.Envio(quantidade=3, fonte=sobra.fonte), regional)
+        pedidos.enviar(conn, aberto(eldorado, "colchoes"), [pedidos.Envio(quantidade=3, fonte=sobra.fonte)], regional)
         # a caminho, do centro: 10 das 30 peças de roupa da Casa de Acolhimento; 20 continuam abertas
         roupas = pedidos.Envio(quantidade=10, fonte={"tipo": "centro", "centro_id": centro})
-        pedidos.enviar(conn, aberto(casa, "roupas"), roupas, regional)
+        pedidos.enviar(conn, aberto(casa, "roupas"), [roupas], regional)
         # fechado: a Escola pediu cesta básica, desistiu e contou de novo
         cesta, gestor = _item_id(conn, "cesta basica"), rotas.dev_usuario("gestor")["id"]
         _gravar(conn, escola, gestor, cesta, "urgente", 10)

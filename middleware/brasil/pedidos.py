@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import cartoes, db
 from .abrigos import PAPEL, SQL_CENTRO_INATIVO, abrigo_do_gestor
@@ -93,10 +93,21 @@ class FonteDoador(BaseModel):
     tipo: Literal["doador"]
     nome: str = Field(max_length=200)
 
+    @field_validator("nome")
+    @classmethod
+    def _sem_espacos_a_mais(cls, nome):
+        if not nome.split():
+            raise ValueError("Informe o nome do doador")
+        return " ".join(nome.split())
+
 
 class Envio(BaseModel):
     quantidade: float = Field(gt=0, le=1_000_000_000, allow_inf_nan=False)
     fonte: Annotated[FonteAbrigo | FonteCentro | FonteDoador, Field(discriminator="tipo")]
+
+
+class Envios(BaseModel):
+    envios: list[Envio] = Field(min_length=1, max_length=10)
 
 
 class Cancelamento(BaseModel):
@@ -379,44 +390,47 @@ def _cancelar_envio(conn, p: dict, motivo: str, u: dict, agora: datetime):
 
 
 # ── movimentos (as rotas e a semente de teste chamam estas; cada uma abre a transação e dá o commit) ──
-def enviar(conn, pedido_id: int, d: Envio, u: dict) -> dict:
-    """Manda X do pedido aberto ou escalado. X igual ao aberto: o próprio pedido vai a caminho; menor: um pedido
-    novo a caminho e o resto continua aberto (ou escalado). De um abrigo, o envio aguarda o "Saiu" da origem, com prazo
-    pelo status do item neste momento. Conferência e gravação na mesma transação: dois
-    Regionais mandando ao mesmo tempo não passam do que está aberto."""
-    nome = " ".join(d.fonte.nome.split()) if isinstance(d.fonte, FonteDoador) else None
-    if nome == "":
-        raise HTTPException(422, "Informe o nome do doador")
+def enviar(conn, pedido_id: int, envios: list[Envio], u: dict) -> list[dict]:
+    """Manda o pedido aberto ou escalado, em um ou mais envios: valem todos ou nenhum. O que completa o pedido leva o próprio
+    pedido a caminho; cada um dos outros é um pedido novo a caminho, e o resto continua aberto (ou escalado). De um abrigo,
+    o envio aguarda o "Saiu" da origem, com prazo pelo status do item neste momento. Conferência e gravação na mesma
+    transação: dois Regionais mandando ao mesmo tempo não passam do que está aberto."""
     agora = _comecar(conn)
     p = _pedido_do_regional(conn, pedido_id, u)
     if p["estado"] not in ABERTOS:
         raise HTTPException(409, "Este pedido não está aberto")
-    if d.quantidade > p["quantidade"]:
+    if round(sum(d.quantidade for d in envios), 6) > p["quantidade"]:
         raise HTTPException(409, "Mais do que o pedido aberto")
-    if isinstance(d.fonte, FonteDoador):
-        fonte = ("doador", None, nome)
-    else:
-        origem = _origem(conn, p, d.fonte, d.quantidade, u, agora)
-        fonte = (d.fonte.tipo, origem["id"], origem["nome"] if d.fonte.tipo == "centro" else None)
-    if d.quantidade == p["quantidade"]:
-        conn.execute("""UPDATE pedidos SET estado='a_caminho', fonte_tipo=?, fonte_abrigo_id=?, fonte_nome=?,
-                        enviado_por=?, enviado_em=? WHERE id=?""", (*fonte, u["id"], agora.isoformat(), p["id"]))
-        enviado = p["id"]
-    else:
-        enviado = conn.execute(
-            """INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id,
-               fonte_nome, enviado_por, enviado_em, escalado_por, escalado_em, criado_em)
-               SELECT abrigo_id, item_id, ?, 'a_caminho', ?, ?, ?, ?, ?, escalado_por, escalado_em, criado_em FROM pedidos WHERE id=?""",
-            (d.quantidade, *fonte, u["id"], agora.isoformat(), p["id"])).lastrowid
-    if d.fonte.tipo == "abrigo":
-        urgente = cartoes.um(conn, p["abrigo_id"], p["item_id"], agora)["status"] == "urgente"
-        conn.execute("INSERT INTO pedido_saidas (pedido_id, urgente, prazo) VALUES (?,?,?)",
-                     (enviado, int(urgente), (agora + (PRAZO_URGENTE if urgente else PRAZO)).isoformat()))
-    else:
-        _tirar_da_origem(conn, enviado, p["item_id"], d.quantidade, agora)
+    urgente = cartoes.um(conn, p["abrigo_id"], p["item_id"], agora)["status"] == "urgente"
+    resto, enviados = p["quantidade"], {}  # id do envio -> id da origem
+    for d in envios:
+        if not resto:  # a soma arredondada passou, mas o anterior já completou o pedido
+            raise HTTPException(409, "Mais do que o pedido aberto")
+        resto = round(resto - d.quantidade, 6)
+        if isinstance(d.fonte, FonteDoador):
+            fonte = ("doador", None, d.fonte.nome)
+        else:
+            origem = _origem(conn, p, d.fonte, d.quantidade, u, agora)  # já sem o que os envios anteriores levaram dela
+            fonte = (d.fonte.tipo, origem["id"], origem["nome"] if d.fonte.tipo == "centro" else None)
+        if not resto:
+            conn.execute("""UPDATE pedidos SET quantidade=?, estado='a_caminho', fonte_tipo=?, fonte_abrigo_id=?, fonte_nome=?,
+                            enviado_por=?, enviado_em=? WHERE id=?""", (d.quantidade, *fonte, u["id"], agora.isoformat(), p["id"]))
+            enviado = p["id"]
+        else:
+            enviado = conn.execute(
+                """INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado, fonte_tipo, fonte_abrigo_id,
+                   fonte_nome, enviado_por, enviado_em, escalado_por, escalado_em, criado_em)
+                   SELECT abrigo_id, item_id, ?, 'a_caminho', ?, ?, ?, ?, ?, escalado_por, escalado_em, criado_em FROM pedidos WHERE id=?""",
+                (d.quantidade, *fonte, u["id"], agora.isoformat(), p["id"])).lastrowid
+        if d.fonte.tipo == "abrigo":
+            conn.execute("INSERT INTO pedido_saidas (pedido_id, urgente, prazo) VALUES (?,?,?)",
+                         (enviado, int(urgente), (agora + (PRAZO_URGENTE if urgente else PRAZO)).isoformat()))
+        else:
+            _tirar_da_origem(conn, enviado, p["item_id"], d.quantidade, agora)
+        enviados[enviado] = fonte[1]
     _sincronizar(conn, p["abrigo_id"], p["item_id"])
     conn.commit()
-    return _para_regional(_um(conn, enviado), {fonte[1]})  # a origem já passou pela visão do Regional
+    return [_para_regional(_um(conn, x), {origem}) for x, origem in enviados.items()]  # as origens já passaram pela visão
 
 
 def escalar(conn, pedido_id: int, u: dict) -> dict:
@@ -529,11 +543,16 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
+    @r.get("/regional/envios")
+    def envios_do_regional(u: dict = Depends(regional)):
+        """O que aguarda saída ou está a caminho dos abrigos e centros que este Regional vê, com o prazo da saída."""
+        return [p for p in pedidos_do_regional(u) if p["estado"] in EM_CURSO]
+
     @r.post("/regional/pedidos/{pedido_id}/enviar")
-    def rota_enviar(pedido_id: int, d: Envio, u: dict = Depends(regional)):
+    def rota_enviar(pedido_id: int, d: Envios, u: dict = Depends(regional)):
         conn = db.conectar(cfg)
         try:
-            return enviar(conn, pedido_id, d, u)
+            return enviar(conn, pedido_id, d.envios, u)
         finally:
             conn.close()
 

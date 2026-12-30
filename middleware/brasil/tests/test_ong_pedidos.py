@@ -145,7 +145,7 @@ def test_por_abrigo_grava_precisa_regional_manda_e_gestor_recebe(cena):
     do_a = next(p for p in fila if p["abrigo_id"] == cena.a)
     assert (do_a["estado"], do_a["quantidade"]) == ("aberto", 200)
     assert cena.cli.post(f"/brasil/regional/pedidos/{do_a['id']}/enviar",
-                         json={"quantidade": 200, "fonte": DOADOR}, headers=como(cena.reg)).status_code == 200
+                         json={"envios": [{"quantidade": 200, "fonte": DOADOR}]}, headers=como(cena.reg)).status_code == 200
     assert situacao(cena).json()[0]["partes"][0]["fase"] == "a_caminho"  # (30) depois do envio
     assert cena.cli.post(f"/brasil/abrigos/{cena.a}/pedidos/{do_a['id']}/receber", headers=como(cena.ga)).status_code == 200
     partes = {p["abrigo_id"]: p for p in situacao(cena).json()[0]["partes"]}
@@ -182,7 +182,7 @@ def test_o_maior_fica_e_a_ong_nao_sabe_qual_era(cena, status, pede, gravado, fic
 def test_com_40_a_caminho_pedir_250_deixa_o_aberto_em_210(cena):
     marcar(cena, cena.ga, cena.a, "precisa", 100)
     pid = abertos_id = consulta(cena.rotas, "SELECT id FROM pedidos WHERE abrigo_id=?", (cena.a,))[0][0]
-    assert cena.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": 40, "fonte": DOADOR},
+    assert cena.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"envios": [{"quantidade": 40, "fonte": DOADOR}]},
                          headers=como(cena.reg)).status_code == 200
     assert pedir(cena, por_abrigo(cena, a=250)).json()["partes"][0]["efeito"] == "ja_pedido"
     assert sorted(abertos(cena, cena.a)) == [("a_caminho", 40), ("aberto", 210)]
@@ -350,7 +350,7 @@ def test_situacao_so_tem_o_rotulo_a_fase_e_as_chaves_fechadas(cena):
     marcar(cena, cena.ga, cena.a, "precisa", 100)
     pedir(cena, por_abrigo(cena, a=250, s=7))
     pid = consulta(cena.rotas, "SELECT id FROM pedidos WHERE abrigo_id=? AND estado='aberto'", (cena.a,))[0][0]
-    cena.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": 100, "fonte": DOADOR}, headers=como(cena.reg))
+    cena.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"envios": [{"quantidade": 100, "fonte": DOADOR}]}, headers=como(cena.reg))
     r = situacao(cena)
     assert set(r.json()[0]) == {"id", "item", "modo", "total", "criado_em", "partes"}
     for p in r.json()[0]["partes"]:

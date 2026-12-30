@@ -103,7 +103,7 @@ def test_cenario_final_do_regional_pela_api(api):
     ok("PUT", f"abrigos/{cenario}/estoque/{agua}/pedido", ids["gestor"], {"quantidade": 300})
     assert fila(cenario, "Água", ids["gestor"]) == [("aberto", 300)]
     aberto = pedido_do_regional(cenario, "Água", "aberto")
-    ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"], {"quantidade": 100, "fonte": DOADOR})
+    ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"], {"envios": [{"quantidade": 100, "fonte": DOADOR}]})
     assert fila(cenario, "Água", ids["gestor"]) == [("a_caminho", 100), ("aberto", 200)]
 
     # 8. centro como origem: sai do estoque do centro; 9. cancelar o envio devolve ao centro e ao pedido aberto
@@ -111,7 +111,7 @@ def test_cenario_final_do_regional_pela_api(api):
     assert centro["nome"] == CENTRO and estoque(centro["id"], ids["regional"])["Água"] == ("sobrando", 800)
     aberto = pedido_do_regional(cenario, "Água", "aberto")
     ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"],
-       {"quantidade": 150, "fonte": {"tipo": "centro", "centro_id": centro["id"]}})
+       {"envios": [{"quantidade": 150, "fonte": {"tipo": "centro", "centro_id": centro["id"]}}]})
     assert estoque(centro["id"], ids["regional"])["Água"] == ("sobrando", 650)
     assert fila(cenario, "Água", ids["gestor"]) == [("a_caminho", 100), ("a_caminho", 150), ("aberto", 50)]
     do_centro = next(p for p in ok("GET", f"abrigos/{cenario}/pedidos", ids["gestor"]).json()
@@ -138,7 +138,7 @@ def test_cenario_final_do_regional_pela_api(api):
     da_ong = {p["abrigo_id"]: p for p in ok("GET", "regional/pedidos", ids["regional"]).json()
               if p["item_nome"] == "Roupas" and p["estado"] == "aberto"}
     assert {a["id"] for a in seus} <= set(da_ong) and all(da_ong[a["id"]]["quantidade"] == 5 for a in seus)
-    ok("POST", f"regional/pedidos/{da_ong[seus[0]['id']]['id']}/enviar", ids["regional"], {"quantidade": 5, "fonte": DOADOR})
+    ok("POST", f"regional/pedidos/{da_ong[seus[0]['id']]['id']}/enviar", ids["regional"], {"envios": [{"quantidade": 5, "fonte": DOADOR}]})
 
     # 12. relatório CSV (e o mesmo recorte no JSON), sem nome de pessoa
     csv = ok("GET", "regional/relatorio.csv", ids["regional"])

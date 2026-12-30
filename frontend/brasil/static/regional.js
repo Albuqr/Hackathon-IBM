@@ -161,10 +161,10 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
     aviso: () => textoConfirmarEnvio(p, envio.quantidade, envio.origemNome),
     confirmar: "Confirmar envio", fazendo: "Mandando…",
     fazer: async () => {
-      const r = await acao("pedido_enviar", { p: { pedido_id: p.id }, corpo: { quantidade: envio.quantidade, fonte: envio.fonte } });
+      const r = await acao("pedido_enviar", { p: { pedido_id: p.id }, corpo: { envios: [{ quantidade: envio.quantidade, fonte: envio.fonte }] } });
       if (r.status === 409) { await mudou(r.erro); return null; }
       if (!r.ok) return r.erro;
-      await enviado(r.dados);
+      await enviado(r.dados[0]);
       return null;
     },
     classes: { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
