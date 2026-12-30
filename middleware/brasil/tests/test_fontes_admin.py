@@ -1,6 +1,7 @@
 """Fontes de dados na tela do admin (ADR 0028): monitorar, testar, pausar, acrescentar e remover. Sem rede: `baixar` é trocado,
 e os testes dele trocam o DNS e a conexão."""
 import gzip
+import ipaddress
 import json
 import socket
 import threading
@@ -264,7 +265,7 @@ def test_testar_diz_o_motivo_em_portugues_e_nao_grava(cena, monkeypatch):
     assert cli.post("/brasil/admin/fontes/nao-existe/testar", headers=adm).status_code == 404
 
 
-@pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "172.17.0.2", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1"])
+@pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "172.17.0.2", "192.168.1.1", "169.254.169.254", "100.64.0.1", str(ipaddress.IPv4Address(0)), "224.0.0.1"])
 def test_endereco_da_rede_interna_e_recusado(monkeypatch, ip):
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("93.184.215.14", 443)), (2, 1, 6, "", (ip, 443))])
     monkeypatch.setattr(fontes, "_Conexao", lambda *a, **k: pytest.fail("ligou num endereço interno"))
