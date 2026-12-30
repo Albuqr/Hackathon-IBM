@@ -81,8 +81,8 @@ def regionais_teste(cfg):
     ADR 0011: os dois confirmados dividem Canoas (COBERTURA_TESTE); o pendente não cobre nada. O admin de teste
     aprova o abrigo sensível de APROVACAO_TESTE (recriado por abrigos_teste, sem aprovação)."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    ids = {p: rotas.dev_usuario(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
-    admin = rotas.dev_usuario("admin")["id"]
+    ids = {p: rotas.usuario_teste(p)["id"] for p in ("regional", "regional2", "regional_pendente")}
+    admin = rotas.usuario_teste("admin")["id"]
     conn = db.conectar(cfg)
     try:
         for perfil, uid in ids.items():
@@ -127,7 +127,7 @@ def voluntarios(cfg):
 def convites(cfg, agora):
     """brasil-app AC-016.1: a ONG de teste convida a voluntária de teste para 2 campanhas (convites pendentes)."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    ong, vol = rotas.dev_usuario("ong")["id"], rotas.dev_usuario("voluntario")["id"]
+    ong, vol = rotas.usuario_teste("ong")["id"], rotas.usuario_teste("voluntario")["id"]
     conn = db.conectar(cfg)
     try:
         conn.execute("DELETE FROM campaign_volunteers")
@@ -299,10 +299,10 @@ def abrigos_teste(cfg, agora) -> dict:
     e `ong2`, que ong_teste recria; as linhas de `ong_abrigos` apontam para abrigos dos gestores, então saem primeiro).
     Devolve só contagens."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    gestores = {p: rotas.dev_usuario(p)["id"] for p in ("gestor", "gestor2")}
+    gestores = {p: rotas.usuario_teste(p)["id"] for p in ("gestor", "gestor2")}
     conn = db.conectar(cfg)
     try:
-        ids = (*gestores.values(), rotas.dev_usuario("regional")["id"], *(rotas.dev_usuario(p)["id"] for p in ONGS_TESTE))
+        ids = (*gestores.values(), rotas.usuario_teste("regional")["id"], *(rotas.usuario_teste(p)["id"] for p in ONGS_TESTE))
         n = len(ids)
         lugares = [r[0] for r in conn.execute(_sql("SELECT id FROM vista_lugares WHERE gestor_id IN ({marcas})", marcas=n), ids)]
         k = len(lugares)
@@ -412,7 +412,7 @@ def ong_teste(cfg, agora) -> dict:
     só contagens."""
     import hashlib
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    ong = {p: rotas.dev_usuario(p)["id"] for p in ONGS_TESTE}
+    ong = {p: rotas.usuario_teste(p)["id"] for p in ONGS_TESTE}
     conn = db.conectar(cfg)
     try:
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}
@@ -423,7 +423,7 @@ def ong_teste(cfg, agora) -> dict:
                          (aid, ong[a["ong"]], agora.isoformat()))
             criado[a["ong"]] = aid
         trazido = conn.execute("SELECT id FROM vista_abrigos WHERE nome=? AND gestor_id=?",
-                               (ONG_TRAZIDO_TESTE, rotas.dev_usuario("gestor2")["id"])).fetchone()["id"]
+                               (ONG_TRAZIDO_TESTE, rotas.usuario_teste("gestor2")["id"])).fetchone()["id"]
         conn.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (?,?,'trazido',?)",
                      (trazido, ong["ong"], agora.isoformat()))
         hash_ = hashlib.sha256(CODIGO_CONVITE_TESTE.replace("-", "").upper().encode()).hexdigest()
@@ -445,7 +445,7 @@ def centro_teste(cfg) -> int:
     """ADR 0013: um centro em Canoas, criado (e por isso assumido) pelo `regional`, com sobras e um pedido próprio. Os
     centros dele foram apagados em abrigos_teste. Devolve o id."""
     from . import rotas  # cria os usuários de teste como o dev-login faria
-    regional = rotas.dev_usuario("regional")
+    regional = rotas.usuario_teste("regional")
     conn = db.conectar(cfg)
     try:
         cid = centros.criar(conn, centros.DadosCentro(**CENTRO_TESTE), regional)
@@ -460,11 +460,11 @@ def pedidos_teste(cfg, centro: int):
     """ADR 0012 e 0020: pedidos aberto, escalado, aguardando saída, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
     INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, com o estoque."""
     from . import cartoes, rotas  # cria os usuários de teste como o dev-login faria
-    regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
+    regional, gestor2 = rotas.usuario_teste("regional"), rotas.usuario_teste("gestor2")
     conn = db.conectar(cfg)
     try:
         abrigo = {r["nome"]: r["id"] for r in conn.execute("SELECT id, nome FROM vista_abrigos WHERE gestor_id IN (?,?)",
-                                                           (rotas.dev_usuario("gestor")["id"], gestor2["id"]))}
+                                                           (rotas.usuario_teste("gestor")["id"], gestor2["id"]))}
         escola, municipal = abrigo["Ginásio da Escola Estadual Fictícia"], abrigo["Ginásio Municipal de Teste"]
         eldorado, casa = abrigo["Escola Fictícia de Eldorado do Sul"], abrigo["Casa de Acolhimento de Teste"]
 
@@ -479,7 +479,7 @@ def pedidos_teste(cfg, centro: int):
         # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola, que confirmou "Saiu"
         sobra = pedidos.Envio(quantidade=10, fonte={"tipo": "abrigo", "abrigo_id": escola})
         [enviado] = pedidos.enviar(conn, aberto(eldorado, "colchoes"), [sobra], regional)
-        pedidos.saiu(conn, escola, enviado["id"], rotas.dev_usuario("gestor"))
+        pedidos.saiu(conn, escola, enviado["id"], rotas.usuario_teste("gestor"))
         pedidos.receber(conn, eldorado, enviado["id"], gestor2)
         # aguardando saída: mais 3 colchões da Escola, que ela ainda não confirmou; 2 continuam abertos
         pedidos.enviar(conn, aberto(eldorado, "colchoes"), [pedidos.Envio(quantidade=3, fonte=sobra.fonte)], regional)
@@ -487,7 +487,7 @@ def pedidos_teste(cfg, centro: int):
         roupas = pedidos.Envio(quantidade=10, fonte={"tipo": "centro", "centro_id": centro})
         pedidos.enviar(conn, aberto(casa, "roupas"), [roupas], regional)
         # fechado: a Escola pediu cesta básica, desistiu e contou de novo
-        cesta, gestor = _item_id(conn, "cesta basica"), rotas.dev_usuario("gestor")["id"]
+        cesta, gestor = _item_id(conn, "cesta basica"), rotas.usuario_teste("gestor")["id"]
         _gravar(conn, escola, gestor, cesta, "urgente", 10)
         conn.execute("BEGIN IMMEDIATE")
         pedidos.fechar(conn, escola, cesta, cartoes.agora())

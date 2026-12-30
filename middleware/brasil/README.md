@@ -67,6 +67,29 @@ de teste): `BRASIL_DB_PATH=... CRISIS_MODO_DEV=1 BRASIL_DEV_LOGIN=1 python -m mi
 repetir; recria).
 No Admin, "Atualizar dados" faz a primeira ingestão (≈ 15 s).
 
+## Criar as contas de teste no servidor
+Para a equipe testar a versão publicada. Tudo o que o comando cria é fictício, menos as crises, que vêm das fontes reais.
+1. No `.env` do servidor, aponte para um banco novo: `BRASIL_DB_PATH=/app/data/brasil-demo.db`. O `brasil.db` antigo não é aberto.
+2. Suba a versão nova.
+3. Abra o terminal do serviço `middleware` e rode: `python -m middleware.brasil.contas_demo`
+4. Digite duas vezes a senha das contas (12+ caracteres). Ela não aparece na tela.
+5. Espere de 1 a 2 minutos. No fim aparece a lista de e-mails.
+6. Entre em `/brasil/entrar` com um dos e-mails e a senha:
+
+| E-mail | Papel |
+|---|---|
+| `admin@teste.brasil` | Admin: cadastra os gestores |
+| `gestor@teste.brasil`, `gestor2@teste.brasil` | Gestor de Abrigo |
+| `regional@teste.brasil`, `regional2@teste.brasil` | Gestor Regional confirmado |
+| `regional.pendente@teste.brasil` | Gestor Regional à espera de confirmação |
+| `ong@teste.brasil`, `ong2@teste.brasil` | ONG |
+| `voluntario@teste.brasil` | Voluntário |
+
+A senha é a mesma para as nove contas, inclusive a de admin: passe só para quem pode ter acesso a tudo.
+
+O comando só roda em banco sem nenhuma conta, para não apagar nada. Se aparecer "já tem contas", ou se ele parar no meio,
+aponte `BRASIL_DB_PATH` para um arquivo novo, suba a API de novo e repita.
+
 ## Configuração
 | Variável | Padrão | Valores |
 |---|---|---|
