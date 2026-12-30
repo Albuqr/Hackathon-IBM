@@ -187,7 +187,7 @@ def test_estatico_tem_a_versao_no_endereco_e_fica_guardado_so_em_producao(front,
     assert "max-age" not in cli.get(css).headers["Cache-Control"]  # no modo de desenvolvimento o arquivo muda sem o endereço mudar
     monkeypatch.delenv("CRISIS_MODO_DEV")
     r = cli.get(css, headers=GZIP)
-    assert "max-age=31536000" in r.headers["Cache-Control"] and gzip.decompress(r.get_data()).startswith(cli.get(css).get_data()[:200])
+    assert "max-age=31536000" in r.headers["Cache-Control"] and gzip.decompress(r.get_data()) == cli.get(css).get_data()
     assert cli.get(css, headers=GZIP | {"If-None-Match": r.headers["ETag"]}).status_code == 304
 
 
