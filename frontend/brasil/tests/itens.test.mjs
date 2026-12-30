@@ -1,6 +1,7 @@
 // Regras dos cartões de estoque (frontend/brasil/static/itens.js, ADR 0019). Rodar: node --test frontend/brasil/tests/itens.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { cheiosDaFileira } from "../static/pictogramas.js";
 import { ordenarItens, resumoDoGrupo, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus, textoPedidoDoItem,
   textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "../static/itens.js";
 
@@ -80,6 +81,13 @@ test("o pictograma enche com o estoque diante do alvo; sem conta, um degrau por 
   const degraus = ["urgente", "precisa", "ok", "sobrando"].map((status) => nivel(item({ alvo: null, status })));
   assert.deepEqual(degraus, [...degraus].sort((a, b) => a - b));
   assert.equal(nivel(nunca("X")), 0);
+});
+
+test("a fileira tem um desenho por unidade até 10, e enche até onde o estoque chega", () => {
+  assert.deepEqual(cheiosDaFileira({ estoque: 1, alvo: 3 }), [1, 0, 0]);
+  assert.deepEqual(cheiosDaFileira({ estoque: 105, alvo: 300 }), [1, 1, 1, 0.5, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(cheiosDaFileira({ estoque: 50, alvo: 30 }), Array(10).fill(1));
+  assert.deepEqual(cheiosDaFileira({ estoque: 0, alvo: 30 }), Array(10).fill(0));
 });
 
 test("com conta só dá para aumentar a urgência; sem conta valem os quatro; só pedido não passa por aqui", () => {

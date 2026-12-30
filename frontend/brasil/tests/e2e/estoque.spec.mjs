@@ -97,6 +97,7 @@ test("contar a água calcula os dias, e o pedido sai em um toque", async () => {
   await agua.getByText(/^\d+ pessoas? com saúde ou gestante × 5 litros = /).waitFor();
   await agua.getByText(/^Resultado: [\d.,]+ litros por dia$/).waitFor();
   assert.deepEqual(page.erros, []);
+  await foto(page, "agua-contada");
 });
 
 test("a ordem no grupo vai de Urgente a Sobrando, com os nunca contados logo depois de Urgente", async () => {

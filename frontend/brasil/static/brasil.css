@@ -695,9 +695,13 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .pictograma .cheio { fill: currentColor; stroke: none; opacity: .55; }
 .item-topo-botao:hover .item-titulo { text-decoration: underline; text-underline-offset: 3px; }
 .item-topo-botao .item-titulo { font-size: 18px; font-weight: 600; }
-.item-barra { display: flex; align-items: center; gap: 10px; }
-.item-barra .trilho { flex: 1; height: 6px; border-radius: 3px; background: color-mix(in srgb, currentColor 28%, transparent); overflow: hidden; }
-.item-barra i { display: block; height: 100%; background: currentColor; }
+/* quanto há: uma fileira de desenhos do item, na cor dele, cheios até onde o estoque chega */
+.item-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.item-fila .item-meta { margin-left: 8px; }
+.pictograma-fila { flex: none; width: 24px; height: 24px; color: var(--fundo); }
+.pictograma-fila .cheio { opacity: .5; }  /* os traços do desenho continuam à vista */
+@media (max-width: 860px) { .item-fila { gap: 2px; } .pictograma-fila { width: 20px; height: 20px; } }
+:root[data-theme="dark"] .pictograma-fila { color: color-mix(in srgb, var(--fundo) 55%, #ffffff); }
 .item-marca { font-size: 14px; }
 .taxas { display: grid; gap: 12px; max-width: 720px; }
 .taxa { display: grid; gap: 8px; }

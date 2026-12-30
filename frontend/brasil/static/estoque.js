@@ -10,7 +10,7 @@ import { PRIORIDADE, textoPedido, situacaoDoEnvio, rotuloChegou, avisoPedidosInd
   avisoSaidasIndisponiveis } from "./pedidos.js";
 import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus,
   textoPedidoDoItem, textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "./itens.js";
-import { corDoItem, desenho, pictogramaDoItem } from "./pictogramas.js";
+import { corDoItem, desenho, pictogramaDoItem, fileiraDoItem } from "./pictogramas.js";
 import { iniciarAvisos } from "./avisos.js";
 
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
@@ -215,7 +215,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
         (x.status || !soPedido(x)) && iconeEstado(x.status)])]),
       ...[textoEstoque(x), textoCobertura(x), textoContar(x), x.pendente ? "Item novo: espera a aprovação de um Regional" : ""]
         .filter(Boolean).map((t) => el("span", { class: "item-meta", texto: t })),
-      barra(x)]);
+      quantidade(x)]);
     const partes = [];
     const pedido = textoPedidoDoItem(x) || (soPedido(x) && !x.status ? "Não precisa" : "");
     if (pedido) partes.push(el("p", { class: "item-meta", texto: pedido }));
@@ -234,10 +234,9 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     return el("li", { class: `item-cartao ${x.status || "neutro"} ${corDoItem(x)}` }, [topo, el("div", { class: "item-abaixo" }, partes)]);
   }
 
-  function barra(x) {
-    if (x.alvo == null) return null;
-    const cheio = Math.min(100, Math.floor((x.estoque / x.alvo) * 100));
-    return el("span", { class: "item-barra" }, [el("span", { class: "trilho", "aria-hidden": "true" }, [el("i", { style: `width:${cheio}%` })]),
+  function quantidade(x) {
+    if (!x.alvo) return null;
+    return el("span", { class: "item-fila" }, [...fileiraDoItem(x),
       el("span", { class: "item-meta", texto: `de ${comUnidade(x.alvo, x.unidade)}` })]);
   }
 
