@@ -30,6 +30,21 @@ test("ONG vê o abrigo sem gestor em destaque, com contagens sem número pequeno
   assert.doesNotMatch(lista, /Joana|Fictícia Reis/);  // nunca nomes de pessoas
 });
 
+test("o aviso leva ao abrigo sem gestor, tem espaço até os cartões, e fechado não volta ao recarregar", async () => {
+  const page = await entrar("ong", "/brasil/ong/abrigos");
+  const aviso = page.locator("#aviso-sem-gestor");
+  await aviso.getByRole("link", { name: "Abrigo da ONG Sem Gestor de Teste" }).waitFor();
+  if (process.env.FOTOS) await page.screenshot({ path: `${process.env.FOTOS}/aviso-ong.png` });
+  const vao = await page.evaluate(() => document.querySelector("#abrigos").getBoundingClientRect().top - document.querySelector("#aviso-sem-gestor").getBoundingClientRect().bottom);
+  assert.ok(vao >= 16, `vão de ${vao}px`);
+  await aviso.getByRole("link").click();
+  assert.match(await page.locator("#abrigos > li:target").textContent(), /Abrigo da ONG Sem Gestor de Teste/);
+  await aviso.getByRole("button", { name: "Fechar o aviso" }).click();
+  await page.reload();
+  await page.waitForSelector("#abrigos .icone-status.urgente");
+  assert.equal(await aviso.isVisible(), false);
+});
+
 test("ONG 2 não vê os abrigos da ONG", async () => {
   const page = await entrar("ong2", "/brasil/ong/abrigos");
   await page.waitForSelector("#abrigos .icone-status.urgente");

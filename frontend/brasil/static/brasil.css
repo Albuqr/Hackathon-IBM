@@ -328,6 +328,13 @@ textarea { resize: vertical; line-height: 1.4; }
 .aviso { padding: 12px 16px; border-radius: var(--r-pequeno); font-size: 15px; background: var(--urgente); color: var(--sobre-urgente); }
 .aviso.ok { background: var(--tranquilo); color: var(--sobre-tranquilo); }
 .aviso a { color: inherit; }
+.aviso + .grade-cartoes, .aviso + .aviso, .aviso + [hidden] + .grade-cartoes, .aviso + [hidden] + [hidden] + .grade-cartoes { margin-top: 16px; }
+.aviso-fechavel { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.aviso-fechavel[hidden] { display: none; }
+.aviso-fechar { flex: none; width: 44px; height: 44px; margin: -8px -10px -8px 0; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+.aviso-fechar:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.aviso-fechar:focus-visible, .aviso a:focus-visible { outline-color: currentColor; }
+.grade-cartoes > li:target { outline: 2px solid var(--tinta-3); outline-offset: 2px; }
 .aviso.info { background: var(--sobrando); color: var(--sobre-sobrando); }
 .toast { position: fixed; left: 50%; bottom: calc(46px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--tinta); color: var(--cartao);
   padding: 12px 20px; border-radius: var(--r-pilula); font-size: 15px; z-index: 3000; max-width: calc(100% - 32px); }
@@ -845,5 +852,5 @@ a.regional-abrigo:hover h2 { text-decoration: underline; text-underline-offset: 
 .item-novo-form :is(input, select) { min-height: 44px; width: 100%; }
 .item-novo-form .com-unidade input { width: 130px; }
 .item-novo .botao { min-height: 44px; }
-.ong-grupos { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 14px; font-size: 14px; }
+.ong-grupos { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 14px; font-size: 14px; }
 .ong-grupos li { display: inline-flex; align-items: center; gap: 8px; }

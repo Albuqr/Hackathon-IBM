@@ -11,7 +11,7 @@
     </div>
   </div>
   {% if request.args.get('criado') %}<p class="aviso ok" role="status">Abrigo criado. Ele começa sem gestor: convide alguém para geri-lo.</p>{% endif %}
-  <p class="aviso" id="aviso-sem-gestor" role="status" hidden></p>
+  <div class="aviso aviso-fechavel" id="aviso-sem-gestor" role="status" hidden></div>
   <p class="aviso" id="msg" role="alert" hidden></p>
   <div id="codigo" hidden></div>
   <ul class="lista grade-cartoes" id="abrigos" aria-live="polite"><li class="vazio">Carregando seus abrigos…</li></ul>
