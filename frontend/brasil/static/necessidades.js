@@ -57,10 +57,11 @@ export function textoConfirmarEnvios(n, linhas) {
 
 const CLASSES = { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" };
 
-function cabecaDaGaveta(titulo, meta, fechar) {
-  return el("div", { class: "gaveta-cabeca" }, [
+function cabecaDaGaveta(titulo, meta, fechar, item) {
+  return el("div", { class: `gaveta-cabeca ${item ? corDoItem(item) : ""}` }, [
+    item && pictogramaDoItem(item, nivel(item)),
     el("div", {}, [el("h2", { id: "gaveta-titulo", tabindex: "-1", texto: titulo }), el("p", { class: "dica", texto: meta })]),
-    el("button", { type: "button", class: "botao botao-secundario", texto: "Fechar", onclick: fechar })]);
+    el("button", { type: "button", class: "gaveta-fechar", "aria-label": "Fechar", texto: "×", onclick: fechar })]);
 }
 
 // Um envio por linha, começando pela sugestão. feito(aviso) depois que a API aceitou; mudou(erro) depois de um 409.
@@ -130,10 +131,12 @@ function painelMandar(n, { aviso, fechar, feito, mudou }) {
     }
     const textoErro = linhas.length ? falta?.texto ?? "" : "";
     if (erro.textContent !== textoErro) erro.textContent = textoErro;
-    const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra === 0 ? "O pedido fica completo." : "";
+    const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra < 0 ? ""
+      : `O pedido fica completo.${linhas.some((l) => l.fonte.tipo !== "doador") ? " Para usar um doador, diminua a quantidade." : ""}`;
+    doador.hidden = sobra <= 0;  // sem o que falta mandar, não há o que pedir ao doador
     if (resta.textContent !== textoResta) resta.textContent = textoResta;
     mandar.disabled = travado || Boolean(falta);
-    doador.disabled = travado || sobra <= 0 || linhas.length >= MAX_ENVIOS;
+    doador.disabled = travado || linhas.length >= MAX_ENVIOS;
     if (escalar) escalar.botao.disabled = travado;
   }
 
@@ -144,15 +147,13 @@ function painelMandar(n, { aviso, fechar, feito, mudou }) {
   }
   revalidar();
   return [
-    cabecaDaGaveta(textoPedido(n), `${n.abrigo_nome} · ${comUnidade(n.pessoas, "pessoas")}`, fechar),
+    cabecaDaGaveta(textoPedido(n), `${n.abrigo_nome} · ${comUnidade(n.pessoas, "pessoas")}`, fechar, { ...n, nome: n.item_nome }),
     aviso && el("p", { class: "aviso info", role: "alert", texto: aviso }),
     n.nao_saiu.length > 0 && el("p", { class: "dica", texto: `Não saiu de: ${n.nao_saiu.join(", ")}` }),
     !linhas.length && el("p", { class: "dica", texto: soPedido(n) ? "Profissionais e veículos vêm de um doador ou órgão."
       : "Nenhum abrigo ou centro que você vê tem sobra. Use um doador ou escale." }),
-    lista, resta,
-    el("div", { class: "acoes" }, [doador, escalar && escalar.botao]),
-    escalar && escalar.caixa,
-    erro, el("div", { class: "acoes" }, [mandar]), caixa];
+    lista, doador,
+    el("div", { class: "gaveta-pe" }, [resta, erro, el("div", { class: "acoes" }, [mandar, escalar && escalar.botao]), escalar && escalar.caixa, caixa])];
 }
 
 // Um item sem contagem: contar e, onde o Regional pode, pedir. O pedido é digitado: a API não sugere a quantidade (ADR 0021).
