@@ -20,7 +20,7 @@ Quando o Regional mandava um item de um abrigo para outro, o estoque da origem c
 - **Vencer** acontece na leitura ou gravação seguinte, com a hora do prazo, e não a da leitura. As rotas que mostram pedido ou estoque passam por `pedidos.em_dia`.
 - **O que não chega reabre** com a data do pedido original, e volta escalado se estava escalado.
 - **"Chegou" leva a quantidade.** O que foi enviado vem preenchido. A diferença reabre. `pedidos.quantidade` continua sendo a enviada, e a recebida fica em `pedido_recebimentos`.
-- **Chegou sem "Saiu".** Vale pelos dois passos: a origem perde o que chegou. Depois do prazo, o destino ainda tem 24 horas para dizer "Chegou mesmo assim". O que alguém cancelou não aceita chegada.
+- **Chegou sem "Saiu".** Vale pelos dois passos: a origem perde o que chegou, no máximo o que foi enviado (João, 30 de dezembro de 2026). Depois do prazo, o destino ainda tem 24 horas para dizer "Chegou mesmo assim". O que alguém cancelou não aceita chegada.
 - **Cancelar** antes do "Saiu" só solta a reserva. Depois, a quantidade enviada volta inteira para a origem, porque ela saiu de verdade, mesmo que o estoque registrado fosse menor.
 - **Privacidade.** A origem vê "Outro abrigo da região", nunca o nome do destino. O transporte é combinado com o Regional.
 - **Avisos do gestor** em `GET /abrigos/{id}/avisos`: saídas a confirmar, itens para contar e pedidos sugeridos. As saídas são de todos os abrigos do gestor, cada uma com o nome do abrigo de onde sai (João, 30 de dezembro de 2026). As contagens são só do abrigo aberto. A faixa se atualiza a cada minuto.

@@ -65,8 +65,8 @@ SQL_LISTA = (
 )
 # o que chegou sem ninguém confirmar "Saiu" (tem prazo e não tem saída) tirou da origem o que chegou, na hora em que chegou
 SQL_SAIDAS = (
-    "SELECT i.nome AS item_nome, i.unidade, CASE WHEN p.saida_prazo IS NOT NULL AND p.saiu_em IS NULL THEN r.recebida "
-    "ELSE p.quantidade END AS quantidade, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
+    "SELECT i.nome AS item_nome, i.unidade, CASE WHEN p.saida_prazo IS NOT NULL AND p.saiu_em IS NULL "
+    "THEN MIN(r.recebida, p.quantidade) ELSE p.quantidade END AS quantidade, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
     "ELSE COALESCE(p.saiu_em, p.recebido_em) END AS saiu FROM vista_pedidos p JOIN itens i ON i.id = p.item_id "
     "LEFT JOIN pedido_recebimentos r ON r.pedido_id = p.id "
     "WHERE p.fonte_abrigo_id=? AND p.estado IN ('a_caminho','recebido') ORDER BY saiu DESC, p.id DESC LIMIT ?"
@@ -542,7 +542,8 @@ def avisos(conn, abrigo_id: int) -> dict:
 def receber(conn, abrigo_id: int, pedido_id: int, u: dict, quantidade: float | None = None) -> dict:
     """O gestor do destino confirma a chegada, com a quantidade real (sem ela, a enviada): o estoque do destino sobe e a
     diferença reabre. Sem o "Saiu" da origem, ou até 24 horas depois do prazo dela, vale pelos dois passos: a origem perde o
-    que chegou. Devolve o pedido e o cartão do item como ficou (`item_agora`), lidos na mesma transação."""
+    que chegou, no máximo o que foi enviado. Devolve o pedido e o cartão do item como ficou (`item_agora`), lidos na mesma
+    transação."""
     agora = _comecar(conn)
     lugar = lugar_do_gestor(conn, abrigo_id, u)
     p = conn.execute(SQL_PEDIDO, (pedido_id,)).fetchone()
@@ -558,7 +559,7 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict, quantidade: float | N
     conn.execute("INSERT INTO pedido_recebimentos (pedido_id, enviada, recebida, por, em) VALUES (?,?,?,?,?)",
                  (pedido_id, p["quantidade"], recebida, u["id"], agora.isoformat()))
     if p["estado"] != "a_caminho":
-        _tirar_da_origem(conn, pedido_id, p["item_id"], recebida, agora)
+        _tirar_da_origem(conn, pedido_id, p["item_id"], min(recebida, p["quantidade"]), agora)
     _receber_no_destino(conn, abrigo_id, p["item_id"], recebida, bool(lugar["centro"]), agora)
     if recebida < p["quantidade"]:
         _reabrir(conn, p)
