@@ -20,6 +20,7 @@ from .necessidade import GRAVIDADE
 from .ong import PAPEL_ONG
 
 MAX_ORIGENS = 3
+EM_FALTA = ("urgente", "precisa")
 CAMPOS_DO_ITEM = ("id", "nome", "grupo", "unidade", "tipo_item", "status", "contado_em", "precisa_contar", "pedida")
 FORA_DA_SUGESTAO = timedelta(hours=24)  # a origem que não confirmou a saída daquele item
 SQL_ABERTOS = ("SELECT id, abrigo_id, item_id, quantidade, estado, criado_em FROM vista_pedidos "
@@ -116,6 +117,19 @@ def _sem_contagem(conn, lugares: list[dict], itens: dict[int, list[dict]], u: di
     return saida
 
 
+def _sem_pedido(lugares: list[dict], itens: dict[int, list[dict]]) -> list[dict]:
+    """Os lugares ativos com item em falta que ninguém pediu, do pior para o menos grave e, no empate, com mais pessoas. Vai
+    só o status: a quantidade sugerida deixaria calcular quantas pessoas têm problema de saúde (ADR 0021)."""
+    saida = []
+    for a in lugares:
+        faltam = [c for c in itens[a["id"]] if a["ativo"] and c["usa"] and c["status"] in EM_FALTA and not c["pedida"]]
+        if faltam:
+            saida.append({"abrigo_id": a["id"], "abrigo_nome": a["nome"], "centro": bool(a["centro"]), "pessoas": faltam[0]["pessoas"],
+                          "itens": [{k: c[k] for k in ("id", "nome", "status")}
+                                    for c in sorted(faltam, key=lambda c: GRAVIDADE.index(c["status"]))]})
+    return sorted(saida, key=lambda s: (GRAVIDADE.index(s["itens"][0]["status"]), -s["pessoas"], s["abrigo_id"]))
+
+
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     r = APIRouter()
     regional = acesso.exige_confirmado(PAPEL_REGIONAL)
@@ -140,7 +154,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.get("/regional/necessidades")
     def rota_necessidades(u: dict = Depends(regional)):
-        """O que falta, do pior para o menos grave, com as origens sugeridas; e, à parte, os abrigos sem contagem."""
+        """O que falta, do pior para o menos grave, com as origens sugeridas; e, à parte, o que falta sem pedido e os abrigos
+        sem contagem."""
         conn = db.conectar(cfg)
         try:
             lugares = [a for a, _ in lugares_visiveis(conn, u["id"])]
@@ -148,7 +163,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             conn.execute("BEGIN")
             agora = cartoes.agora()
             itens = cartoes.por_lugar(conn, [a["id"] for a in lugares], agora, do_gestor=True)
-            return {"necessidades": listar(conn, lugares, itens, agora), "sem_contagem": _sem_contagem(conn, lugares, itens, u, agora)}
+            return {"necessidades": listar(conn, lugares, itens, agora), "sem_pedido": _sem_pedido(lugares, itens),
+                    "sem_contagem": _sem_contagem(conn, lugares, itens, u, agora)}
         finally:
             conn.close()
 

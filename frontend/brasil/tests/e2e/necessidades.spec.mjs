@@ -115,6 +115,17 @@ test("cancela um envio em curso com motivo", async () => {
   await page.waitForFunction((x) => !document.getElementById(x), id);
 });
 
+test("o que falta sem pedido aparece à parte e leva ao lugar", async () => {
+  const page = await abrir(CELULAR);
+  const secao = page.locator("section", { has: page.locator("#t-sem-pedido") });
+  await secao.scrollIntoViewIfNeeded();
+  await foto(page, "n-sem-pedido");
+  assert.ok(await secao.locator(".sem-pedido-itens li").count() > 0);
+  await secao.getByRole("link").first().click();
+  await page.waitForURL(/\/brasil\/(regional\/abrigos|centros)\/\d+/);
+  assert.deepEqual(page.erros, []);
+});
+
 test("conta e pede no abrigo sem gestor", async () => {
   const page = await abrir(CELULAR);
   await page.getByRole("button", { name: /^Contar e pedir/ }).first().click();

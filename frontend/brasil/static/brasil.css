@@ -801,6 +801,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .sem-contagem > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; overflow-wrap: anywhere; }
 .sem-contagem > li + li, .sem-contagem-itens > li + li, .envios > li + li { border-top: 1px solid var(--linha-suave); padding-top: 14px; }
 .sem-contagem-itens, .envios { padding: 0; }
+.sem-pedido-itens { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .sem-contagem-item, .envios > li { display: grid; gap: 10px; justify-items: start; overflow-wrap: anywhere; }
 .sem-contagem-item form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .sem-contagem-item .com-unidade input { width: 110px; }

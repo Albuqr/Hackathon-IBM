@@ -223,7 +223,6 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 
 ## 37. Achados do teste com personas (2026-12-30), à espera de decisão
 Cinco pessoas fictícias usaram o app sem explicação. O que era defeito claro já foi corrigido. Falta decidir:
-- **"O que falta" só mostra o que alguém pediu.** Um abrigo com colchões em Urgente pela conta não aparece para o Regional.
 - **O abrigo não sabe quem recebeu o pedido.** A tela diz "em aberto" e não diz quem cuida, nem se alguém viu.
 - **O voluntário aceita o convite e fica sem próximo passo:** faltam local, data e contato, e não há como desistir.
 - **Rotina do admin:** ao voltar, os passos já feitos aparecem de novo. O passo "onde falta gente" não leva a nenhuma ação.

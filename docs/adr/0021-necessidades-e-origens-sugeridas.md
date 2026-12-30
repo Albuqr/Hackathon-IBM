@@ -14,6 +14,7 @@ O Regional via os pedidos por abrigo e procurava sozinho quem tinha sobra. Com m
 
 ## Decision
 - **Lista** em `GET /regional/necessidades`: os pedidos abertos e escalados do que o Regional vê. A ordem é status, depois o que não saiu da origem, depois mais pessoas afetadas, depois a espera mais longa.
+- **Falta sem pedido** (João, 30 de dezembro de 2026): à parte, os lugares ativos com item Urgente ou Precisa que ninguém pediu. Vão o item e o status, sem quantidade, e o Regional não manda por ali: quem pede é o gestor.
 - **Pessoas afetadas:** as presentes no abrigo; no item por pessoa (colchão, cobertor), só as que estão sem ele.
 - **Origens:** só lugares que o Regional vê, menos o destino. O centro ativo cede tudo; o abrigo, só o que passa da própria reserva (ADR 0019), sem o que já aguarda saída (ADR 0020). Abrigo sem contagem há mais de 2 dias não é sugerido.
 - **Quantas:** a mais perto que cobre tudo sozinha. Se nenhuma cobre, até três, da mais perto para a mais longe, em linha reta. O resto aparece em aberto, para doador ou para escalar.
