@@ -46,7 +46,7 @@ def compativel(skills: list[str], tipo: str) -> set[str]:
 
 def _ativas(conn, agora):
     return [dict(r) for r in conn.execute(
-        """SELECT * FROM crises WHERE (expira_em IS NULL OR expira_em > ?) AND verificacao != 'descartada'""",
+        """SELECT * FROM vista_crises WHERE (expira_em IS NULL OR expira_em > ?) AND verificacao != 'descartada'""",
         (agora.isoformat(timespec="seconds"),))]
 
 

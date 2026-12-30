@@ -1,6 +1,7 @@
 """Provedor `local`: executa os agentes do Dash Brasil por regras, sem LLM (padrão e fallback)."""
 from .. import assistentes, ingestao, noticias
 from ..config import Config
+from ..fontes import ligadas
 from .base import Provedor, Resposta
 
 
@@ -16,7 +17,7 @@ class LocalProvedor(Provedor):
 
     def executar(self, agente: str, mensagem: str, contexto: dict) -> Resposta:
         if agente == "brasil_orchestrator":
-            fontes = self.fontes or {**ingestao.fontes_padrao(), "noticias": lambda: noticias.coletar(self.cfg)}
+            fontes = self.fontes or ligadas(self.cfg, {**ingestao.fontes_padrao(), "noticias": lambda: noticias.coletar(self.cfg)})
             rel = ingestao.executar(self.cfg, fontes=fontes)
             ok = [f for f, r in rel["fontes"].items() if r["ok"]]
             return Resposta(f"Ingestão concluída: {rel['gravadas']} crises de {len(ok)} fontes.", rel, self.nome)

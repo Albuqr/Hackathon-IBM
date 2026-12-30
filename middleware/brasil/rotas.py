@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, estoque_calculado, ingestao, inteligencia, itens_novos, malha,
+from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, estoque_calculado, fontes, ingestao, inteligencia, itens_novos, malha,
                necessidades, noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
 from .acesso import QUEM_CONFIRMA_REGIONAL, Acesso
 from .config import carregar
@@ -24,6 +24,7 @@ router = APIRouter(prefix="/brasil", tags=["brasil"])
 EM_DIA = [Depends(pedidos.em_dia(CFG))]  # toda rota que lê ou grava pedido ou estoque vence antes os envios atrasados (ADR 0020)
 router.include_router(campanhas.criar_router(CFG, ACESSO))
 router.include_router(inteligencia.criar_router(CFG, ACESSO))
+router.include_router(fontes.criar_router(CFG, ACESSO))  # ADR 0028
 router.include_router(abrigos.criar_router(CFG, ACESSO))
 router.include_router(centros.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0013
 router.include_router(estoque.criar_router(CFG, ACESSO))  # ADR 0007

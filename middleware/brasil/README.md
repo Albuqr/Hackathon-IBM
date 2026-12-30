@@ -116,7 +116,7 @@ e na resposta. O provedor `claude` precisa do pacote `anthropic` (`pip install a
 - `middleware/brasil/orquestracao/`: interface `Provedor` com `local`, `watsonx` e `claude`. Provedor novo = uma classe
   com `disponivel()` e `executar()`, registrada em `PROVEDORES` e em `config.ORQUESTRADORES`.
 - Agentes novos: `agents/brasil_orchestrator.yaml` e `agents/brasil_news_agent.yaml` (os existentes não mudaram).
-- Notícias: só os feeds e domínios de `fontes_noticias.yaml`. Crise de notícia entra como "não verificada", com
+- Notícias: os feeds e domínios de `fontes_noticias.yaml` e os que o admin acrescentar na tela Rotina > Fontes de dados (ADR 0028). Crise de notícia entra como "não verificada", com
   severidade máxima 3, e sai em 7 dias se o admin não confirmar.
 
 Valor inválido impede a API de subir, com mensagem que nomeia a variável.

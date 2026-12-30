@@ -60,7 +60,7 @@ const etapaCrise = {
       if (!q) return;
       const r = await acao("crises", { q: { q, limite: 20 } });
       achadas.replaceChildren(...(r.ok && r.dados.length ? r.dados.map((x) => opcaoCrise(x,
-        [x.uf, `severidade ${Math.round(x.severity)}`, rotulo(FONTES, x.source)].filter(Boolean).join(" · "), b))
+        [x.uf, `severidade ${Math.round(x.severity)}`, x.fonte_nome || rotulo(FONTES, x.source)].filter(Boolean).join(" · "), b))
         : [el("li", { class: "vazio", texto: r.ok ? "Nenhuma crise com esse nome." : r.erro })]));
     }, 200); });
     if (!lacunas) {

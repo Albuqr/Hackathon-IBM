@@ -550,6 +550,21 @@ CREATE TABLE IF NOT EXISTS abrigos_aparencia (
     cor TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- o que o admin mudou nas fontes (ADR 0028): pausou uma do sistema, ou acrescentou a sua. Sem linha, a fonte está ativa
+CREATE TABLE IF NOT EXISTS fontes_config (
+    fonte TEXT PRIMARY KEY NOT NULL,
+    tipo TEXT NOT NULL CHECK(tipo IN ('padrao','rss','geojson')),
+    nome TEXT,
+    url TEXT,
+    crisis_type TEXT,
+    estado TEXT NOT NULL CHECK(estado IN ('ativa','pausada','removida')),
+    por INTEGER REFERENCES users(id),
+    em TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
+-- as crises que as telas mostram: as de fonte pausada ou removida ficam no banco, mas fora daqui
+CREATE VIEW IF NOT EXISTS vista_crises AS
+SELECT * FROM crises WHERE COALESCE(source, '') NOT IN (SELECT fonte FROM fontes_config WHERE estado != 'ativa');
 -- índices medidos (ADR 0016): cada um serve as consultas da linha de cima dele. O merge só copia tabelas; o banco unido os
 -- ganha quando a API o abre
 -- o pedido aberto e o que está a caminho de um item (pedidos._sincronizar)

@@ -54,6 +54,13 @@ POLITICA: dict[str, Regra] = {
     "previa_convite": Regra("POST", "/convites/previa", ("org",)),
     # admin
     "atualizar_dados": Regra("POST", "/ingestao", ("admin",), 300),
+    # fontes de dados (ADR 0028); testar uma fonte lenta pode levar mais de um minuto
+    "fontes": Regra("GET", "/admin/fontes", ("admin",)),
+    "previa_fonte": Regra("POST", "/admin/fontes/previa", ("admin",), 60),
+    "criar_fonte": Regra("POST", "/admin/fontes", ("admin",), 60),
+    "testar_fonte": Regra("POST", "/admin/fontes/{fonte}/testar", ("admin",), 150),
+    "estado_fonte": Regra("PUT", "/admin/fontes/{fonte}", ("admin",)),
+    "remover_fonte": Regra("DELETE", "/admin/fontes/{fonte}", ("admin",)),
     "nao_verificadas": Regra("GET", "/crises/nao-verificadas", ("admin",)),
     "verificar": Regra("PUT", "/crises/{crisis_id}/verificacao", ("admin",)),
     "distribuicao": Regra("GET", "/distribuicao", ("org", "admin"), 60),

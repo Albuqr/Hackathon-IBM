@@ -1,0 +1,205 @@
+"""Fontes de dados na tela do admin (ADR 0028): monitorar, testar, pausar, acrescentar e remover. Sem rede: `baixar` é trocado,
+e os testes dele trocam o DNS e a conexão."""
+import json
+import socket
+
+import pytest
+
+from middleware.brasil import db, fontes, ingestao
+from token_api import identidade
+
+URL = "https://jornal.exemplo.com.br/rss.xml"
+RSS = """<rss><channel>
+<item><title>Enchente deixa desabrigados em Porto Alegre, RS</title><link>https://jornal.exemplo.com.br/a</link></item>
+<item><title>Enchente deixa desabrigados em Caxias do Sul, RS</title><link>https://outro-site.exemplo.org/b</link></item>
+<item><title>Time vence em Pelotas</title><link>https://jornal.exemplo.com.br/c</link></item></channel></rss>""".encode()
+
+
+def ponto(titulo, lon, lat, **props):
+    return {"type": "Feature", "properties": {"title": titulo, **props}, "geometry": {"type": "Point", "coordinates": [lon, lat]}}
+
+
+GEO = {"type": "FeatureCollection", "features": [ponto("Alagamento fictício", -51.22, -30.03, severity=5, url="javascript:alert(1)"),
+                                                 ponto("Fora do Brasil", 2.35, 48.85), ponto("", -51.2, -30.0)]}
+
+
+@pytest.fixture
+def cena(api, monkeypatch):
+    cli, rotas = api
+    conteudo = {"corpo": RSS}
+    monkeypatch.setattr(fontes, "baixar", lambda url: conteudo["corpo"])
+    adm = identidade(cli.post("/brasil/dev/usuario/admin").json()["id"])
+    return cli, rotas.CFG, adm, conteudo
+
+
+def adicionar(cli, adm, tipo="rss", url=URL, **kw):
+    r = cli.post("/brasil/admin/fontes", json={"nome": "Jornal Fictício", "tipo": tipo, "url": url, **kw}, headers=adm)
+    assert r.status_code == 200, r.text
+    return r.json()[-1]
+
+
+def no_mapa(cli, adm, fonte):
+    return cli.get("/brasil/crises", params={"fonte": fonte}, headers=adm).json()
+
+
+def test_so_o_admin_e_as_do_sistema_aparecem_ativas(cena):
+    cli, _, adm, _ = cena
+    lista = cli.get("/brasil/admin/fontes", headers=adm).json()
+    assert [f["fonte"] for f in lista] == list(ingestao.FONTES_BR + ingestao.FONTES_GLOBAIS)
+    assert all(f["estado"] == "ativa" and f["ok"] is None for f in lista)
+    ong = identidade(cli.post("/brasil/dev/usuario/ong").json()["id"])
+    corpo = {"nome": "Jornal", "tipo": "rss", "url": URL}
+    for metodo, rota, j in [("GET", "", None), ("POST", "", corpo), ("POST", "/previa", corpo), ("POST", "/inpe/testar", None),
+                            ("PUT", "/inpe", {"estado": "pausada"}), ("DELETE", "/rss-1", None)]:
+        assert cli.request(metodo, f"/brasil/admin/fontes{rota}", json=j, headers=ong).status_code == 403, (metodo, rota)
+
+
+def test_pausar_tira_do_mapa_na_hora_e_da_coleta_e_reativar_traz_de_volta(cena):
+    cli, cfg, adm, _ = cena
+    evento = {"id": "x1", "source": "usgs", "title": "Sismo fictício", "lat": -30.03, "lon": -51.2, "severity": 3}
+    ingestao.executar(cfg, {"usgs": lambda: [dict(evento)]})
+    assert len(no_mapa(cli, adm, "usgs")) == 1
+    r = cli.put("/brasil/admin/fontes/usgs", json={"estado": "pausada"}, headers=adm).json()
+    assert next(f for f in r if f["fonte"] == "usgs")["estado"] == "pausada"
+    assert no_mapa(cli, adm, "usgs") == [] and ingestao.status(cfg) == []
+    assert "usgs" not in fontes.ligadas(cfg, {"usgs": None, "inpe": None})
+    conn = db.conectar(cfg)
+    assert conn.execute("SELECT COUNT(*) FROM crises WHERE source='usgs'").fetchone()[0] == 1  # nada é apagado
+    conn.close()
+    cli.put("/brasil/admin/fontes/usgs", json={"estado": "ativa"}, headers=adm)
+    assert len(no_mapa(cli, adm, "usgs")) == 1
+    assert cli.delete("/brasil/admin/fontes/usgs", headers=adm).status_code == 409
+    assert cli.put("/brasil/admin/fontes/nao-existe", json={"estado": "pausada"}, headers=adm).status_code == 404
+
+
+def test_todas_pausadas_nao_coleta_nada(cena, monkeypatch):
+    cli, cfg, adm, _ = cena
+    monkeypatch.setattr(ingestao, "fontes_padrao", lambda: {"usgs": lambda: pytest.fail("fonte pausada foi lida")})
+    cli.put("/brasil/admin/fontes/usgs", json={"estado": "pausada"}, headers=adm)
+    assert ingestao.executar(cfg)["fontes"] == {}
+
+
+def test_rss_previa_nao_grava_e_adicionar_poe_no_mapa_como_nao_verificada(cena):
+    cli, cfg, adm, _ = cena
+    p = cli.post("/brasil/admin/fontes/previa", json={"tipo": "rss", "url": URL}, headers=adm).json()
+    # a de outro site e a que não é desastre ficam de fora
+    assert p == {"crises": 1, "exemplos": [{"titulo": "Enchente deixa desabrigados em Porto Alegre, RS", "municipio": "Porto Alegre", "uf": "RS"}]}
+    assert len(cli.get("/brasil/admin/fontes", headers=adm).json()) == 15 and cli.get("/brasil/crises", headers=adm).json() == []
+    f = adicionar(cli, adm)
+    assert (f["nome"], f["tipo"], f["ok"], f["no_mapa"]) == ("Jornal Fictício", "rss", True, 1)
+    [c] = no_mapa(cli, adm, f["fonte"])
+    assert c["verificacao"] == "nao_verificada" and c["severity"] == 3 and c["fonte_nome"] == "Jornal Fictício"
+    assert [x["id"] for x in cli.get("/brasil/crises/nao-verificadas", headers=adm).json()] == [c["id"]]
+    assert cli.post("/brasil/admin/fontes", json={"nome": "Outra", "tipo": "rss", "url": URL}, headers=adm).status_code == 409
+
+
+def test_remover_tira_do_mapa_e_da_coleta_e_nao_volta(cena):
+    cli, cfg, adm, _ = cena
+    f = adicionar(cli, adm)["fonte"]
+    assert f in fontes.ligadas(cfg, {})
+    assert f not in [x["fonte"] for x in cli.delete(f"/brasil/admin/fontes/{f}", headers=adm).json()]
+    assert no_mapa(cli, adm, f) == [] and fontes.ligadas(cfg, {}) == {}
+    assert cli.put(f"/brasil/admin/fontes/{f}", json={"estado": "ativa"}, headers=adm).status_code == 404
+    assert adicionar(cli, adm)["fonte"] != f  # o mesmo endereço pode voltar, como fonte nova
+
+
+def test_geojson_so_no_brasil_com_teto_de_severidade_e_link_seguro(cena):
+    cli, cfg, adm, conteudo = cena
+    conteudo["corpo"] = json.dumps(GEO).encode()
+    sem_tipo = {"tipo": "geojson", "url": URL}
+    assert cli.post("/brasil/admin/fontes/previa", json=sem_tipo, headers=adm).status_code == 422
+    f = adicionar(cli, adm, "geojson", crisis_type="hydrological")["fonte"]
+    [c] = no_mapa(cli, adm, f)
+    assert (c["title"], c["severity"], c["crisis_type"], c["verificacao"], c["link_fonte"]) == (
+        "Alagamento fictício", 3, "hydrological", "nao_verificada", None)
+    # descartada pelo admin não volta na coleta seguinte; o ponto que some da fonte sai do mapa
+    cli.put(f"/brasil/crises/{c['id']}/verificacao", json={"acao": "descartar"}, headers=adm)
+    ingestao.executar(cfg, fontes.ligadas(cfg, {}))
+    assert no_mapa(cli, adm, f) == []
+    conteudo["corpo"] = json.dumps({"features": [ponto("Outro ponto", -51.2, -30.02)]}).encode()
+    ingestao.executar(cfg, fontes.ligadas(cfg, {}))
+    assert [x["title"] for x in no_mapa(cli, adm, f)] == ["Outro ponto"]
+    conteudo["corpo"] = b'{"features": []}'
+    ingestao.executar(cfg, fontes.ligadas(cfg, {}))
+    assert no_mapa(cli, adm, f) == []
+
+
+@pytest.mark.parametrize("tipo,corpo", [("rss", b"<html><p>oi</html>"), ("rss", b"<rss><channel/></rss>"),
+                                        ("rss", b'<!DOCTYPE x [<!ENTITY a "b">]><rss><item><title>&a;</title></item></rss>'),
+                                        ("geojson", b"nada"), ("geojson", b"[]"), ("geojson", b'{"features": 3}'), ("geojson", b'{"features": [1, {}]}')])
+def test_conteudo_que_nao_serve_da_422_e_nao_guarda_a_fonte(cena, tipo, corpo):
+    cli, _, adm, conteudo = cena
+    conteudo["corpo"] = corpo
+    r = cli.post("/brasil/admin/fontes", json={"nome": "Ruim", "tipo": tipo, "url": URL, "crisis_type": "drought"}, headers=adm)
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str)
+    assert len(cli.get("/brasil/admin/fontes", headers=adm).json()) == 15
+
+
+def test_testar_diz_o_motivo_em_portugues_e_nao_grava(cena, monkeypatch):
+    cli, cfg, adm, _ = cena
+    monkeypatch.setattr(ingestao, "fontes_padrao", lambda: {"reliefweb": lambda: [{"error": "403 Client Error: Forbidden for url", "source": "reliefweb"}],
+                                                            "usgs": lambda: [{"id": "a"}, {"id": "b"}]})
+    r = cli.post("/brasil/admin/fontes/reliefweb/testar", headers=adm).json()
+    assert r["ok"] is False and r["motivo"] == "O site recusou o acesso."
+    r = cli.post("/brasil/admin/fontes/usgs/testar", headers=adm).json()
+    assert r["ok"] is True and r["eventos"] == 2
+    assert ingestao.status(cfg) == []
+    assert cli.post("/brasil/admin/fontes/nao-existe/testar", headers=adm).status_code == 404
+
+
+@pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "172.17.0.2", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1"])
+def test_endereco_da_rede_interna_e_recusado(monkeypatch, ip):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("93.184.215.14", 443)), (2, 1, 6, "", (ip, 443))])
+    monkeypatch.setattr(fontes, "_Conexao", lambda *a, **k: pytest.fail("ligou num endereço interno"))
+    with pytest.raises(fontes.FonteInvalida, match="rede interna"):
+        fontes.baixar("https://parece-publico.exemplo.com/feed")
+
+
+@pytest.mark.parametrize("url", ["http://exemplo.com/a", "file:///etc/passwd", "https://exemplo.com:8000/a", "https://u:s@exemplo.com/a", "https://[::1", "https://"])
+def test_so_https_na_porta_padrao_e_sem_senha_no_endereco(url):
+    with pytest.raises(fontes.FonteInvalida):
+        fontes.baixar(url)
+
+
+class Resposta:
+    def __init__(self, status=200, corpo=b"", local=None):
+        self.status, self._corpo, self._local = status, corpo, local
+
+    def getheader(self, nome):
+        return self._local
+
+    def read1(self, n):
+        parte, self._corpo = self._corpo[:n], self._corpo[n:]
+        return parte
+
+
+def test_redirecionamento_confere_o_destino_e_o_tamanho_tem_limite(monkeypatch):
+    ips = {"fora.exemplo.com": "93.184.215.14", "dentro.exemplo.com": "10.0.0.9"}
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", (ips[host], 443))])
+    respostas = []
+
+    class Conexao:
+        def __init__(self, host, ip, timeout):
+            assert ip == ips[host]  # liga no IP conferido
+
+        def request(self, *a, **k):
+            pass
+
+        def getresponse(self):
+            return respostas.pop(0)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(fontes, "_Conexao", Conexao)
+    respostas[:] = [Resposta(302, local="/novo"), Resposta(200, b"ola")]
+    assert fontes.baixar("https://fora.exemplo.com/a") == b"ola"
+    respostas[:] = [Resposta(302, local="https://dentro.exemplo.com/segredo")]
+    with pytest.raises(fontes.FonteInvalida, match="rede interna"):
+        fontes.baixar("https://fora.exemplo.com/a")
+    respostas[:] = [Resposta(302, local="/a") for _ in range(4)]
+    with pytest.raises(fontes.FonteInvalida, match="redireciona"):
+        fontes.baixar("https://fora.exemplo.com/a")
+    respostas[:] = [Resposta(200, b"x" * (fontes.MAXIMO_BYTES + 1))]
+    with pytest.raises(fontes.FonteInvalida, match="grande demais"):
+        fontes.baixar("https://fora.exemplo.com/a")

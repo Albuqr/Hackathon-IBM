@@ -57,7 +57,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         try:
             return [dict(x) for x in conn.execute(
                 """SELECT id, title, severity, crisis_type, uf, municipio_ibge, link_fonte, visto_em, expira_em
-                   FROM crises WHERE verificacao='nao_verificada' AND (expira_em IS NULL OR expira_em > ?)
+                   FROM vista_crises WHERE verificacao='nao_verificada' AND (expira_em IS NULL OR expira_em > ?)
                    ORDER BY visto_em DESC""", (datetime.now(timezone.utc).isoformat(timespec="seconds"),))]
         finally:
             conn.close()

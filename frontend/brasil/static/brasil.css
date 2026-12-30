@@ -304,7 +304,7 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .acoes { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
 .segmentado { display: inline-flex; gap: 2px; padding: 3px; background: color-mix(in srgb, var(--papel-claro) 88%, transparent); backdrop-filter: blur(12px);
   border-radius: var(--r-pilula); flex-wrap: wrap; }
-.lateral .segmentado, .etapa-corpo .segmentado, .secao .segmentado, .item-cartao .segmentado { background: var(--cartao-2); backdrop-filter: none; }
+.lateral .segmentado, .etapa-corpo .segmentado, .secao .segmentado, .item-cartao .segmentado, .fontes .segmentado { background: var(--cartao-2); backdrop-filter: none; }
 .segmentado button { border: 0; background: none; cursor: pointer; border-radius: var(--r-pilula); font-size: 14px; padding: 7px 16px; color: var(--tinta-2); }
 .segmentado button:hover { color: var(--tinta); }
 .segmentado button[aria-pressed="true"] { background: var(--cartao); color: var(--tinta); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
@@ -422,13 +422,14 @@ details.secao-d > .recolhe-corpo { padding: 0 40px 32px; }
 .revisao { display: grid; grid-template-columns: max-content 1fr; gap: 10px 24px; font-size: 16px; margin: 0; }
 .revisao dt { color: var(--tinta-2); }
 .revisao dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.fontes .item-meta { overflow-wrap: anywhere; }
+.fontes .segmentado { justify-self: start; }
+.fontes .lista { margin-top: 12px; }
 .tabela-caixa { overflow-x: auto; }
 .tabela { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; }
 .tabela th, .tabela td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--linha-suave); vertical-align: middle; }
 .tabela th { font-size: 13px; font-weight: 500; color: var(--tinta-2); white-space: nowrap; }
 .tabela td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.tabela td.erro { color: var(--erro); font-size: 13px; overflow-wrap: anywhere; max-width: 420px; }
-.tabela td.ok { color: var(--ok); }
 .barras { display: grid; gap: 10px; }
 .barras div { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 40px; gap: 14px; align-items: center; font-size: 15px; }
 .barras i { display: block; height: 6px; background: var(--verde); border-radius: 3px; }
@@ -779,9 +780,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 /* ---------- celular: controles segmentados dos formulários em grade de 2 colunas, células iguais ----------
    (status Urgente/Precisa/OK/Sobrando, os 4 grupos, Temporário/Permanente, urgência da campanha) */
 @media (max-width: 860px) {
-  .etapa-corpo .segmentado, .secao .segmentado, .item-cartao .segmentado { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
+  .etapa-corpo .segmentado, .secao .segmentado, .item-cartao .segmentado, .fontes .segmentado { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px;
     border-radius: var(--r-medio); }
-  .etapa-corpo .segmentado button, .secao .segmentado button, .item-cartao .segmentado button { border-radius: calc(var(--r-medio) - 3px); padding: 7px 10px;
+  .etapa-corpo .segmentado button, .secao .segmentado button, .item-cartao .segmentado button, .fontes .segmentado button { border-radius: calc(var(--r-medio) - 3px); padding: 7px 10px;
     white-space: normal; line-height: 1.2; text-align: center; }
 }
 
