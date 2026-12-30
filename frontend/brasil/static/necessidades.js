@@ -1,7 +1,7 @@
 // Dash Brasil — Necessidades do Regional (ADR 0021): o que falta, do pior para o menos grave, com a origem sugerida; os
 // envios em curso; e os abrigos sem contagem. A ordem e a sugestão vêm da API. Tocar numa linha abre a gaveta, com um envio
 // por origem e um só "Mandar"; com ela aberta, a atualização de cada minuto espera.
-import { el, acao, avisar, toast, data, seloEstado, comConfirmacao, comUnidade } from "./cliente.js";
+import { el, acao, avisar, toast, data, icone, iconeEstado, comConfirmacao, comUnidade } from "./cliente.js";
 import { ESTADO, ate, textoPedido, avisoMudou, textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { nivel, soPedido } from "./itens.js";
 import { pictogramaDoItem, corDoItem } from "./pictogramas.js";
@@ -181,7 +181,8 @@ function linhaContar(abrigo, x) {
   };
   function desenhar(c, contou) {
     li.replaceChildren(...[
-      el("div", { class: "sem-contagem-nome" }, [el("span", { class: "item-titulo", texto: c.nome }), c.status && seloEstado(c.status)]),
+      el("div", { class: "sem-contagem-nome" }, [el("span", { class: "item-titulo", texto: c.nome }),
+        (c.status || !soPedido(c)) && iconeEstado(c.status, { tabindex: "0" })]),
       !soPedido(c) && el("p", { class: "dica", texto: c.contado_em ? `Última contagem: ${data(c.contado_em)}` : "Nunca contado" }),
       c.pedida > 0 && el("p", { class: "dica", texto: `Pedido: ${comUnidade(c.pedida, c.unidade)}` }),
       !soPedido(c) && formulario("Quanto tem no abrigo", "Salvar contagem", "regional_contar", false, `${c.nome}: contagem salva`),
@@ -259,8 +260,8 @@ function cancelarEnvio(p, { depois, mudou }) {
 export function linhaEnvio(p, { msg, tela, titulo }) {
   const focar = () => document.getElementById(titulo)?.focus();
   return el("li", { class: "regional-pedido", id: `envio-${p.id}`, tabindex: "-1" }, [
-    el("div", { class: "selos" }, [el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
-    el("p", { texto: `${textoPedido(p)} · para ${p.abrigo_nome}` }),
+    el("p", { class: "com-icone" }, [icone(p.estado === "a_caminho" ? "caminho" : "espera", ESTADO[p.estado], { tabindex: "0" }),
+      `${textoPedido(p)} · para ${p.abrigo_nome}`]),
     p.prazo && el("p", { class: "dica", texto: `A origem confirma a saída até ${ate(p.prazo)}.` }),
     ...cancelarEnvio(p, { depois: async (texto) => { toast(texto); await tela().recarregar(); focar(); },
       mudou: async (erro) => { if (await tela().recarregar()) avisar(msg, avisoMudou(p, erro)); focar(); } })]);
@@ -278,8 +279,8 @@ function linhaNecessidade(n, abrir) {
   const x = { ...n, id: `necessidade-${n.pedido_id}`, nome: n.item_nome };
   const celula = (rotulo, filhos, classe) => el("td", { "data-rotulo": rotulo, class: classe }, filhos);
   return el("tr", { onclick: abrir }, [
-    celula("Status", [n.status ? seloEstado(n.status) : "Sem status",
-      n.estado === "escalado" && el("span", { class: "selo pedido-escalado", texto: ESTADO.escalado })], "necessidade-status"),
+    celula("Status", [iconeEstado(n.status, { tabindex: "0" }),
+      n.estado === "escalado" && icone("escalado", ESTADO.escalado, { tabindex: "0" })], "necessidade-status"),
     el("td", { class: `necessidade-item ${corDoItem(x)}` }, [el("div", {}, [pictogramaDoItem(x, nivel(x)),
       el("button", { type: "button", id: `pedido-${n.pedido_id}`, "aria-haspopup": "dialog", texto: textoPedido(n) })])]),
     celula("Onde", el("a", { id: `onde-${n.pedido_id}`, onclick: (e) => e.stopPropagation(), texto: n.abrigo_nome,

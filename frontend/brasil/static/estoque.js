@@ -5,7 +5,7 @@
 // enche conforme o estoque: pedir (a sugestão já vem escrita) e, ao abrir,
 // contar, mudar o pedido e dizer que está mais urgente. "Outro item" cria um item, que vale aqui na hora.
 // A conta e os textos vêm da API e de itens.js; aqui só se desenha e grava.
-import { el, acao, avisar, toast, data, comUnidade, porNome, seloEstado, NOME_STATUS } from "./cliente.js";
+import { el, acao, avisar, toast, data, comUnidade, porNome, icone, iconeEstado, NOME_STATUS } from "./cliente.js";
 import { PRIORIDADE, textoPedido, situacaoDoEnvio, rotuloChegou, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida,
   avisoSaidasIndisponiveis } from "./pedidos.js";
 import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus,
@@ -81,7 +81,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
         return el("li", {}, [el("a", { class: `grupo-cartao cor-${g.id}`, href: `#${g.id}` }, [
           el("span", { class: "pictogramas" }, (DESENHOS[g.id] || []).map(desenho)),
           el("span", { class: "grupo-nome", texto: g.nome }),
-          r.status ? seloEstado(r.status) : null,
+          iconeEstado(r.status),
           el("span", { class: "item-meta", texto: r.texto }),
           r.contar ? el("span", { class: "grupo-contar", texto: `${r.contar} para contar` }) : null])]);
       }))]);
@@ -210,7 +210,9 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const topo = el("button", { type: "button", class: "item-topo-botao", id: `item-${x.id}`, "aria-expanded": String(aberto),
       onclick: () => { S.aberto = aberto ? null : x.id; S.nota = null; desenhar(); focarItem(x.id); } }, [
       pictogramaDoItem(x, nivel(x)),
-      el("span", { class: "item-topo" }, [el("span", { class: "item-titulo", texto: x.nome }), x.status ? seloEstado(x.status) : null]),
+      el("span", { class: "item-topo" }, [el("span", { class: "item-titulo", texto: x.nome }), el("span", { class: "icones" }, [
+        x.pendente && icone("espera", "Espera a aprovação de um Regional"),
+        (x.status || !soPedido(x)) && iconeEstado(x.status)])]),
       ...[textoEstoque(x), textoCobertura(x), textoContar(x), x.pendente ? "Item novo: espera a aprovação de um Regional" : ""]
         .filter(Boolean).map((t) => el("span", { class: "item-meta", texto: t })),
       barra(x)]);

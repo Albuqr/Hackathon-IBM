@@ -22,7 +22,7 @@ async function entrar(perfil, url) {
 
 test("ONG vê o abrigo sem gestor em destaque, com contagens sem número pequeno", async () => {
   const page = await entrar("ong", "/brasil/ong/abrigos");
-  await page.waitForSelector("#abrigos .selo-alerta");
+  await page.waitForSelector("#abrigos .icone-status.urgente");
   assert.match(await page.textContent("#aviso-sem-gestor"), /1 abrigo sem gestor/);
   const lista = await page.textContent("#abrigos");
   assert.match(lista, /Abrigo da ONG Sem Gestor de Teste/);
@@ -32,7 +32,7 @@ test("ONG vê o abrigo sem gestor em destaque, com contagens sem número pequeno
 
 test("ONG 2 não vê os abrigos da ONG", async () => {
   const page = await entrar("ong2", "/brasil/ong/abrigos");
-  await page.waitForSelector("#abrigos .selo-alerta");
+  await page.waitForSelector("#abrigos .icone-status.urgente");
   const lista = await page.textContent("#abrigos");
   assert.match(lista, /Abrigo da Segunda ONG de Teste/);
   assert.doesNotMatch(lista, /Abrigo da ONG Sem Gestor de Teste|Ginásio Municipal de Teste/);

@@ -1,4 +1,5 @@
 {% extends "brasil/base.html" %}
+{% from "brasil/_icones.html" import icone %}
 {% block titulo %}{{ 'Editar abrigo' if editar else 'Meu abrigo' }} · Crisis Monitor Brasil{% endblock %}
 {% block leaflet %}{% if com_mapa %}{{ super() }}{% endif %}{% endblock %}
 {% block principal %}
@@ -46,7 +47,7 @@
     <section class="abrigo" aria-labelledby="t-abrigo">
       <div class="abrigo-topo">
         <h2 id="t-abrigo">{{ a.nome }}</h2>
-        {% if a.verificado %}<span class="selo verificada">Verificado</span>{% else %}<span class="selo selo-nv">Não verificado</span>{% endif %}
+        {{ icone("ok", "Verificado") if a.verificado else icone("espera", "Não verificado") }}
       </div>
       {% if not a.verificado %}<p class="dica">A busca de pessoas fica restrita a este abrigo até ele ser verificado.</p>{% endif %}
       <p class="item-meta">{{ [endereco, a.municipio, a.uf]|select|join(' · ') }}</p>

@@ -3,7 +3,7 @@
 //   Municípios: malha IBGE neutra, nome no hover.   Pixels: cada crise acende os pixels em volta, pela severidade.
 import { PADRAO, lerFiltros, gravarFiltros, filtrosAtivos, filtrar, numeros, opcoes, ordemDeDesenho,
   raioMarcador, nivel, grupoDe } from "./visao.js";
-import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO } from "./cliente.js";
+import { el, icone, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO } from "./cliente.js";
 import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels } from "./camadas.js";
 
 const CFG = JSON.parse(document.getElementById("br-config").textContent);
@@ -300,7 +300,7 @@ function conteudo(c) {
       el("span", { texto: data(c.visto_em || c.updated_at || c.created_at) }),
     ]),
     el("div", {}, [
-      el("span", { class: nv ? "selo selo-nv" : "selo verificada", texto: rotulo(VERIFICACAO, c.verificacao || "verificada") }),
+      icone(nv ? "espera" : "ok", rotulo(VERIFICACAO, c.verificacao || "verificada"), { tabindex: "0" }),
       linkSeguro(c.link_fonte) ? el("a", { class: "item-meta", href: linkSeguro(c.link_fonte), target: "_blank", rel: "noopener", texto: " fonte ↗" }) : null,
     ]),
     el("div", { class: "pop-assoc" }, [

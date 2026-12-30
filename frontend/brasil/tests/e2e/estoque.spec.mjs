@@ -83,7 +83,7 @@ test("contar a água calcula os dias, e o pedido sai em um toque", async () => {
   await agua.getByLabel("Quanto há agora?").fill("10");
   await agua.getByRole("button", { name: "Salvar" }).click();
   await agua.getByText(/^Dá para 0(,\d)? dia$/).waitFor();
-  assert.equal(await agua.locator(".estado").textContent(), "Urgente");
+  await agua.getByRole("img", { name: "Urgente" }).waitFor();
   const quanto = agua.getByLabel("Quanto pedir?");
   assert.ok(Number(await quanto.inputValue()) > 50, "a sugestão já vem escrita");
   await quanto.fill("50"); // só uma parte
@@ -162,11 +162,11 @@ test("só pedido: precisa, quantos, urgente; e 'Não precisa' limpa", async () =
   await conferirTela(page);
   await b.getByRole("button", { name: "Salvar" }).click();
   await b.getByText("Pedido: 3 pessoas em aberto").waitFor();
-  assert.equal(await b.locator(".estado").textContent(), "Urgente");
+  await b.getByRole("img", { name: "Urgente" }).waitFor();
   await b.getByRole("button", { name: "Não precisa" }).click();
   await b.getByRole("button", { name: "Salvar" }).click();
   await gravou(page, "Bombeiros: não precisa");
-  assert.equal(await b.locator(".estado").count(), 0);
+  assert.equal(await b.locator(".icone-status").count(), 0);
 });
 
 test("'Não usamos aqui' tira o item da frente e 'Voltar a usar' o traz", async () => {

@@ -76,7 +76,7 @@ for (const [nome, viewport] of [["computador", COMPUTADOR], ["celular", CELULAR]
       assert.deepEqual(page.erros, []);
       const ong = await entrar("ong", "/brasil/ong/abrigos", viewport, tema);
       await ong.locator(".ong-grupos").first().waitFor();
-      assert.match(await ong.locator(".ong-grupos li").first().textContent(), /^Sustento: (Urgente|Precisa|OK|Sobrando|sem status)$/);
+      assert.match(await ong.locator(".ong-grupos li [role=img]").first().getAttribute("aria-label"), /^(Urgente|Precisa|OK|Sobrando|Sem status)$/);
       assert.ok(await semRolagemLateral(ong), "a lista da ONG rola de lado");
       await foto(ong, `i-ong-${nome}-${tema}`);
       assert.deepEqual(ong.erros, []);

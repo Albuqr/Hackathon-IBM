@@ -209,7 +209,7 @@ def test_a_pagina_mostra_o_pior_item_os_pedidos_por_estado_e_a_regiao(front, log
     confirmado(cli, api, logar)
     api.respostas[("GET", API_PAGINA)] = (200, RELATORIO)
     html = cli.get(PAGINA).get_data(as_text=True)
-    assert html.count("Água: 1 dia") == 2 and html.count('class="estado precisa"') == 2  # a linha do abrigo e a da região
+    assert html.count("Água: 1 dia") == 2 and html.count('class="icone-status precisa"') == 2  # a linha do abrigo e a da região
     assert html.count("3 abertos") == 2 and html.count("1 aguardando saída") == 2 and "0 recebidos" not in html  # abrigo e total
     assert "1 de 2 abrigos com item Urgente" in html
 

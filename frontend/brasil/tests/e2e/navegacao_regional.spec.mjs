@@ -50,8 +50,7 @@ for (const [nome, viewport] of [["computador", COMPUTADOR], ["celular", CELULAR]
       await foto(page, `v-abrigo-${nome}-${tema}`);
       await ir("Mapa");
       await page.waitForSelector(".leaflet-container .marca-abrigo");
-      const letras = await page.locator(".leaflet-container .marca-abrigo").allTextContents();
-      assert.ok(letras.includes("U") && letras.every((l) => "UPOS?".includes(l)), letras.join());
+      assert.ok(await page.locator(".leaflet-container .marca-status.urgente").count() > 0, "sem abrigo Urgente no mapa");
       assert.ok(await page.locator(".leaflet-container .linha-envio.aguardando").count() > 0, "sem a linha do envio");
       assert.ok(await semRolagemLateral(page), "o mapa rola de lado");
       await foto(page, `v-mapa-${nome}-${tema}`);
@@ -83,11 +82,11 @@ test("a página do abrigo manda pela mesma gaveta e volta com o envio na lista",
 
 test("verificar pede dois toques e o botão some", async () => {
   const page = await entrar("regional", "/brasil/regional/abrigos", COMPUTADOR);
-  await page.locator("a.regional-abrigo", { hasText: "Não verificado" }).first().click();
+  await page.locator("a.regional-abrigo", { has: page.getByRole("img", { name: "Não verificado" }) }).first().click();
   await page.getByRole("button", { name: "Verificar", exact: true }).click();
   await page.getByRole("button", { name: "Confirmar verificação" }).click();
   await toast(page, "verificado");
-  await page.waitForFunction(() => !/Não verificado/.test(document.querySelector("#abrigo").textContent));
+  await page.waitForFunction(() => !document.querySelector("#abrigo [aria-label='Não verificado']"));
   assert.equal(await page.getByRole("button", { name: "Verificar", exact: true }).count(), 0);
 });
 

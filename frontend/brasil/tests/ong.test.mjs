@@ -14,19 +14,17 @@ test("contagem: o rótulo do servidor, sem tentar adivinhar o número", () => {
   assert.equal(textoContagem({ n: 3, rotulo: "menos de 5" }), "menos de 5");  // mesmo que o n venha, o rótulo manda
 });
 
-test("sem gestor é o primeiro selo e o forte", () => {
+test("sem gestor é o primeiro ícone, no vermelho do urgente", () => {
   const selos = selosDoAbrigo(abrigo(1, "A", { sem_gestor: true, sensivel: true, ativo: false }));
-  assert.deepEqual(selos[0], { texto: "Sem gestor", classe: "selo selo-alerta" });
-  assert.deepEqual(selos.map((s) => s.texto), ["Sem gestor", "Não verificado", "Proteção", "Inativo", "Criado pela ONG"]);
-  const ok = selosDoAbrigo(abrigo(2, "B", { verificado: true, relacao: "trazido" }));
-  assert.deepEqual(ok.map((s) => s.texto), ["Verificado", "Entrou na ONG"]);
-  assert.ok(!ok.some((s) => s.classe.includes("alerta")));
+  assert.deepEqual(selos.map((s) => [s.texto, s.tipo]),
+    [["Sem gestor", "urgente"], ["Não verificado", "espera"], ["Proteção", "protegido"], ["Inativo", "encerrado"]]);
+  assert.deepEqual(selosDoAbrigo(abrigo(2, "B", { verificado: true })), [{ texto: "Verificado", tipo: "ok" }]);
 });
 
-test("os quatro grupos trazem o nome do status por escrito", () => {
+test("os quatro grupos, na ordem, com o status de cada um", () => {
   const grupos = { sustento: "urgente", profissionais: null, energia_mobilidade: "ok", estrutura_ativos: "sobrando" };
-  assert.deepEqual(gruposDoAbrigo(abrigo(1, "A", { grupos })).map((g) => g.texto),
-    ["Sustento: Urgente", "Profissionais: sem status", "Energia e Mobilidade: OK", "Estrutura e Ativos: Sobrando"]);
+  assert.deepEqual(gruposDoAbrigo(abrigo(1, "A", { grupos })).map((g) => [g.nome, g.status]),
+    [["Sustento", "urgente"], ["Profissionais", null], ["Energia e Mobilidade", "ok"], ["Estrutura e Ativos", "sobrando"]]);
 });
 
 test("o aviso do topo conta os abrigos sem gestor", () => {

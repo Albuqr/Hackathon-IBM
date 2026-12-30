@@ -1,9 +1,10 @@
 {% extends "brasil/base.html" %}
+{% from "brasil/_icones.html" import icone %}
 {% set grupos = [("sustento", "Sustento"), ("profissionais", "Profissionais"), ("energia_mobilidade", "Energia e Mobilidade"), ("estrutura_ativos", "Estrutura e Ativos")] %}
 {% set status = {"urgente": "Urgente", "precisa": "Precisa", "ok": "OK", "sobrando": "Sobrando"} %}
 {% set pedidos = [("abertos", "aberto", "abertos"), ("escalados", "escalado", "escalados"), ("aguardando_saida", "aguardando saída", "aguardando saída"), ("a_caminho", "a caminho", "a caminho"), ("recebidos", "recebido", "recebidos")] %}
 {% macro sem_valor(leitura) %}<span class="vazio"><span aria-hidden="true">—</span><span class="so-leitor">{{ leitura }}</span></span>{% endmacro %}
-{% macro pior(p) %}{% if p.status %}<span class="estado {{ p.status }}">{{ status[p.status] }}</span> {% endif %}<span class="pior">{{ p.texto }}</span>{% endmacro %}
+{% macro pior(p) %}{% if p.status %}{{ icone(p.status, status[p.status]) }} {% endif %}<span class="pior">{{ p.texto }}</span>{% endmacro %}
 {% macro pessoas(x) %}<td role="cell" data-coluna="Pessoas">{% if x.capacidade is none %}{{ sem_valor("não se aplica") }}{% else %}{{ x.pessoas }} de {{ x.capacidade }} vagas{% endif %}</td>{% endmacro %}
 {% macro dos_pedidos(x) %}<td role="cell" data-coluna="Pedidos"><span>{% for p, um, varios in pedidos if x.pedidos[p] %}<span class="pedidos-estado">{{ x.pedidos[p] }} {{ um if x.pedidos[p] == 1 else varios }}</span>{% else %}{{ sem_valor("nenhum pedido") }}{% endfor %}</span></td>{% endmacro %}
 {% macro dia(nome, rotulo) %}<label class="rotulo">{{ rotulo }} <input type="date" name="{{ nome }}" value="{{ periodo[nome] }}"{% if erro %} aria-invalid="true" aria-describedby="relatorio-erro"{% endif %}></label>{% endmacro %}
