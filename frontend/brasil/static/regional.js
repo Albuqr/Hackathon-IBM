@@ -1,7 +1,8 @@
 // Dash Brasil — Gestor Regional (ADR 0011): as listas de abrigos e centros que ele vê, o mapa da cobertura e a escolha dos
 // municípios; e `telaViva`, a atualização a cada minuto que as telas dele dividem. A API decide quem vê o quê; aqui só se
 // desenha. Pessoas só em contagem, nunca nomes.
-import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, porNome } from "./cliente.js";
+import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, porNome, comUnidade, NOME_STATUS } from "./cliente.js";
+import { ESTADO } from "./pedidos.js";
 import { criarAtualizador } from "./atualizacao.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
@@ -36,9 +37,29 @@ export function juntarLugares(atuais, novos, ordenar = (lista) => [...lista].sor
   return [...atuais.filter((x) => porId.has(x.id)).map((x) => porId.get(x.id)), ...ordenar(novos.filter((x) => !tinha.has(x.id)))];
 }
 
-// Pontos para o mapa, só dos abrigos com local.
-export const marcasAbrigos = (abrigos) =>
-  abrigos.filter((a) => a.lat != null && a.lon != null).map((a) => ({ id: a.id, lat: a.lat, lon: a.lon, rotulo: a.nome, verificado: a.verificado }));
+const temLocal = (a) => a.lat != null && a.lon != null;
+const LETRA = { urgente: "U", precisa: "P", ok: "O", sobrando: "S" };
+
+// Pontos para o mapa, só dos abrigos com local: a cor e a letra são do pior item, e o rótulo diz os dois por escrito.
+export const marcasAbrigos = (abrigos) => abrigos.filter(temLocal).map((a) => ({ id: a.id, lat: a.lat, lon: a.lon, status: a.status,
+  letra: LETRA[a.status] ?? "?", verificado: a.verificado,
+  rotulo: [a.nome, NOME_STATUS[a.status] ?? "Sem status", !a.verificado && "não verificado"].filter(Boolean).join(" · ") }));
+
+// Uma linha por par de lugares que o Regional vê, com os envios dele; tracejada enquanto nenhum saiu. Sem uma das pontas, o
+// envio fica só na lista (a API não diz de onde ele vem).
+export function linhasDosEnvios(envios, lugares) {
+  const porId = new Map(lugares.filter(temLocal).map((x) => [x.id, x])), linhas = new Map();
+  for (const p of envios) {
+    const [de, para] = [porId.get(p.fonte_abrigo_id), porId.get(p.abrigo_id)];
+    if (!de || !para) continue;
+    const chave = `${de.id}-${para.id}`;
+    if (!linhas.has(chave)) linhas.set(chave, { pontos: [[de.lat, de.lon], [para.lat, para.lon]], titulo: `${de.nome} → ${para.nome}`, saiu: false, envios: [] });
+    const linha = linhas.get(chave);
+    linha.saiu ||= p.estado === "a_caminho";
+    linha.envios.push(`${comUnidade(p.quantidade, p.unidade)} de ${p.item_nome}: ${ESTADO[p.estado].toLowerCase()}`);
+  }
+  return [...linhas.values()];
+}
 
 // Lista de municípios cobertos: incluir sem repetir (em ordem de nome), tirar pelo id.
 export const incluirMunicipio = (lista, m) => (lista.some((x) => x.id === m.id) ? lista : [...lista, m].sort(porNome));
@@ -203,15 +224,18 @@ export function iniciarLista(raiz, { msg, centros, municipiosUrl }) {
 // ---------- mapa ----------
 
 export async function iniciarMapa(caixa, { msg }) {
-  const [marcar, r] = await Promise.all([montarMapa(caixa), acao("painel_regional")]);
-  if (!r.ok) avisar(msg, r.erro); else marcar?.(r.dados.abrigos, r.dados.centros);
+  const [marcar, painel, envios] = await Promise.all([montarMapa(caixa), acao("painel_regional"), acao("envios_regional")]);
+  const falhou = [painel, envios].find((r) => !r.ok);
+  if (falhou) avisar(msg, falhou.erro);
+  if (painel.ok) marcar?.(painel.dados.abrigos, painel.dados.centros, envios.ok ? envios.dados : []);
 }
 
-const iconeAbrigo = (verificado) => L.divIcon({ className: verificado ? "marca-abrigo" : "marca-abrigo nv", iconSize: [22, 22] });
+const iconeAbrigo = (m) => L.divIcon({ className: `marca-abrigo marca-status ${m.status ?? "sem-status"}${m.verificado ? "" : " nv"}`,
+  html: m.letra, iconSize: [30, 30] });
 
 const iconeCentro = () => L.divIcon({ className: "marca-centro", iconSize: [22, 22] });
 
-// Devolve a função que põe no mapa os abrigos e centros; tocar num deles abre a página dele. Sem mapa, nada.
+// Devolve a função que põe no mapa os abrigos, os centros e os envios; tocar num lugar abre a página dele. Sem mapa, nada.
 async function montarMapa(caixa) {
   const r = await acao("mapa_regional");
   if (!r.ok || !window.L || !r.dados.limites) {
@@ -231,12 +255,19 @@ async function montarMapa(caixa) {
     mun.setStyle(() => estiloMun(cores));
     ufs.setStyle({ color: cores.uf });
   });
-  return (abrigos, centros) => {
-    const pontos = [...marcasAbrigos(abrigos).map((m) => [m, iconeAbrigo(m.verificado), `/brasil/regional/abrigos/${m.id}`]),
+  return (abrigos, centros, envios) => {
+    for (const x of linhasDosEnvios(envios, [...abrigos, ...centros])) {
+      const dica = el("span", {}, [el("b", { texto: x.titulo }), ...x.envios.map((t) => el("span", { class: "linha-envio-texto", texto: t }))]);
+      // a faixa larga e transparente é a que o dedo acerta
+      L.polyline(x.pontos, { className: x.saiu ? "linha-envio" : "linha-envio aguardando", weight: 4, interactive: false }).addTo(mapa);
+      L.polyline(x.pontos, { opacity: 0, weight: 24 }).bindTooltip(dica, { sticky: true }).addTo(mapa);
+    }
+    const pontos = [...marcasAbrigos(abrigos).map((m) => [m, iconeAbrigo(m), `/brasil/regional/abrigos/${m.id}`]),
       ...centros.map((c) => [{ ...c, rotulo: `Centro de distribuição: ${c.nome}` }, iconeCentro(), `/brasil/centros/${c.id}/estoque`])];
     for (const [m, icon, url] of pontos) {
       L.marker([m.lat, m.lon], { icon, title: m.rotulo, alt: m.rotulo }).bindTooltip(textoSeguro(m.rotulo), { direction: "top", offset: [0, -8] })
-        .on("click", () => { location.href = url; }).addTo(mapa);
+        .on("click", () => { location.href = url; })
+        .on("keydown", (e) => { if (e.originalEvent.key === "Enter") location.href = url; }).addTo(mapa);  // o Leaflet só dá foco ao marcador
     }
   };
 }

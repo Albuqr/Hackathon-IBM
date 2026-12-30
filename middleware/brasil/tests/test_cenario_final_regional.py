@@ -144,7 +144,7 @@ def test_cenario_final_do_regional_pela_api(api):
     csv = ok("GET", "regional/relatorio.csv", ids["regional"])
     assert csv.headers["content-type"].startswith("text/csv") and csv.content.startswith(b"\xef\xbb\xbf")
     linhas = csv.content[3:].decode("utf-8").splitlines()
-    assert linhas[0].startswith("Tipo;Nome;") and ";Total;" in linhas[-1]
+    assert linhas[0].startswith("Tipo;Nome;") and ";Total;" in linhas[-2] and "Região: " in linhas[-1]
     assert any("Abrigo do Cenário Fictício" in x for x in linhas) and any(CENTRO in x for x in linhas)
     assert "Joana" not in csv.text and "Carlos" not in csv.text
     assert ok("GET", "regional/relatorio", ids["regional"]).json()["totais"]["pedidos"]["a_caminho"] >= 2

@@ -12,17 +12,18 @@ import pytest
 
 PAGINA, ARQUIVO = "/brasil/regional/relatorio", "/brasil/regional/relatorio.csv"
 API_PAGINA, API_ARQUIVO = "/regional/relatorio", "/regional/relatorio.csv"
-GRUPOS = {g: {"urgente": 0, "precisa": 0} for g in ("sustento", "profissionais", "energia_mobilidade", "estrutura_ativos")}
+GRUPOS = dict.fromkeys(("sustento", "profissionais", "energia_mobilidade", "estrutura_ativos"))
+SEM_PEDIDOS = dict.fromkeys(("abertos", "escalados", "aguardando_saida", "a_caminho", "recebidos"), 0)
 RELATORIO = {
     "periodo": {"de": "2026-12-10", "ate": "2026-12-16"},
     "lugares": [
         {"id": 5, "tipo": "abrigo", "nome": "Ginásio Fictício", "municipio": "Porto Alegre", "uf": "RS", "ativo": True,
-         "pessoas": 5, "capacidade": 60, "grupos": {**GRUPOS, "sustento": {"urgente": 2, "precisa": 1}},
-         "pedidos": {"abertos": 3, "a_caminho": 1, "recebidos": 1}},
+         "pessoas": 5, "capacidade": 60, "grupos": {**GRUPOS, "sustento": {"status": "precisa", "texto": "Água: 1 dia"}},
+         "pedidos": {**SEM_PEDIDOS, "abertos": 3, "aguardando_saida": 1}},
         {"id": 9, "tipo": "centro", "nome": "Centro Fictício Norte", "municipio": "Porto Alegre", "uf": "RS", "ativo": True,
-         "pessoas": None, "capacidade": None, "grupos": GRUPOS, "pedidos": {"abertos": 0, "a_caminho": 0, "recebidos": 0}}],
-    "totais": {"pessoas": 5, "capacidade": 60, "grupos": {**GRUPOS, "sustento": {"urgente": 2, "precisa": 1}},
-               "pedidos": {"abertos": 3, "a_caminho": 1, "recebidos": 1}}}
+         "pessoas": None, "capacidade": None, "grupos": GRUPOS, "pedidos": SEM_PEDIDOS}],
+    "totais": {"pessoas": 5, "capacidade": 60, "pedidos": {**SEM_PEDIDOS, "abertos": 3, "aguardando_saida": 1}},
+    "regiao": {"abrigos": 2, "urgentes": 1, "pior": {"status": "precisa", "texto": "Água: 1 dia", "abrigo": "Ginásio Fictício"}}}
 CSV = "﻿Tipo;Nome\r\nabrigo;Ginásio Fictício\r\n".encode()
 CABECALHOS_DO_CSV = {"Content-Type": "text/csv; charset=utf-8",
                      "Content-Disposition": "attachment; filename=relatorio-regional-2026-12-01-2026-12-07.csv"}
@@ -203,13 +204,19 @@ def test_status_do_regional_pendente_nao_tem_o_link_do_relatorio(front, logar):
     assert "relatorio" not in cli.get("/brasil/regional").get_data(as_text=True)
 
 
-@pytest.mark.parametrize("urgente, precisa, textos", [
-    (1, 1, ["1 item urgente", "1 item que precisa"]), (2, 3, ["2 itens urgentes", "3 itens que precisam"])])
-def test_itens_em_falta_concordam_com_o_numero(front, logar, urgente, precisa, textos):
+def test_a_pagina_mostra_o_pior_item_os_pedidos_por_estado_e_a_regiao(front, logar):
     cli, api = front
     confirmado(cli, api, logar)
-    grupos = {**GRUPOS, "sustento": {"urgente": urgente, "precisa": precisa}}
-    lugar = {**RELATORIO["lugares"][0], "grupos": grupos}
-    api.respostas[("GET", API_PAGINA)] = (200, {**RELATORIO, "lugares": [lugar], "totais": {**RELATORIO["totais"], "grupos": grupos}})
+    api.respostas[("GET", API_PAGINA)] = (200, RELATORIO)
     html = cli.get(PAGINA).get_data(as_text=True)
-    assert all(html.count(t) == 2 for t in textos)  # a linha do abrigo e a do total
+    assert html.count("Água: 1 dia") == 2 and html.count('class="estado precisa"') == 2  # a linha do abrigo e a da região
+    assert html.count("3 abertos") == 2 and html.count("1 aguardando saída") == 2 and "0 recebidos" not in html  # abrigo e total
+    assert "1 de 2 abrigos com item Urgente" in html
+
+
+def test_a_regiao_sem_falta_diz_isso(front, logar):
+    cli, api = front
+    confirmado(cli, api, logar)
+    api.respostas[("GET", API_PAGINA)] = (200, {**RELATORIO, "regiao": {"abrigos": 1, "urgentes": 0, "pior": None}})
+    html = cli.get(PAGINA).get_data(as_text=True)
+    assert "0 de 1 abrigo com item Urgente" in html and "Nenhum item em falta." in html

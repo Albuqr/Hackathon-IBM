@@ -8,7 +8,7 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from .abrigados import _em_utc
-from .necessidade import Estadia, Regra, calcular, consumo_dia, estimar, excedente, pior, um_decimal
+from .necessidade import GRAVIDADE, Estadia, Regra, calcular, consumo_dia, estimar, excedente, pior, um_decimal
 
 MARGEM_PADRAO = 0.2
 PRECISA = ("urgente", "precisa")
@@ -142,6 +142,11 @@ def cobertura(c: dict) -> str | None:
         return "mais de 7 dias"
     dias = math.floor(c["dias"])
     return "menos de 1 dia" if not dias else f"{dias} {'dia' if dias == 1 else 'dias'}"
+
+
+def pior_status(itens: list[dict]) -> str | None:
+    """O status do lugar no mapa: o do pior item; None quando nenhum tem status."""
+    return min((c["status"] for c in itens if c["status"]), key=GRAVIDADE.index, default=None)
 
 
 def por_lugar(conn, lugares, em: datetime, usados: bool = True, quem: int | None = None,
