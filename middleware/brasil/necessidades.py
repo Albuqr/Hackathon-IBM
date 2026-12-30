@@ -87,7 +87,8 @@ def listar(conn, lugares: list[dict], itens: dict[int, list[dict]], agora: datet
                     if (f["abrigo_id"], f["item_id"]) == (p["abrigo_id"], p["item_id"]) and p["criado_em"] <= f["criado_em"]}
         origens, em_aberto = sugerir(p["quantidade"], _origens(destino, p["item_id"], cedem.get(p["item_id"], []), fora))
         saida.append({"pedido_id": p["id"], "abrigo_id": destino["id"], "abrigo_nome": destino["nome"],
-                      "item_id": c["id"], "item_nome": c["nome"], "unidade": c["unidade"], "tipo_item": c["tipo_item"],
+                      "item_id": c["id"], "item_nome": c["nome"], "grupo": c["grupo"], "unidade": c["unidade"],
+                      "tipo_item": c["tipo_item"],
                       "status": c["status"], "quantidade": p["quantidade"], "estado": p["estado"], "pessoas": _afetadas(c),
                       "criado_em": p["criado_em"], "nao_saiu": sorted(nao_saiu), "origens": origens, "em_aberto": em_aberto})
     return sorted(saida, key=lambda n: (GRAVIDADE.index(n["status"]) if n["status"] else len(GRAVIDADE), not n["nao_saiu"],

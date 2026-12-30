@@ -214,7 +214,7 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
 }
 
 // "Cancelar envio" (ADR 0014): a caixa pede o motivo, e só o segundo toque cancela.
-function cancelarEnvio(p, { depois, mudou, limparMudou }) {
+export function cancelarEnvio(p, { depois, mudou, limparMudou }) {
   const motivo = el("textarea", { rows: "2", maxlength: "500" });
   const doAbrigo = `${p.item_nome} para ${p.abrigo_nome}`;
   const { botao, caixa } = comConfirmacao({ rotulo: "Cancelar envio", desistir: "Voltar",
@@ -416,50 +416,58 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
   acao("pedidos_regional").then(mostrarPedidos);
   const atualizador = atualizacao ? atualizarSozinho() : null;
 
-  // A cada minuto com a aba visível, e no botão "Atualizar". Sem novidade, nada é redesenhado. Com um formulário aberto
-  // nada recarrega, para não apagar o que a pessoa digitou (o botão diz isso); aberto enquanto a resposta vinha, ou com
-  // uma ação feita nesse meio-tempo, a resposta é descartada.
+  // Com um formulário aberto nada recarrega, para não apagar o que a pessoa digitou; aberto enquanto a resposta vinha, ou
+  // com uma ação feita nesse meio-tempo, a resposta é descartada.
   function atualizarSozinho() {
-    const { linha, texto, aviso, botao, entrar } = atualizacao;
-    let pediu = false;  // a última recarga foi pelo botão: só nela o leitor de tela ouve que deu certo
     const coluna = raiz.closest(".regional-coluna");
     const ocupado = () => Boolean(coluna.querySelector("form, .regional-confirmar:not([hidden]), .pedido-mudou:focus"));
     let visto = "";
-    const atualizador = criarAtualizador({ ocupado, visivel: () => document.visibilityState === "visible", agora: () => Date.now(),
-      recarregar: async (pedida) => {
-        pediu = pedida;
-        const antes = versao;
-        const [rp, rpa] = await buscar();
-        if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
-        if (versao !== antes || ocupado()) { pediu = false; return "adiado"; }
-        if (!rp.ok || !rpa.ok) return "falhou";
-        const chegou = JSON.stringify([versao, rp.dados, rpa.dados]);
-        if (chegou !== visto) semPular(() => { mostrarPainel(rpa.dados); mostrarPedidos(rp); });
-        visto = chegou;
-        return "ok";
-      },
-      mudou: () => pintar() });
-    function pintar() {
-      const e = atualizador.estado();
-      texto.textContent = e.texto;
-      const anuncio = e.parado || e.falhou ? e.texto.replace(/^Atualizado[^.]*\. /, "")
-        : pediu && !e.carregando ? "Painel atualizado" : "";
-      if (aviso.textContent !== anuncio) aviso.textContent = anuncio;
-      botao.textContent = pediu && e.carregando ? "Atualizando…" : "Atualizar";
-      linha.classList.toggle("presa", e.parado || e.falhou);
-      entrar.hidden = !e.parado;
-      if (e.parado && document.activeElement === botao) entrar.focus();
-      botao.hidden = e.parado;
-    }
-    botao.addEventListener("click", () => {
-      if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); return; }
-      pediu = true;
-      atualizador.jaAgora();
-    });
-    document.addEventListener("visibilitychange", () => { atualizador.voltou(); pintar(); });
-    setInterval(() => { atualizador.passou(); pintar(); }, 5000);
-    return atualizador;
+    return ligarAtualizacao(atualizacao, { ocupado, recarregar: async () => {
+      const antes = versao;
+      const [rp, rpa] = await buscar();
+      if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
+      if (versao !== antes || ocupado()) return "adiado";
+      if (!rp.ok || !rpa.ok) return "falhou";
+      const chegou = JSON.stringify([versao, rp.dados, rpa.dados]);
+      if (chegou !== visto) semPular(() => { mostrarPainel(rpa.dados); mostrarPedidos(rp); });
+      visto = chegou;
+      return "ok";
+    } });
   }
+}
+
+// A linha "Atualizado há…": recarrega a cada minuto com a aba visível, e no botão "Atualizar". Com a tela ocupada nada
+// recarrega (o botão diz isso). recarregar() → "ok", "falhou", "sair" ou "adiado", como em criarAtualizador.
+export function ligarAtualizacao({ linha, texto, aviso, botao, entrar }, { ocupado, recarregar }) {
+  let pediu = false;  // a última recarga foi pelo botão: só nela o leitor de tela ouve que deu certo
+  const atualizador = criarAtualizador({ ocupado, visivel: () => document.visibilityState === "visible", agora: () => Date.now(),
+    recarregar: async (pedida) => {
+      pediu = pedida;
+      const resultado = await recarregar();
+      if (resultado === "adiado") pediu = false;
+      return resultado;
+    },
+    mudou: () => pintar() });
+  function pintar() {
+    const e = atualizador.estado();
+    texto.textContent = e.texto;
+    const anuncio = e.parado || e.falhou ? e.texto.replace(/^Atualizado[^.]*\. /, "")
+      : pediu && !e.carregando ? "Painel atualizado" : "";
+    if (aviso.textContent !== anuncio) aviso.textContent = anuncio;
+    botao.textContent = pediu && e.carregando ? "Atualizando…" : "Atualizar";
+    linha.classList.toggle("presa", e.parado || e.falhou);
+    entrar.hidden = !e.parado;
+    if (e.parado && document.activeElement === botao) entrar.focus();
+    botao.hidden = e.parado;
+  }
+  botao.addEventListener("click", () => {
+    if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); return; }
+    pediu = true;
+    atualizador.jaAgora();
+  });
+  document.addEventListener("visibilitychange", () => { atualizador.voltou(); pintar(); });
+  setInterval(() => { atualizador.passou(); pintar(); }, 5000);
+  return atualizador;
 }
 
 const iconeAbrigo = (verificado) => L.divIcon({ className: verificado ? "marca-abrigo" : "marca-abrigo nv", iconSize: [22, 22] });

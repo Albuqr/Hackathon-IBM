@@ -92,6 +92,10 @@ def test_acoes_do_regional_na_politica():
                            "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar"),
                            "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar"),
                            "pedido_cancelar": ("POST", "/regional/pedidos/{pedido_id}/cancelar"),
+                           "necessidades_regional": ("GET", "/regional/necessidades"),
+                           "envios_regional": ("GET", "/regional/envios"),
+                           "regional_contar": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem"),
+                           "regional_pedir": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido"),
                            "buscar_pessoas_regional": ("POST", "/regional/busca"),
                            "painel_regional": ("GET", "/regional/painel"), **COMPARTILHADAS}
     for nome in do_regional.keys() - {"crises"} - COMPARTILHADAS.keys():
@@ -387,6 +391,21 @@ def test_paginas_do_centro_do_regional_pendente_voltam_ao_status_sem_chamar_mais
 
 
 # ── busca de pessoas pelo Regional (ADR 0017) ────────────────────────
+def test_necessidades_so_para_o_regional_confirmado(front, logar):
+    """A página não embute nada: a lista vem pela ação, com a identidade da sessão."""
+    cli, api = front
+    assert cli.get("/brasil/regional/necessidades").status_code == 302  # sem login
+    logar(cli, "gestor_abrigo", uid=20)
+    assert cli.get("/brasil/regional/necessidades").status_code in (302, 403)
+    logar(cli, "gestor_regional", uid=21)
+    api.respostas[("GET", "/regional/eu")] = (200, {"status": "pendente"})
+    r = cli.get("/brasil/regional/necessidades")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/regional")
+    confirmado(cli, api, logar)
+    html = cli.get("/brasil/regional/necessidades").get_data(as_text=True)
+    assert "iniciarNecessidades" in html
+
+
 PAGINA_BUSCA = "/brasil/regional/busca"
 
 

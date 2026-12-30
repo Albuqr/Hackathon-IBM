@@ -99,6 +99,11 @@ POLITICA: dict[str, Regra] = {
     "pedido_enviar": Regra("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
     "pedido_escalar": Regra("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
     "pedido_cancelar": Regra("POST", "/regional/pedidos/{pedido_id}/cancelar", ("gestor_regional",)),
+    # necessidades (ADR 0021): a lista com as origens sugeridas, e contar e pedir onde o gestor não conta
+    "necessidades_regional": Regra("GET", "/regional/necessidades", ("gestor_regional",)),
+    "envios_regional": Regra("GET", "/regional/envios", ("gestor_regional",)),
+    "regional_contar": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem", ("gestor_regional",)),
+    "regional_pedir": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido", ("gestor_regional",)),
     # busca de pessoas por nome (ADR 0017): o nome vai no corpo do POST, nunca na URL
     "buscar_pessoas_regional": Regra("POST", "/regional/busca", ("gestor_regional",)),
     # a origem confirma a saída (ADR 0020); os avisos são a faixa no topo da tela dela
