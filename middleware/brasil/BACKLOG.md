@@ -9,13 +9,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** o cliente, sob a LGPD. **Bloqueia carregar qualquer dado real**; até lá só os dados
   fictícios da semente (`semear_teste.py`).
 
-## 2. Curadoria de quase-duplicados na lista compartilhada de itens
-- **O quê:** um jeito de unir ou renomear itens quase iguais ("agua" e "Água mineral") na lista `itens`, mantendo o
-  estoque dos abrigos apontando para o item certo.
-- **Por quê:** a lista cresce com itens criados por qualquer gestor; o agente `itens_duplicados` só sinaliza e nunca une
-  (ADR 0007), então quase-duplicados podem se acumular e atrapalhar a soma por item.
-- **Quem decide / o que destrava:** o João, ao definir quem faz a curadoria (papel novo ou admin) e como unir sem perder
-  dados de outro abrigo. Adiado por decisão do João (2026-11-23).
+## 2. Curadoria de quase-duplicados na lista compartilhada de itens (feito)
+- Feito na ADR 0022: um Regional confirmado aprova o item novo ou o junta a um que já existe, levando o estoque e os pedidos.
 
 ## 3. Ligar o CSRF em modo de bloqueio (bloqueia deploy)
 - **O quê:** ligar `CSRF_MODE=enforce`. Antes, todo formulário leva `{% csrf_token %}` (hoje só
@@ -217,3 +212,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **O quê:** no cartão do item, a barra mostra só o estoque. O que está a caminho apareceria como um trecho mais claro.
 - **Por quê:** o gestor vê de relance se o que já vem resolve a falta. Pedido pelo João (2026-12-28).
 - **Quem decide / o que destrava:** nada. Não bloqueia deploy.
+
+## 35. Corrigir um item depois de aprovado
+- **O quê:** uma tela para mudar o nome, o grupo, o tipo ou o consumo de um item já aprovado, e para juntar dois aprovados.
+- **Por quê:** hoje a decisão do Regional não tem volta pela tela (ADR 0022). O abrigo só muda o próprio consumo, em "Taxas".
+- **Quem decide / o que destrava:** o João, depois do teste com o cliente. Não bloqueia deploy.

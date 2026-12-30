@@ -44,12 +44,11 @@ registra a saída e busca por nome sem acento. A busca parte do abrigo: se ele e
 abrigos; senão só para ele (ADR 0009); CPF só de gente dos próprios abrigos. Voluntário, ONG e admin nunca veem pessoas (403).
 API em `middleware/brasil/abrigados.py` (`/brasil/abrigos/{id}/chegadas|pessoas|lotacao|busca`, `/brasil/abrigados...`).
 
-### Estoque do abrigo (ADR 0007)
-Em `/brasil/abrigo/<id>/estoque` o gestor vê o que precisa agora, procura o item ("Que item?", sugestões ao digitar) e marca
-Urgente/Precisa/OK/Sobrando com a quantidade aproximada. Se o item não existe, cria com grupo e unidade, e ele passa a valer para
-todos os abrigos. Profissionais e veículos são só pedidos (Urgente/Precisa com quantos precisa). Nome parecido com um item que
-existe aparece como "Possível duplicado de: …" (agente `itens_duplicados`, regra no provedor `local`); nada é unido sozinho.
-API em `middleware/brasil/estoque.py` (`/brasil/itens...`, `/brasil/abrigos/{id}/estoque...`).
+### Estoque do abrigo (ADRs 0019, 0020 e 0022)
+Em `/brasil/abrigo/<id>/estoque` o gestor escolhe um dos quatro grupos, conta o que tem e pede o que falta. O status sai do
+cálculo, com o consumo por pessoa; o gestor pode marcar que está mais urgente. Profissionais e veículos são só pedidos. A origem
+confirma "Saiu" e o destino confirma "Chegou". Item novo vale só no abrigo que o criou, até um Regional aprovar ou juntar a outro.
+API em `middleware/brasil/estoque.py`, `estoque_calculado.py`, `pedidos.py` e `itens_novos.py`.
 
 ## Rodar local
 ```bash
