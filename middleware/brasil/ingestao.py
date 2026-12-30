@@ -23,6 +23,8 @@ FONTES_GLOBAIS = ("usgs", "gdacs", "eonet", "reliefweb", "gdelt")
 # Saem do mapa pela data do evento; as outras, quando somem da coleta seguinte (_expirar_ausentes).
 EXPIRAM_POR_DATA = ("inpe", "inmet", "noticias", "defesacivil", "emergencias", "secas", "infodengue", "sismos")
 
+RSS, EXTRAS = "rss-", ("rss-", "geo-")  # começo do nome das fontes acrescentadas pelo admin (fontes.py, ADR 0028)
+
 QUEIMADA_SEM_FOCO = timedelta(hours=48)
 
 log = logging.getLogger("crisis.brasil.ingestao")
@@ -108,7 +110,7 @@ def _gravar(conn, ev: dict, cod, uf, agora: datetime) -> str:
                          (ev["id"],)).fetchone()
     if atual and atual["source"] != ev["source"]:
         return "fonte_divergente"
-    if atual and atual["source"] == "noticias" and atual["verificacao"] != "nao_verificada":
+    if atual and (atual["source"] == "noticias" or atual["source"].startswith(EXTRAS)) and atual["verificacao"] != "nao_verificada":
         expira = iso(visto + noticias.VALIDADE) if atual["verificacao"] == "verificada" else None
         conn.execute("UPDATE crises SET visto_em=?, expira_em=COALESCE(?, expira_em) WHERE id=?",
                      (iso(visto), expira, ev["id"]))
@@ -170,7 +172,9 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
     """Coleta e grava. expirar_ausentes=False (ingestão externa): só grava e atualiza, sem tirar do mapa as crises
     que não vieram; um envio parcial não apaga as outras crises da fonte."""
     agora = agora or datetime.now(timezone.utc)
-    fontes = fontes or fontes_padrao()
+    if fontes is None:
+        from .fontes import ligadas  # import tardio: fontes.py usa este módulo
+        fontes = ligadas(cfg, fontes_padrao())
     m = malha.carregar()
     inicio = time.monotonic()
     relatorio = {"fontes": {}, "gravadas": 0, "sem_municipio": 0, "fonte_divergente": 0}
@@ -201,7 +205,7 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                 ev.setdefault("source", nome)
                 cod = _municipio(ev, m)
                 if cod is None:
-                    if nome in FONTES_GLOBAIS:
+                    if nome in FONTES_GLOBAIS or nome.startswith(EXTRAS):
                         continue  # FR-020: fora do Brasil
                     relatorio["sem_municipio"] += 1
                 info = m.info(cod) if cod else None
@@ -210,7 +214,7 @@ def executar(cfg: Config, fontes: dict | None = None, agora: datetime | None = N
                     divergentes += 1
                     continue
                 ids.add(ev["id"])
-            if expirar_ausentes and nome not in EXPIRAM_POR_DATA:
+            if expirar_ausentes and nome not in EXPIRAM_POR_DATA and not nome.startswith(RSS):
                 _expirar_ausentes(conn, ev_fonte(nome, eventos), ids, agora)
             conn.execute(
                 """INSERT INTO fontes_status (fonte, ok, eventos, erro, tentativa_em, ultimo_ok_em) VALUES (?,1,?,NULL,?,?)
@@ -242,9 +246,11 @@ def ev_fonte(nome: str, eventos: list) -> str:
 
 
 def status(cfg: Config) -> list[dict]:
+    """A última coleta das fontes ativas."""
     conn = db.conectar(cfg)
     try:
-        return [dict(r) for r in conn.execute("SELECT * FROM fontes_status ORDER BY fonte")]
+        return [dict(r) for r in conn.execute("""SELECT * FROM fontes_status WHERE fonte NOT IN
+                                                   (SELECT fonte FROM fontes_config WHERE estado != 'ativa') ORDER BY fonte""")]
     finally:
         conn.close()
 
@@ -256,8 +262,9 @@ def crises_ativas(cfg: Config, agora: datetime | None = None) -> list[dict]:
         linhas = conn.execute(
             """SELECT c.*, COUNT(a.id) AS inscritos,
                       COALESCE(SUM(a.role='volunteer'), 0) AS voluntarios,
-                      (SELECT COUNT(DISTINCT org_id) FROM campaigns WHERE crisis_id=c.id AND status='active') AS ongs
-               FROM crises c LEFT JOIN crisis_associations a ON a.crisis_id=c.id
+                      (SELECT COUNT(DISTINCT org_id) FROM campaigns WHERE crisis_id=c.id AND status='active') AS ongs,
+                      (SELECT nome FROM fontes_config WHERE fonte=c.source) AS fonte_nome  -- só a fonte acrescentada tem
+               FROM vista_crises c LEFT JOIN crisis_associations a ON a.crisis_id=c.id
                WHERE (c.expira_em IS NULL OR c.expira_em > ?) AND c.verificacao != 'descartada'
                GROUP BY c.id ORDER BY c.severity DESC""",
             (iso(agora),),

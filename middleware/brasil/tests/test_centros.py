@@ -748,6 +748,8 @@ NAO_DEVOLVEM_LUGAR = {
     ("GET", "/brasil/usuarios/{uid}"), ("GET", "/brasil/crises"), ("POST", "/brasil/crises/{crisis_id}/inscrever"),
     ("POST", "/brasil/crises/{crisis_id}/cancelar"), ("GET", "/brasil/usuarios/{uid}/inscricoes"),
     ("GET", "/brasil/ingestao/status"),
+    ("GET", "/brasil/admin/fontes"), ("POST", "/brasil/admin/fontes"), ("POST", "/brasil/admin/fontes/previa"),  # ADR 0028
+    ("POST", "/brasil/admin/fontes/{fonte}/testar"),
     # ONG (ADR 0014): município de um ponto, convites de gestão, itens e pedidos da ONG; nenhum lê `vista_lugares`
     ("GET", "/brasil/ong/abrigos/municipio"), ("GET", "/brasil/ong/convites"), ("POST", "/brasil/ong/convites"),
     ("POST", "/brasil/ong/convites/{id}/cancelar"), ("GET", "/brasil/ong/itens"), ("GET", "/brasil/ong/pedidos"),

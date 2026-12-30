@@ -123,11 +123,12 @@ def municipio_no_texto(texto_original: str):
     return max(grandes, key=lambda a: a[3])[1] if grandes else None
 
 
-def extrair(itens: list[dict], dominios: list[str], agora: datetime | None = None) -> list[dict]:
+def extrair(itens: list[dict], dominios: list[str] | None, agora: datetime | None = None) -> list[dict]:
+    """`dominios`: os sites aceitos; None quando quem chama já filtrou os links (fontes.py)."""
     agora = agora or datetime.now(timezone.utc)
     eventos, vistos = [], set()
     for it in itens:
-        if it.get("error") or not dominio_permitido(it.get("link", ""), dominios):
+        if it.get("error") or (dominios is not None and not dominio_permitido(it.get("link", ""), dominios)):
             continue
         texto = f"{it.get('titulo', '')}. {re.sub(r'<[^>]+>', ' ', it.get('resumo', ''))}"
         norm = sem_acento(texto)
@@ -154,13 +155,15 @@ def extrair(itens: list[dict], dominios: list[str], agora: datetime | None = Non
     return eventos
 
 
-def ja_coberto_por_api(cfg: Config, eventos: list[dict], agora: datetime) -> list[dict]:
-    """Remove notícias cujo município e tipo já têm crise ativa vinda de uma API."""
+def ja_coberto_por_api(cfg: Config, eventos: list[dict], agora: datetime, fonte: str = "noticias") -> list[dict]:
+    """Remove notícias de `fonte` cujo município e tipo já têm crise ativa vinda de outra fonte. Não cobre a descartada nem
+    a ainda não verificada de uma fonte acrescentada: uma fonte ruim esconderia a notícia verdadeira."""
     conn = db.conectar(cfg)
     try:
         cobertos = {(r[0], r[1]) for r in conn.execute(
-            """SELECT municipio_ibge, crisis_type FROM crises WHERE source != 'noticias'
-               AND (expira_em IS NULL OR expira_em > ?)""", (agora.isoformat(timespec="seconds"),))}
+            """SELECT municipio_ibge, crisis_type FROM vista_crises WHERE source != ?
+               AND (verificacao='verificada' OR (verificacao='nao_verificada' AND source='noticias'))
+               AND (expira_em IS NULL OR expira_em > ?)""", (fonte, agora.isoformat(timespec="seconds"),))}
     finally:
         conn.close()
     return [e for e in eventos if (e["municipio_ibge"], e["crisis_type"]) not in cobertos]

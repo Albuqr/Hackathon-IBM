@@ -22,10 +22,7 @@
     </details>
     <details class="recolhe secao-d" id="fontes">
       <summary>Fontes de dados</summary>
-      <div class="recolhe-corpo"><div class="tabela-caixa"><table class="tabela">
-        <thead><tr><th>Fonte</th><th>Última coleta</th><th>Situação</th><th>Eventos</th><th>Último sucesso</th></tr></thead>
-        <tbody id="status"></tbody>
-      </table></div></div>
+      <div class="recolhe-corpo fontes" id="fontes-corpo"><p class="dica">Carregando…</p></div>
     </details>
     <details class="recolhe secao-d" id="fila-caixa">
       <summary>Fila de notificações</summary>
@@ -42,9 +39,11 @@
 import { el, acao, avisar, data as fmt, rotulo, TIPOS, FONTES, linkSeguro, toast, textoItem, NOME_STATUS, comConfirmacao } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
 import { pedeAtencao } from "{{ url_for('brasil.static', filename='sensiveis.js') }}";
+import { iniciarFontes } from "{{ url_for('brasil.static', filename='fontes.js') }}";
 import { desenharCentros } from "{{ url_for('brasil.static', filename='regional.js') }}";
 const $ = (id) => document.getElementById(id);
 const msg = $("msg");
+const recarregarFontes = iniciarFontes($("fontes-corpo"), { msg });
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f.filter(Boolean));
 let coleta = [], noticias = [], decididas = { confirmar: 0, descartar: 0 }, dist = null, fila = [], regionais = [], confirmados = 0;
 let sensiveis = { pendentes: [], aprovados: [] }, aprovadosAgora = 0;
@@ -53,13 +52,6 @@ function resumoColeta() {
   if (!coleta.length) return "Nenhuma coleta ainda";
   const ultima = coleta.map((s) => s.tentativa_em).filter(Boolean).sort().pop();
   return `${coleta.filter((s) => s.ok).length} de ${coleta.length} fontes ok · ${fmt(ultima)}`;
-}
-function pintarFontes() {
-  $("status").replaceChildren(...(coleta.length ? coleta.map((s) => el("tr", {}, [
-    el("td", { texto: rotulo(FONTES, s.fonte) }), el("td", { texto: fmt(s.tentativa_em) }),
-    el("td", { class: s.ok ? "ok" : "erro", texto: s.ok ? "ok" : "falha: " + (s.erro || "").slice(0, 160) }),
-    el("td", { class: "num", texto: String(s.eventos ?? 0) }), el("td", { texto: fmt(s.ultimo_ok_em) })]))
-    : [el("tr", {}, [el("td", { colspan: "5", texto: "Nenhuma coleta ainda." })])]));
 }
 function pintarFila() {
   $("fila").replaceChildren(...(fila.length ? fila.slice(0, 100).map((n) => el("tr", {}, [el("td", { texto: fmt(n.criada_em) }), el("td", { texto: n.canal }),
@@ -82,7 +74,7 @@ const etapaColeta = {
       const r = await acao("atualizar_dados");
       prog.hidden = true; b.disabled = false;
       if (!r.ok) return avisar(msg, r.erro);
-      const sc = await acao("status_coleta"); coleta = sc.ok ? sc.dados : coleta; pintarFontes();
+      const sc = await acao("status_coleta"); coleta = sc.ok ? sc.dados : coleta; await recarregarFontes();
       const falhas = coleta.filter((s) => !s.ok).map((s) => rotulo(FONTES, s.fonte));
       res.replaceChildren(el("div", { class: "numeros" }, [
         el("div", {}, [el("b", { texto: String(r.dados.gravadas) }), el("span", { texto: "crises gravadas" })]),
@@ -276,7 +268,8 @@ const [sc, , d, f, rg, se] = await Promise.all([acao("status_coleta"), carregarN
   acao("regionais_pendentes"), acao("sensiveis_pendentes")]);
 coleta = sc.ok ? sc.dados : []; dist = d.ok ? d.dados : null; fila = f.ok ? f.dados : []; regionais = rg.ok ? rg.dados : [];
 sensiveis = se.ok ? se.dados : sensiveis;
-pintarFontes(); pintarFila();
+await recarregarFontes();  // antes das etapas: traz o nome das fontes acrescentadas
+pintarFila();
 acao("centros").then((r) => (r.ok ? desenharCentros($("centros-corpo"), r.dados)
   : $("centros-corpo").replaceChildren(el("p", { class: "aviso", texto: "Não deu para carregar os centros. Recarregue a página." }))));
 if (se.ok) { $("sensiveis-caixa").hidden = false; montarSensiveis($("sensiveis-corpo"), $("sensiveis-caixa").querySelector("summary")); }

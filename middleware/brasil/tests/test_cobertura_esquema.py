@@ -11,7 +11,7 @@ from middleware.brasil.merge_brasil import ORDEM, REFERENCIAS
 
 ANTES = json.loads((Path(__file__).parent / "fixtures" / "esquema_antes_cobertura.json").read_text(encoding="utf-8"))
 NOVAS = {"itens_tipo", "abrigo_estoque", "estoque_contagens", "abrigo_taxas", "abrigo_margem", "pedido_saidas",
-         "pedido_recebimentos", "pedido_contestacoes", "abrigos_aparencia"}
+         "pedido_recebimentos", "pedido_contestacoes", "abrigos_aparencia", "fontes_config"}
 T = "2026-12-28T12:00:00+00:00"
 
 

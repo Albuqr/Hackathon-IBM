@@ -8,6 +8,7 @@ import os
 
 from .. import ingestao, noticias
 from ..config import Config
+from ..fontes import ligadas
 from .base import Provedor, ProvedorIndisponivel, Resposta, definicao_agente
 
 MAX_TURNOS = 6
@@ -81,7 +82,7 @@ class ClaudeProvedor(Provedor):
             raise ProvedorIndisponivel(f"claude falhou: {type(e).__name__}: {e}") from e
 
     def _orquestrar(self, sistema: str, mensagem: str) -> Resposta:
-        fontes_disp = self.fontes or {**ingestao.fontes_padrao(), "noticias": lambda: noticias.coletar(self.cfg)}
+        fontes_disp = self.fontes or ligadas(self.cfg, {**ingestao.fontes_padrao(), "noticias": lambda: noticias.coletar(self.cfg)})
         mensagens = [{"role": "user", "content": mensagem + "\nUse a ferramenta executar_ingestao para coletar e gravar."}]
         relatorio = {"fontes": {}, "gravadas": 0, "sem_municipio": 0, "fonte_divergente": 0, "segundos": 0.0}
         for _ in range(MAX_TURNOS):
@@ -93,6 +94,8 @@ class ClaudeProvedor(Provedor):
             resultados = []
             for ch in chamadas:
                 pedidas = [f for f in ch.input.get("fontes", []) if f in fontes_disp]
+                # as acrescentadas pelo admin não estão na lista do modelo: vão junto, uma vez
+                pedidas += [f for f in fontes_disp if f.startswith(ingestao.EXTRAS) and f not in relatorio["fontes"]]
                 rel = ingestao.executar(self.cfg, fontes={f: fontes_disp[f] for f in pedidas})
                 relatorio["fontes"].update(rel["fontes"])
                 relatorio["gravadas"] += rel["gravadas"]

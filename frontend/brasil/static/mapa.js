@@ -71,6 +71,7 @@ async function carregar() {
   for (const cam of minhas.ok && Array.isArray(minhas.dados) ? minhas.dados : []) if (cam.status === "active") MINHAS.set(cam.crisis_id, cam);
   if (!r.ok || !Array.isArray(r.dados)) return falhar("Não foi possível carregar as crises.");
   CRISES = r.dados;
+  for (const c of CRISES) if (c.fonte_nome) FONTES[c.source] = c.fonte_nome;  // as que o admin acrescentou (ADR 0028)
   INSCRITO = new Set((insc.ok && Array.isArray(insc.dados) ? insc.dados : []).map((i) => i.id));
   POR_ID.clear();
   for (const c of CRISES) POR_ID.set(c.id, c);
