@@ -150,6 +150,38 @@ def test_geojson_mundial_le_os_do_brasil_ate_o_limite():
         fontes.ler_geojson("geo-1", "drought", b'{"features": [{"properties": {"title": "x"}, "geometry": {"type": "Point", "coordinates": [1' + b"0" * 400 + b', 1]}}]}')
 
 
+def test_feicao_estranha_nao_derruba_o_arquivo():
+    grande = ponto("Grande", -51.2, -30, severity=10 ** 400)
+    corpo = json.dumps({"features": [grande, ponto("Torto \ud800", -51.2, -30.1)]}).encode()
+    a, b = fontes.ler_geojson("geo-1", "drought", corpo)
+    assert a["severity"] == 3 and b["title"] == "Torto ?"
+
+
+def test_meio_do_poligono_nao_conta_o_primeiro_ponto_duas_vezes():
+    anel = [[0, 0], [0, 4], [4, 4], [4, 0], [0, 0]]
+    assert fontes._ponto({"type": "Polygon", "coordinates": [anel]}) == (2, 2)
+    assert fontes._ponto({"type": "MultiPolygon", "coordinates": [[anel]]}) == (2, 2)
+
+
+def test_reativar_fonte_que_ja_estava_ativa_nao_tira_crises_do_mapa(cena):
+    cli, cfg, adm, _ = cena
+    ingestao.executar(cfg, {"usgs": lambda: [{"id": "x1", "source": "usgs", "title": "Sismo fictício", "lat": -30.03, "lon": -51.2, "severity": 3}]})
+    conn = db.conectar(cfg)
+    conn.execute("UPDATE crises SET visto_em='2026-01-01T00:00:00+00:00'")
+    conn.commit()
+    conn.close()
+    cli.put("/brasil/admin/fontes/usgs", json={"estado": "ativa"}, headers=adm)
+    assert len(no_mapa(cli, adm, "usgs")) == 1
+
+
+def test_prazo_que_acaba_durante_a_conexao_tambem_corta(monkeypatch):
+    conexao = fontes._Conexao("lento.exemplo.com", "93.184.215.14", 1)
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: conexao.cortar())
+    monkeypatch.setattr(conexao._context, "wrap_socket", lambda sock, **k: None, raising=False)
+    with pytest.raises(TimeoutError):
+        conexao.connect()
+
+
 def test_site_que_pinga_o_cabecalho_e_cortado_no_prazo_total(monkeypatch):
     servidor = socket.create_server(("127.0.0.1", 0))
 

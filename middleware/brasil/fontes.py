@@ -11,7 +11,6 @@ import hashlib
 import http.client
 import ipaddress
 import json
-import math
 import re
 import secrets
 import socket
@@ -75,13 +74,17 @@ class _Conexao(http.client.HTTPSConnection):
     def __init__(self, host: str, ip: str, timeout: float):
         super().__init__(host, 443, timeout=timeout, context=ssl.create_default_context())
         self._ip = ip
+        self._cortada = False
 
     def connect(self):
         self.sock = socket.create_connection((self._ip, 443), self.timeout)
         self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+        if self._cortada:  # o prazo acabou enquanto ligava, quando ainda não havia o que cortar
+            raise TimeoutError
 
     def cortar(self):
         """Chamado de outra thread quando o prazo total acaba: quem está lendo recebe um erro."""
+        self._cortada = True
         if self.sock:
             try:
                 socket.socket.shutdown(self.sock, socket.SHUT_RDWR)
@@ -191,7 +194,8 @@ def _ponto(geometria) -> tuple[float, float] | None:
     """(lat, lon) do ponto, ou o meio do contorno de um polígono."""
     try:
         c = geometria["coordinates"]
-        pontos = {"Point": lambda: [c], "Polygon": lambda: c[0], "MultiPolygon": lambda: c[0][0]}[geometria["type"]]()
+        pontos = {"Point": lambda: [c], "Polygon": lambda: c[0][1:], "MultiPolygon": lambda: c[0][0][1:]}[geometria["type"]]()
+        # [1:]: o contorno repete o primeiro ponto no fim
         lat, lon = sum(float(p[1]) for p in pontos) / len(pontos), sum(float(p[0]) for p in pontos) / len(pontos)
     except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError, OverflowError):
         return None
@@ -225,10 +229,10 @@ def ler_geojson(fonte: str, tipo: str, corpo: bytes) -> list[dict]:
             continue
         if len(eventos) >= MAXIMO_PONTOS:
             raise FonteInvalida(f"O arquivo tem mais de {MAXIMO_PONTOS} pontos na região do Brasil.")
-        chave = hashlib.sha256(str(f.get("id") or f"{titulo}|{ponto}").encode()).hexdigest()[:16]
+        chave = hashlib.sha256(str(f.get("id") or f"{titulo}|{ponto}").encode(errors="replace")).hexdigest()[:16]
         sev = props.get("severity")
-        eventos[chave] = {"id": f"{fonte}-{chave}", "source": fonte, "title": titulo[:200], "lat": ponto[0], "lon": ponto[1],
-                          "severity": min(max(sev, 1), 3) if isinstance(sev, (int, float)) and math.isfinite(sev) else 2,
+        eventos[chave] = {"id": f"{fonte}-{chave}", "source": fonte, "title": titulo[:200].encode(errors="replace").decode(), "lat": ponto[0], "lon": ponto[1],
+                          "severity": min(max(sev, 1), 3) if isinstance(sev, (int, float)) and sev == sev else 2,
                           "crisis_type": tipo, "link_fonte": _texto(props, LINKS) or None, "verificacao": "nao_verificada"}
     if feicoes and not lidos:
         raise FonteInvalida("O arquivo tem pontos, mas nenhum com lugar e título.")
@@ -355,13 +359,14 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         em = ingestao.iso(datetime.now(timezone.utc))
         conn = db.conectar(cfg)
         try:
+            pausada = conn.execute("SELECT 1 FROM fontes_config WHERE fonte=? AND estado='pausada'", (fonte,)).fetchone()
             if fonte in padrao:
                 conn.execute("INSERT INTO fontes_config (fonte, tipo, estado, por, em) VALUES (?,'padrao',?,?,?) "
                              "ON CONFLICT(fonte) DO UPDATE SET estado=excluded.estado, por=excluded.por, em=excluded.em", (fonte, estado, u["id"], em))
             elif not conn.execute("UPDATE fontes_config SET estado=?, por=?, em=? WHERE fonte=? AND estado != 'removida'",
                                   (estado, u["id"], em, fonte)).rowcount:
                 raise HTTPException(404, "Fonte não encontrada")
-            if estado == "ativa":  # sem data de fim e sem ser vista há um dia: só volta se a próxima coleta a trouxer
+            if pausada and estado == "ativa":  # sem data de fim e sem ser vista há um dia: só volta se a próxima coleta a trouxer
                 conn.execute("UPDATE crises SET expira_em=? WHERE source=? AND expira_em IS NULL AND visto_em < ?",
                              (em, fonte, ingestao.iso(datetime.now(timezone.utc) - timedelta(days=1))))
             conn.commit()
