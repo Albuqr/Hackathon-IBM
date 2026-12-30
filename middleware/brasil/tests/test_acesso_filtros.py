@@ -54,6 +54,21 @@ def test_associados_separados_em_voluntarios_e_ongs(api):
     assert ongs() == 0  # encerrada não conta
 
 
+def test_crise_com_barra_no_id_aceita_todas_as_acoes(api):
+    """A Defesa Civil junta município e UF ("canoas/rs"): 18 das 30 crises de 30/12/2026 davam 404 em tudo."""
+    cli, rotas = api
+    ingestao.executar(rotas.CFG, fontes={"defesacivil": lambda: [
+        {"id": "defesacivil-canoas/rs-inundação", "title": "Inundação em Canoas", "lat": -29.92, "lon": -51.18, "severity": 4,
+         "crisis_type": "hydrological", "source": "defesacivil"}]})
+    quem = {p: como(cli.post(f"/brasil/dev/usuario/{p}").json()["id"]) for p in ("voluntario", "ong", "admin")}
+    url = "/brasil/crises/defesacivil-canoas%2Frs-inunda%C3%A7%C3%A3o"
+    assert cli.post(f"{url}/inscrever", headers=quem["voluntario"]).json()["voluntarios"] == 1
+    assert cli.post(f"{url}/cancelar", headers=quem["voluntario"]).json()["voluntarios"] == 0
+    assert cli.get(f"{url}/plano", headers=quem["ong"]).status_code == 200
+    assert cli.get(f"{url}/matching", headers=quem["ong"]).status_code == 200
+    assert cli.put(f"{url}/verificacao", json={"acao": "confirmar"}, headers=quem["admin"]).status_code == 200
+
+
 # AC-024.1
 def test_ac_024_1_papel_vem_do_banco_nao_do_corpo(api):
     cli, rotas = api

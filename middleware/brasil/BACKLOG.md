@@ -217,4 +217,26 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 
 ## 36. Trocar a própria senha
 - **O quê:** não há tela para a pessoa trocar a senha. Quem entra com a senha gerada pelo admin (ADR 0025) continua com ela, e
-  o admin a conhece. Direção possível: trocar no primeiro acesso. Fazer junto com o item 17.
+  o admin a conhece: pode entrar no lugar dela, e nada registra quem criou a conta de Gestor de Abrigo. Se a resposta se perder
+  na rede, não há como gerar outra senha. Direção possível: trocar no primeiro acesso. Fazer junto com o item 17 (bloqueia o
+  deploy com dados reais).
+
+## 37. Achados do teste com personas (2026-12-30), à espera de decisão
+Cinco pessoas fictícias usaram o app sem explicação. O que era defeito claro já foi corrigido. Falta decidir:
+- **"O que falta" só mostra o que alguém pediu.** Um abrigo com colchões em Urgente pela conta não aparece para o Regional.
+- **O abrigo não sabe quem recebeu o pedido.** A tela diz "em aberto" e não diz quem cuida, nem se alguém viu.
+- **O voluntário aceita o convite e fica sem próximo passo:** faltam local, data e contato, e não há como desistir.
+- **Rotina do admin:** ao voltar, os passos já feitos aparecem de novo. O passo "onde falta gente" não leva a nenhuma ação.
+- **Notícia e Regional:** "Descartar" não pergunta antes, e não dá para recusar um Regional pendente.
+- **Cadastrar abrigo pede latitude e longitude:** falta marcar no mapa ou achar pelo endereço.
+- **Ícones sem legenda:** o mesmo relógio significa "não verificado" e "sem contagem".
+- **Mapa no celular:** abre no Brasil inteiro, e não na região da pessoa.
+- **Telegram:** a tela manda falar com o bot, mas não diz o nome dele.
+
+## 38. Achados da revisão isolada (2026-12-30), à espera de decisão
+- **Chegada maior que o envio, sem o "Saiu":** a origem perde o que o destino digitou (5.000 num envio de 200). Proposta: descontar
+  da origem no máximo o que foi enviado. Muda a ADR 0020.
+- **Contagem depois do envio:** se a origem conta de novo e só então toca em "Saiu", o desconto acontece duas vezes.
+- **Relatório:** um envio em que chegou 0 conta como recebido.
+- **Juntar itens:** o valor de antes não fica guardado, e a tela não diz quantos abrigos mudam.
+- **Centro com 0 em estoque mostra o ícone de OK.**

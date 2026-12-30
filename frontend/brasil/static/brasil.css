@@ -208,6 +208,7 @@ input[type="range"] { width: 100%; accent-color: var(--verde); padding: 0; borde
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--cartao); color: var(--tinta); border-radius: var(--r-medio); box-shadow: var(--sombra); }
 .leaflet-popup-content { margin: 20px; width: 300px !important; font-size: 14px; line-height: 1.45; }
 .leaflet-container a.botao-primario { color: var(--sobre-verde); }  /* o Leaflet pinta de azul todo link do mapa */
+.leaflet-container a.item-meta { color: var(--tinta-2); }
 .leaflet-container a.leaflet-popup-close-button { color: var(--tinta-3); top: 8px; right: 8px; font-size: 20px; }
 .pop { display: grid; gap: 10px; }
 .pop-topo { display: flex; gap: 10px; align-items: flex-start; padding-right: 14px; }
@@ -330,6 +331,7 @@ textarea { resize: vertical; line-height: 1.4; }
 .aviso { padding: 12px 16px; border-radius: var(--r-pequeno); font-size: 15px; background: var(--urgente); color: var(--sobre-urgente); }
 .aviso.ok { background: var(--tranquilo); color: var(--sobre-tranquilo); }
 .aviso a { color: inherit; }
+.aviso .lista { color: var(--tinta); }
 .aviso + .grade-cartoes, .aviso + .aviso, .aviso + [hidden] + .grade-cartoes, .aviso + [hidden] + [hidden] + .grade-cartoes { margin-top: 16px; }
 .aviso-fechavel { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .aviso-fechavel[hidden] { display: none; }
@@ -639,9 +641,9 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .menu-botao { display: inline-block; }
   .quem-nome { display: none; }
   .corpo { padding: 0; }
-  .lateral { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: var(--sombra); border-radius: 0 var(--r-card) var(--r-card) 0; }
+  .lateral { position: absolute; top: 0; bottom: 0; left: 0; box-shadow: var(--sombra); border-radius: 0 var(--r-card) var(--r-card) 0; z-index: 1010; }  /* acima dos controles do mapa (1000) */
   body:has(.lateral) .principal { border-radius: 0; }
-  .alternar-lateral { left: var(--lateral); }
+  .alternar-lateral { left: var(--lateral); z-index: 1020; }
   body.recolhida .alternar-lateral { left: 12px; }
   body.recolhida .lateral { margin-right: 0; }
   .faixa-escolha { right: 16px; top: 64px; }
@@ -874,3 +876,7 @@ a.regional-abrigo:hover h2 { text-decoration: underline; text-underline-offset: 
 .conta-criada:focus { outline: none; }
 .conta-papel { background: var(--cartao-2); justify-self: start; }
 .conta-papel button { min-height: 44px; }
+
+/* ---------- Regional: buscar pessoa ---------- */
+#busca-pessoa { display: grid; gap: 12px; justify-items: start; max-width: 560px; margin-bottom: 28px; }
+#busca-pessoa input { width: 100%; }

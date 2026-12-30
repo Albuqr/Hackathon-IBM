@@ -22,6 +22,7 @@ test("espera em minutos, horas e dias", () => {
   assert.equal(textoEspera("2026-12-30T11:35:00Z", agora), "25 min");
   assert.equal(textoEspera("2026-12-30T09:00:00Z", agora), "3 h");
   assert.equal(textoEspera("2026-12-28T11:00:00Z", agora), "2 dias");
+  assert.equal(textoEspera("2026-12-30 09:00:00", agora), "3 h");  // o banco grava em UTC, sem dizer o fuso
   assert.equal(textoEspera("2026-12-30T12:01:00Z", agora), "0 min");  // relógio do navegador atrasado
 });
 

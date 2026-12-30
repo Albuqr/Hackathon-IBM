@@ -44,9 +44,11 @@ export const iconeEstado = (s, attrs) => icone(s ?? "espera", NOME_STATUS[s] ?? 
 export const textoItem = (x) => (x.quantidade ? `${x.nome} (${comUnidade(x.quantidade, x.unidade)})` : x.nome);
 
 const fmtData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+// O padrão do banco ("2026-12-30 14:15:42") está em UTC, mas não diz: sem o Z, o navegador o leria como hora local.
+export const instante = (iso) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(iso) ? `${iso.replace(" ", "T")}Z` : iso);
 export function data(iso) {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = instante(iso);
   return Number.isNaN(d.getTime()) ? "—" : fmtData.format(d);
 }
 
@@ -105,6 +107,7 @@ export async function acao(nome, { p, q, corpo } = {}) {
 
 // Aviso curto no rodapé da tela (some sozinho).
 export function toast(texto) {
+  document.querySelector(".toast")?.remove();  // um por vez: dois ficariam um em cima do outro
   const t = el("div", { class: "toast", role: "status", texto });
   document.body.append(t);
   setTimeout(() => t.remove(), 3200);

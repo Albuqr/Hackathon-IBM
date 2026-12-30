@@ -1035,7 +1035,7 @@ def test_abrigo_da_ong_mostra_sair_da_gestao_e_so_o_trazido_mostra_sair_da_ong(f
     criado = {**ABRIGO, "presentes": 3, "ong": {"nome": "ONG Brasil Solidário", "relacao": "criado"}}
     api.respostas[("GET", "/abrigos")] = (200, [criado])
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
-    assert "Abrigo da ONG ONG Brasil Solidário" in html and 'id="ong-gestor"' in html and 'data-relacao="criado"' in html
+    assert "Faz parte de ONG Brasil Solidário" in html and 'id="ong-gestor"' in html and 'data-relacao="criado"' in html
     assert "Sair da ONG" not in html  # o botão vem do script, e só para o trazido: a tela leva o tipo no data-relacao
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
     assert 'id="ong-gestor"' not in cli.get("/brasil/abrigo").get_data(as_text=True)

@@ -81,7 +81,7 @@ def texto_recomendacao(ctx: dict) -> str:
     for c in ctx["crises"]:
         uteis = f" — útil: {', '.join(c['habilidades_uteis'])}" if c["habilidades_uteis"] else ""
         linhas.append(f"• {c['title']} ({c['uf'] or 'BR'}, severidade {int(c['severity'])}, {c['distancia_km']:.0f} km){uteis}")
-    linhas.append("Abra a crise no mapa e clique em \"Quero ajudar\" para se inscrever.")
+    linhas.append("Abra a crise no mapa e toque em \"Inscrever-se\".")
     return "\n".join(linhas)
 
 
