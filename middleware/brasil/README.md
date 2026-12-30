@@ -73,7 +73,7 @@ No Admin, "Atualizar dados" faz a primeira ingestão (≈ 15 s).
 | `BRASIL_DB_PATH` | `brasil.db` ao lado de `DB_PATH` | caminho; não pode ser igual a `DB_PATH` |
 | `BRASIL_DEV_LOGIN` | desligado | `1` liga `/brasil/dev-login/<voluntario/ong/admin/gestor/gestor2>` e a verificação de teste do abrigo, só junto com `CRISIS_MODO_DEV=1`. Sem o modo de desenvolvimento, as rotas de teste nem existem (404). |
 | `BRASIL_ORQUESTRADOR` | `local` | `local`, `watsonx`, `claude` |
-| `BRASIL_INGESTAO_AUTO_MIN` | `0` (só manual) | `0` ou `15`–`1440` |
+| `BRASIL_INGESTAO_AUTO_MIN` | `0` (só manual); `30` no `docker-compose.yml` | `0` ou `15`–`1440`. Ligada, coleta logo na subida se a última coleta já venceu |
 | `BRASIL_NOTIFICACOES` | `fila` | `fila` (nada sai; fila visível ao admin), `enviar` |
 | `BRASIL_CLAUDE_MODELO` | `claude-sonnet-5-5` | id de modelo Claude |
 | `SECRET_KEY` | — (obrigatória) | segredo com 32+ caracteres; deriva o segredo da API (ADR 0004). Precisa ser **o mesmo** no frontend, no middleware e no bot. Sem ela nenhum dos três sobe. Gere com `python -c "import secrets; print(secrets.token_hex(32))"`. |

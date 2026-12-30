@@ -10,8 +10,8 @@ from middleware.gravacao import TIPOS_CRISE
 from middleware.llm import LLMIndisponivel, RespostaLLM
 from middleware.tests.falsos import ProvedorFalso, diz
 
-# 3 USGS + 4 GDACS (fixtures, sem as duplicatas) + 9 conflitos fixos do fallback
-DISTINTOS = 16
+# 3 USGS + 4 GDACS (fixtures, sem as duplicatas)
+DISTINTOS = 7
 
 
 class Classificador:
@@ -160,7 +160,7 @@ def test_evento_sem_data_vai_por_ultimo_em_ordem_estavel(app_db, monkeypatch):
 
 def test_limite_com_coleta_real_classifica_os_mais_recentes_entre_fontes(app_db, rede_gravada, monkeypatch):
     # Fixtures (2026-11-23): gdacs-WF 16:00:38, usgs-ucz2 15:10:57, gdacs-FL 12:15:51, usgs-ucyd 11:24:31...
-    # O evento no formato do EONET entra no meio; os conflitos fixos não têm data e ficam por último.
+    # O evento no formato do EONET entra no meio.
     monkeypatch.setenv("CRISIS_LLM_MAX_POR_CICLO", "4")
     eonet = {**_evento(0, "2026-11-23T13:00:00Z"), "id": "eonet-1", "source": "eonet"}
     p = Classificador()

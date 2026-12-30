@@ -1,5 +1,6 @@
 """FR-011–FR-014 e FR-016 pela API /brasil."""
 import threading
+from datetime import datetime, timedelta, timezone
 
 from middleware.brasil import ingestao
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
@@ -116,6 +117,42 @@ def test_ac_016_1_ingestao_automatica_roda_uma_vez_em_61_min(api, monkeypatch):
 
     ingestao.laco_automatico(cfg, threading.Event(), executar_fn=lambda c: chamadas.append(relogio["t"]) or {}, esperar=esperar)
     assert chamadas == [3600]
+
+
+def test_fr016_na_subida_coleta_ja_se_a_ultima_venceu(api, monkeypatch):
+    from middleware.brasil.config import carregar
+    monkeypatch.setenv("BRASIL_INGESTAO_AUTO_MIN", "30")
+    cfg = carregar()
+    t0 = datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)
+    assert ingestao.segundos_ate_a_proxima(cfg, t0) == 0  # banco novo, nunca coletou
+    ingestao.executar(cfg, fontes={"cemaden": lambda: []}, agora=t0)
+    assert ingestao.segundos_ate_a_proxima(cfg, t0 + timedelta(minutes=10)) == 20 * 60  # reiniciar não repete a coleta
+    assert ingestao.segundos_ate_a_proxima(cfg, t0 + timedelta(hours=5)) == 0
+
+
+def test_fr016_a_primeira_espera_vale_so_uma_vez(api, monkeypatch):
+    from middleware.brasil.config import carregar
+    monkeypatch.setenv("BRASIL_INGESTAO_AUTO_MIN", "30")
+    esperas = []
+
+    def esperar(segundos):
+        esperas.append(segundos)
+        return len(esperas) == 3
+
+    ingestao.laco_automatico(carregar(), threading.Event(), executar_fn=lambda c: {}, esperar=esperar, primeira_espera=0)
+    assert esperas == [0, 1800, 1800]
+
+
+def test_fr016_ligada_a_subida_dispara_a_coleta(api, monkeypatch):
+    from middleware.brasil.config import carregar
+    monkeypatch.setenv("BRASIL_INGESTAO_AUTO_MIN", "30")
+    rodou = threading.Event()
+    monkeypatch.setattr(ingestao, "executar", lambda cfg: rodou.set() or {})
+    parar = ingestao.iniciar_automatico(carregar())
+    try:
+        assert rodou.wait(5)
+    finally:
+        parar.set()
 
 
 def test_fr016_desligada_nao_cria_thread(api):
