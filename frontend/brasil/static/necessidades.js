@@ -282,7 +282,8 @@ const enderecoDo = (x) => (x.centro ? `/brasil/centros/${x.abrigo_id}/estoque` :
 const linhaSemPedido = (s) => el("li", {}, [
   el("div", {}, [el("p", { class: "item-titulo", texto: s.abrigo_nome }), el("p", { class: "dica", texto: comUnidade(s.pessoas, "pessoas") }),
     el("ul", { class: "sem-pedido-itens" }, s.itens.map((x) => el("li", { class: "com-icone" }, [iconeEstado(x.status, { tabindex: "0" }), x.nome])))]),
-  el("a", { class: "botao botao-secundario", texto: s.centro ? "Ver centro" : "Ver abrigo", "aria-label": `Ver ${s.abrigo_nome}`, href: enderecoDo(s) })]);
+  el("a", { class: "botao botao-secundario", id: `sem-pedido-${s.abrigo_id}`, texto: s.centro ? "Ver centro" : "Ver abrigo",
+    "aria-label": `${s.centro ? "Ver centro" : "Ver abrigo"}: ${s.abrigo_nome}`, href: enderecoDo(s) })]);
 
 function linhaNecessidade(n, abrir) {
   const x = { ...n, id: `necessidade-${n.pedido_id}`, nome: n.item_nome };
