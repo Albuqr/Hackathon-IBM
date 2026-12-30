@@ -1,4 +1,6 @@
 """Cobertura do Gestor Regional (ADR 0011): municípios, abrigos que ele vê, assumir, mais próximo e verificação."""
+import math
+
 import pytest
 
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
@@ -325,8 +327,145 @@ def test_mapa_do_regional_traz_a_malha_em_volta_ate_o_fundo(cena):
     assert not {POA, CANOAS} & set(vizinhos.values())  # os cobertos vêm só em "municipios", uma vez
     (sul, oeste), (norte, leste) = m["limites"]
     (fsul, foeste), (fnorte, fleste) = m["fundo"]
-    for folga in (sul - fsul, fnorte - norte, oeste - foeste, fleste - leste):
+    for folga in (sul - fsul, fnorte - norte):
         assert 0.1 - 1e-9 <= folga <= 1.0 + 1e-9
+    for folga in (oeste - foeste, fleste - leste):  # a largura cresce até caber a vista do mapa largo
+        assert folga >= 0.1 - 1e-9
+
+
+def _y(lat: float) -> float:
+    return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def vista_do_fit_bounds(limites, largura: int, altura: int, snap: float = 0.5, zoom_maximo: float = 16):
+    """(sul, oeste, norte, leste), em Web Mercator, da vista que o fitBounds(limites) do Leaflet 1.9 mostra num mapa de
+    largura x altura px: getBoundsZoom arredonda a 1% do passo e depois para baixo, no passo do zoomSnap."""
+    (sul, oeste), (norte, leste) = limites
+    x0, x1, y0, y1 = math.radians(oeste), math.radians(leste), _y(sul), _y(norte)
+    def px(z):  # pixels por unidade de Mercator no zoom z
+        return 256 * 2 ** z / (2 * math.pi)
+    z = math.log2(min(largura / (x1 - x0), altura / (y1 - y0)) / px(0))
+    z = math.floor(round(z / (snap / 100)) * (snap / 100) / snap) * snap
+    z = min(z, zoom_maximo)
+    cx, cy, mx, my = (x0 + x1) / 2, (y0 + y1) / 2, largura / 2 / px(z), altura / 2 / px(z)
+    return cy - my, cx - mx, cy + my, cx + mx
+
+
+def municipio(cli, uid, nome, uf) -> int:
+    (achado,) = [x["id"] for x in cli.get("/brasil/municipios", params={"q": nome}, headers=como(uid)).json()
+                 if x["nome"] == nome and x["uf"] == uf]
+    return achado
+
+
+@pytest.mark.parametrize("regiao", ["pequena", "poa_canoas", "grande"])
+def test_fundo_cabe_a_vista_inicial_em_mapa_largo(cena, regiao):
+    """R2-1: no mapa largo (celular deitado, tablet, 728x260) a vista inicial passava do fundo e mostrava terra sem o
+    limite dos municípios. Em todos os tamanhos do painel, a vista do fitBounds(limites) fica dentro do fundo."""
+    cli, _, ids = cena
+    r = ids["regional"]
+    if regiao == "pequena":
+        cobrir(cli, r, ESTEIO)
+    elif regiao == "poa_canoas":
+        cobrir(cli, r, POA, CANOAS)
+        abrigo(cli, ids["gestor"], "eldorado")
+    else:
+        cobrir(cli, r, *(municipio(cli, r, n, "RS") for n in ("Torres", "Uruguaiana", "Santa Vitória do Palmar")))
+    m = cli.get("/brasil/regional/mapa", headers=como(r)).json()
+    (fsul, foeste), (fnorte, fleste) = m["fundo"]
+    fundo = (_y(fsul), math.radians(foeste), _y(fnorte), math.radians(fleste))
+    for largura, altura in ((358, 260), (728, 260), (616, 560), (696, 560)):
+        vs, vo, vn, vl = vista_do_fit_bounds(m["limites"], largura, altura)
+        assert fundo[0] <= vs and fundo[1] <= vo and vn <= fundo[2] and vl <= fundo[3], (largura, altura)
+
+
+def test_abrigo_distante_nao_estica_os_vizinhos(cena):
+    """R2-2 e R4-5: um abrigo em Manaus visto por quem cobre Canoas e Esteio trazia a malha de todos os municípios entre
+    eles (1,26 MB). Agora a malha vem só em volta de cada grupo de pontos, e o fundo ainda alcança o abrigo."""
+    cli, _, ids = cena
+    r = ids["regional"]
+    cobrir(cli, r, CANOAS, ESTEIO)
+    PONTOS["manaus"] = {"lat": -3.10, "lon": -60.02}
+    try:
+        manaus = abrigo(cli, ids["gestor"], "manaus")
+    finally:
+        del PONTOS["manaus"]
+    assert manaus in ids_no_painel(cli, r)  # o mais próximo, sem limite de distância (ADR 0011)
+    resposta = cli.get("/brasil/regional/mapa", headers=como(r))
+    m = resposta.json()
+    (fsul, foeste), (fnorte, fleste) = m["fundo"]
+    assert fsul < -3.10 < fnorte and foeste < -60.02 < fleste
+    assert len(m["vizinhos"]["features"]) < 80
+    assert len(resposta.content) < 150_000
+    assert {"RS", "AM"} <= {f["properties"]["sigla"] for f in m["estados"]["features"]}
+
+
+def test_municipio_distante_nao_traz_milhares_de_vizinhos(cena):
+    """R4-5: Porto Alegre e um município da Paraíba (o homônimo errado, por exemplo) traziam uns 3.900 vizinhos."""
+    cli, _, ids = cena
+    r = ids["regional"]
+    cobrir(cli, r, POA, municipio(cli, r, "Bom Jesus", "PB"))
+    m = cli.get("/brasil/regional/mapa", headers=como(r)).json()
+    vizinhos = m["vizinhos"]["features"]
+    assert len(vizinhos) < 150
+    assert {f["properties"]["uf"] for f in vizinhos} <= {"RS", "PB", "RN", "CE", "PE"}
+    assert len({f["properties"]["id"] for f in vizinhos}) == len(vizinhos)  # sem repetir
+
+
+def test_painel_em_ordem_de_nome_em_portugues(cena):
+    """R5-6: a ordem era a binária do SQLite (maiúsculas antes, acentos no fim). Agora é a do painel e do relatório."""
+    from middleware.brasil.texto import normalizar
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    nomes = ["Ginásio Municipal", "Ginásio da Escola", "Área Coberta", "abrigo da paróquia"]
+    for nome in nomes:
+        abrigo(cli, ids["gestor"], "poa", nome=nome)
+    assert [x["nome"] for x in painel(cli, ids["regional"])["abrigos"]] == sorted(nomes, key=normalizar)
+    assert sorted(nomes, key=normalizar) == ["abrigo da paróquia", "Área Coberta", "Ginásio da Escola", "Ginásio Municipal"]
+
+
+def tabelas_da_cobertura(rotas) -> dict:
+    from middleware.brasil import db
+    conn = db.conectar(rotas.CFG)
+    try:
+        return {t: [tuple(x) for x in conn.execute(f"SELECT * FROM {t} ORDER BY rowid")]
+                for t in ("regional_municipios", "regional_municipios_log", "abrigo_aprovacoes", "abrigo_aprovacoes_log")}
+    finally:
+        conn.close()
+
+
+def test_lista_velha_da_409_e_nao_revoga_aprovacao(cena):
+    """R4-1: a aba com a lista velha sobrescrevia a cobertura salva noutra aba e podia revogar a aprovação de um abrigo
+    de proteção. Com `antes` (a lista que a tela carregou) diferente da gravada, 409, sem gravar, registrar nem revogar."""
+    cli, rotas, ids = cena
+    r = ids["regional"]
+    cobrir(cli, r, POA, CANOAS)
+    s = abrigo(cli, ids["gestor2"], "canoas", sensivel=True)
+    aprovar_sensivel(cli, ids, r, s)
+    antes = tabelas_da_cobertura(rotas)
+    velha = cli.put("/brasil/regional/municipios", json={"municipios": [POA, ESTEIO], "antes": [POA]}, headers=como(r))
+    assert velha.status_code == 409
+    assert velha.json() == {"detail": "Sua lista mudou em outra tela. Recarregue para ver a atual."}
+    assert tabelas_da_cobertura(rotas) == antes
+    assert s in ids_no_painel(cli, r)
+    certa = cli.put("/brasil/regional/municipios", json={"municipios": [POA, ESTEIO], "antes": [CANOAS, POA]},
+                    headers=como(r))
+    assert certa.status_code == 200, certa.text
+    assert [x["id"] for x in certa.json()] == [ESTEIO, POA]
+
+
+def test_antes_ignora_codigo_que_a_malha_nao_conhece(cena):
+    """A tela recebe só os códigos que a malha conhece; um código velho gravado não pode prender a lista num 409."""
+    cli, rotas, ids = cena
+    from middleware.brasil import db
+    r = ids["regional"]
+    cobrir(cli, r, POA)
+    conn = db.conectar(rotas.CFG)
+    conn.execute("INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?, 9999999)", (r,))
+    conn.commit()
+    conn.close()
+    x = cli.put("/brasil/regional/municipios", json={"municipios": [POA, CANOAS], "antes": [POA]}, headers=como(r))
+    assert x.status_code == 200, x.text
+    assert [m["id"] for m in x.json()] == [CANOAS, POA]
 
 
 def test_municipio_que_a_malha_nao_conhece_nao_derruba_as_telas_do_regional(cena):

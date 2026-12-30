@@ -18,6 +18,9 @@ export function lerCores() {
 export const estiloMun = (cores) => ({ fillColor: cores.mun, fillOpacity: 1, color: cores.munTraco, weight: 0.4, opacity: 1 });
 
 // cores: função que devolve as cores atuais (o tema pode mudar depois de montar).
+// O tooltip do Leaflet 1.9 põe ouvintes de foco no path SVG, e o navegador passa a parar em cada município no Tab
+// (dezenas de paradas sem nome antes das listas). O município sai da ordem do Tab; o tooltip continua no mouse, e o mapa,
+// os marcadores e os botões de zoom continuam no teclado. No canvas (o Mapa) não há elemento, e nada muda.
 export function camadaMunicipios(geojson, cores, opcoes = {}) {
   const camada = L.geoJSON(geojson, {
     ...opcoes,
@@ -25,6 +28,7 @@ export function camadaMunicipios(geojson, cores, opcoes = {}) {
     onEachFeature(f, layer) {
       layer.bindTooltip(textoSeguro(`${f.properties.nome} · ${f.properties.uf}`), { sticky: true, direction: "top", offset: [0, -6] });
       layer.on({
+        add: () => layer.getElement?.()?.setAttribute("tabindex", "-1"),
         mouseover: () => layer.setStyle({ color: cores().munFoco, weight: 1.5 }),
         mouseout: () => camada.resetStyle(layer),
       });
@@ -38,10 +42,11 @@ export const camadaUfs = (geojson, cores, opcoes = {}) =>
 
 // ---------- mapa dentro de uma página que rola (painel do Regional, Meu abrigo, campanha da ONG) ----------
 // No toque, um dedo rola a página e dois dedos movem e aproximam o mapa (a pinça do Leaflet também arrasta). Antes, quem
-// rolava a página com o dedo em cima do mapa o arrastava para longe, até uma área sem nada desenhado.
+// rolava a página com o dedo em cima do mapa o arrastava para longe, até uma área sem nada desenhado. A pinça não passa
+// do zoom mínimo durante o gesto (bounceAtZoomLimits: false): sem isso, afastar além dele mostrava área vazia até soltar.
 export const TOQUE = "(hover: none) and (pointer: coarse)";
 export const ehToque = () => typeof matchMedia === "function" && matchMedia(TOQUE).matches;
-export const opcoesDeToque = (toque = ehToque()) => (toque ? { dragging: false } : {});
+export const opcoesDeToque = (toque = ehToque()) => (toque ? { dragging: false, bounceAtZoomLimits: false } : {});
 export const AVISO_DOIS_DEDOS = "Use dois dedos para mover o mapa";
 
 // O aviso por cima do mapa enquanto um dedo só passa por ele (como nos mapas de celular); some com dois dedos ou parado.

@@ -2,12 +2,37 @@
 // Rodar: node --test frontend/brasil/tests/camadas.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atrasoEntrada, entradaAposMover, focoNoPonto, alfaFundo, LADO, opcoesDeToque, avisarDoisDedos } from "../static/camadas.js";
+import { atrasoEntrada, entradaAposMover, focoNoPonto, alfaFundo, LADO, opcoesDeToque, avisarDoisDedos,
+  camadaMunicipios } from "../static/camadas.js";
 
-test("mapa dentro de página que rola: no toque o arrasto de um dedo fica com a página; no mouse nada muda", () => {
-  assert.deepEqual(opcoesDeToque(true), { dragging: false });
+test("mapa dentro de página que rola: no toque o arrasto de um dedo fica com a página e a pinça para no zoom mínimo; no mouse nada muda", () => {
+  assert.deepEqual(opcoesDeToque(true), { dragging: false, bounceAtZoomLimits: false });
   assert.deepEqual(opcoesDeToque(false), {});
   assert.equal(avisarDoisDedos({}, false), null);  // sem toque, nenhum aviso (nem mexe no mapa)
+});
+
+test("cada município do mapa sai da ordem do Tab ao entrar no mapa; o tooltip continua", () => {
+  // L.geoJSON de mentira: chama onEachFeature com uma camada que guarda os ouvintes e tem um elemento (o path SVG)
+  const elemento = { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
+  const camada = { ouvintes: {}, tooltip: null, bindTooltip(t) { this.tooltip = t; return this; },
+    on(mapa) { Object.assign(this.ouvintes, mapa); return this; }, getElement: () => elemento };
+  const semElemento = { ouvintes: {}, bindTooltip() { return this; }, on(mapa) { Object.assign(this.ouvintes, mapa); return this; },
+    getElement: () => undefined };  // canvas (o Mapa): sem elemento, nada muda
+  const [original, documento] = [globalThis.L, globalThis.document];
+  globalThis.document = { createElement: (tag) => ({ tag, append() {}, setAttribute() {} }) };  // o texto do tooltip
+  globalThis.L = { geoJSON: (geojson, opcoes) => {
+    opcoes.onEachFeature({ properties: { nome: "Canoas", uf: "RS" } }, camada);
+    opcoes.onEachFeature({ properties: { nome: "Esteio", uf: "RS" } }, semElemento);
+    return {};
+  } };
+  try {
+    camadaMunicipios({ type: "FeatureCollection", features: [] }, () => ({}));
+  } finally { globalThis.L = original; globalThis.document = documento; }
+  assert.ok(camada.tooltip, "o tooltip com o nome continua");
+  assert.equal(elemento.attrs.tabindex, undefined, "antes de entrar no mapa, nada");
+  camada.ouvintes.add();
+  assert.equal(elemento.attrs.tabindex, "-1");
+  assert.doesNotThrow(() => semElemento.ouvintes.add());
 });
 
 const BASE = { dist: 100, diag: 1000, k: 0.5, acaso: 0.5, reduzir: false };

@@ -1,6 +1,7 @@
 // Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura, os pedidos e os abrigos que ele vê) e a
 // escolha dos municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
-import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirmacao, comUnidade, porNome } from "./cliente.js";
+import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirmacao, comUnidade, porNome, erroPerto,
+  executar, lerNumero, protegerSaida } from "./cliente.js";
 import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, fonteDe, avisoMudou, faltaParaMandar, textoConfirmarEnvio,
   textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { criarAtualizador } from "./atualizacao.js";
@@ -37,14 +38,52 @@ export function juntarLugares(atuais, novos, ordenar = (lista) => [...lista].sor
   return [...atuais.filter((x) => porId.has(x.id)).map((x) => porId.get(x.id)), ...ordenar(novos.filter((x) => !tinha.has(x.id)))];
 }
 
-// Pontos para o mapa, só dos abrigos com local.
+// Onde fica o lugar: o endereço sem o município (e a UF) repetidos no fim, como o sem_municipio do Meu abrigo, e depois
+// "Município · UF". Sem endereço (o abrigo sensível sem aprovação já vem sem), só "Município · UF".
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function textoLocal({ endereco, municipio, uf } = {}) {
+  let e = String(endereco ?? "").trim();
+  if (municipio) {
+    const sufixo = uf ? `(\\s*[,/–—-]\\s*${escaparRegex(uf)})?` : "";
+    e = e.replace(new RegExp(`(^|[\\s,/·–—-]+)${escaparRegex(municipio)}${sufixo}\\s*$`, "iu"), "").trim();
+  }
+  return [e, municipio, uf].filter(Boolean).join(" · ");
+}
+
+// Pontos para o mapa, só dos abrigos com local. O rótulo (tooltip e nome do marcador) traz o endereço.
 export const marcasAbrigos = (abrigos) =>
-  abrigos.filter((a) => a.lat != null && a.lon != null).map((a) => ({ id: a.id, lat: a.lat, lon: a.lon, rotulo: a.nome, verificado: a.verificado }));
+  abrigos.filter((a) => a.lat != null && a.lon != null).map((a) => ({ id: a.id, lat: a.lat, lon: a.lon,
+    rotulo: [a.nome, textoLocal(a)].filter(Boolean).join(" · "), verificado: a.verificado }));
 
 // Lista de municípios cobertos: incluir sem repetir (em ordem de nome), tirar pelo id.
 export const incluirMunicipio = (lista, m) => (lista.some((x) => x.id === m.id) ? lista : [...lista, m].sort(porNome));
 export const tirarMunicipio = (lista, id) => lista.filter((x) => x.id !== id);
 export const MAXIMO_MUNICIPIOS = 200;  // o mesmo limite da API (cobertura.MUNICIPIOS_POR_REGIONAL)
+
+const nomeUf = (m) => `${m.nome} · ${m.uf}`;
+
+// "Você cobre ..." no topo do painel, o mesmo texto do regional_painel.html. Até MUNICIPIOS_NA_FRASE nomes, a frase; mais
+// que isso, só a conta (a lista vai num <details> logo depois).
+export const MUNICIPIOS_NA_FRASE = 8;
+export function textoCobre(municipios) {
+  if (!municipios.length) return "Você ainda não escolheu municípios.";
+  if (municipios.length > MUNICIPIOS_NA_FRASE) return `Você cobre ${num.format(municipios.length)} municípios:`;
+  const nomes = municipios.map(nomeUf);
+  return `Você cobre ${nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0]}.`;
+}
+
+// A seção Abrigos vazia: com municípios, não afirma que não há abrigo neles (pode haver um que outro Regional assumiu).
+export const textoSemAbrigos = (municipios) => (municipios.length
+  ? "Nenhum abrigo na sua visão agora. Abrigos novos aparecem aqui sozinhos."
+  : "Escolha os municípios que você cobre para ver os abrigos deles.");
+
+function desenharCobre(caixa, municipios) {
+  if (municipios.length <= MUNICIPIOS_NA_FRASE) { caixa.textContent = textoCobre(municipios); return; }
+  caixa.replaceChildren(`${textoCobre(municipios)} `, el("details", {}, [el("summary", { texto: "Ver a lista" }),
+    el("p", { texto: municipios.map(nomeUf).join(", ") })]));
+}
+
+const idsDe = (municipios) => municipios.map((m) => m.id).sort((a, b) => a - b).join(",");
 
 // ---------- painel ----------
 
@@ -56,7 +95,9 @@ function itens(titulo, lista) {
 }
 
 // Cartão de um abrigo. trocar(abrigo): redesenha com o abrigo que a API devolveu depois de assumir ou verificar.
-function cartao(a, { msg, trocar }) {
+// saiu(): o abrigo saiu da visão no meio da ação (404: outro Regional assumiu, ou ele deixou a cobertura), e o painel
+// vem de novo. O erro de Assumir fica no cartão; o de Verificar, na caixa da confirmação.
+export function cartao(a, { msg, trocar, saiu }) {
   const acoes = el("div", { class: "acoes" });
   const art = el("article", { class: "cartao regional-abrigo", id: `abrigo-${a.id}`, tabindex: "-1" }, [
     el("div", { class: "abrigo-topo" }, [
@@ -65,28 +106,32 @@ function cartao(a, { msg, trocar }) {
         a.verificado ? el("span", { class: "selo verificada", texto: "Verificado" }) : el("span", { class: "selo selo-nv", texto: "Não verificado" }),
         a.sensivel && el("span", { class: "selo", texto: "Sensível" }),
         !a.ativo && el("span", { class: "selo", texto: "Inativo" })])]),
-    el("p", { class: "item-meta", texto: [a.municipio, a.uf].filter(Boolean).join(" · ") }),
+    el("p", { class: "item-meta", texto: textoLocal(a) }),
     el("p", { class: "regional-motivo", texto: textoVisao(a.visao) }),
     el("p", { class: "regional-lotacao" }, [el("b", { texto: `${num.format(a.presentes)} / ${num.format(a.capacidade)}` }), " pessoas presentes"]),
     itens("Falta", a.necessidades),
     itens("Sobra", a.sobras),
     acoes,
   ]);
-  const chamar = (nome, aviso) => async (e) => {
-    e.target.disabled = true;
-    const r = await acao(nome, { p: { abrigo_id: a.id } });
-    if (!r.ok) { avisar(msg, r.erro); e.target.disabled = false; return; }
-    avisar(msg, ""); trocar(r.dados); toast(aviso);
-  };
   if (podeAssumir(a)) {
-    acoes.append(el("button", { type: "button", class: "botao botao-secundario", texto: "Assumir este abrigo",
-      onclick: chamar("assumir_abrigo", "Abrigo assumido. Só você o vê agora.") }));
+    const assumir = el("button", { type: "button", class: "botao botao-secundario", texto: "Assumir este abrigo" });
+    assumir.addEventListener("click", async () => {
+      const r = await executar(assumir, "assumir_abrigo", { p: { abrigo_id: a.id } }, { perto: acoes, msg });
+      if (r.ok) { trocar(r.dados); toast("Abrigo assumido. Só você o vê agora."); } else if (r.status === 404) await saiu?.();
+    });
+    acoes.append(assumir);
   }
   if (!a.verificado) {
     // Verificar não se desfaz: pede um segundo toque, com o que muda escrito.
     const { botao, caixa } = comConfirmacao({ rotulo: "Verificar",
       aviso: "Verificado, o abrigo passa a buscar pessoas em todos os abrigos. Não dá para desfazer.",
-      confirmar: "Confirmar verificação", fazer: chamar("verificar_abrigo", `${a.nome}: verificado`),
+      confirmar: "Confirmar verificação",
+      fazer: async () => {
+        const r = await acao("verificar_abrigo", { p: { abrigo_id: a.id } });
+        if (r.ok) { avisar(msg, ""); trocar(r.dados); toast(`${a.nome}: verificado`); return null; }
+        if (r.status === 404) { await saiu?.(); return null; }
+        return r.erro;
+      },
       classes: { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" } });
     acoes.append(botao);
     art.append(caixa);
@@ -97,30 +142,33 @@ function cartao(a, { msg, trocar }) {
 // ---------- centros de distribuição (ADR 0013) ----------
 
 // Cartão de um centro, no painel do Regional e na página do admin (que o vê sem `visao` e não assume).
-function cartaoCentro(c, { msg, trocar }) {
+function cartaoCentro(c, { msg, trocar, saiu }) {
   const url = `/brasil/centros/${c.id}`;
   const acoes = el("div", { class: "acoes" }, [
     el("a", { class: "botao botao-primario", href: `${url}/estoque`, texto: "Abrir estoque", "aria-label": `Abrir estoque: ${c.nome}` }),
     el("a", { class: "botao botao-neutro", href: `${url}/editar`, texto: "Editar", "aria-label": `Editar ${c.nome}` })]);
   if (c.visao && podeAssumir(c)) {
-    acoes.append(el("button", { type: "button", class: "botao botao-secundario", texto: "Assumir este centro",
-      "aria-label": `Assumir este centro: ${c.nome}`, onclick: async (e) => {
-      e.target.disabled = true;
-      const r = await acao("assumir_abrigo", { p: { abrigo_id: c.id } });
-      if (!r.ok) { avisar(msg, r.erro); e.target.disabled = false; return; }
-      avisar(msg, ""); trocar(r.dados); toast("Centro assumido. Os outros Regionais não o veem mais.");
-    } }));
+    const assumir = el("button", { type: "button", class: "botao botao-secundario", texto: "Assumir este centro",
+      "aria-label": `Assumir este centro: ${c.nome}` });
+    assumir.addEventListener("click", async () => {
+      const r = await executar(assumir, "assumir_abrigo", { p: { abrigo_id: c.id } }, { perto: acoes, msg });
+      if (r.ok) { trocar(r.dados); toast("Centro assumido. Os outros Regionais não o veem mais."); } else if (r.status === 404) await saiu?.();
+    });
+    acoes.append(assumir);
   }
   return el("article", { class: "cartao regional-abrigo", id: `centro-${c.id}`, tabindex: "-1" }, [
     el("div", { class: "abrigo-topo" }, [el("h3", { texto: c.nome }),
       !c.ativo && el("div", { class: "selos" }, [el("span", { class: "selo", texto: "Inativo" })])]),
-    el("p", { class: "item-meta", texto: [c.municipio, c.uf].filter(Boolean).join(" · ") }),
+    el("p", { class: "item-meta", texto: textoLocal(c) }),
     c.visao && el("p", { class: "regional-motivo", texto: textoVisao(c.visao) }),
     itens("Falta", c.necessidades),
     itens("Sobra", c.sobras),
     acoes,
   ]);
 }
+
+// Os erros de ação (erroPerto) que ficaram nos cartões, como o de um Assumir que falhou.
+export const errosNosCartoes = (...caixas) => caixas.flatMap((c) => [...(c?.querySelectorAll("[data-erro-perto]") ?? [])]);
 
 export function desenharCentros(caixa, centros, ctx = {}) {
   caixa.replaceChildren(...(centros.length ? centros.map((c) => cartaoCentro(c, ctx))
@@ -130,17 +178,41 @@ export function desenharCentros(caixa, centros, ctx = {}) {
 // ---------- pedidos (ADR 0012) ----------
 
 const DOADOR = "doador";
+export const DICA_NUMERO = "Use só números; vírgula para decimais.";
+export const ENVIO_INCERTO = "Não deu para saber se o envio saiu. Confira a lista antes de mandar de novo.";
+
+// 404 numa ação do pedido: ele saiu da visão (outro Regional assumiu o abrigo, ou ele deixou a cobertura).
+export const avisoSaiu = (p) =>
+  `${p.item_nome} de ${p.abrigo_nome}: o pedido saiu da sua lista. Outro Regional assumiu o abrigo, ou ele deixou a sua cobertura.`;
+
+// O que falta para "Mandar", a partir do texto do campo (em português: "1.200" é mil e duzentos). Texto que não é
+// número dá a dica; vazio, "Informe a quantidade."; o resto é a regra de faltaParaMandar.
+export function faltaNoEnvio(texto, { limite, unidade, doador, nome }) {
+  const t = String(texto ?? "").trim();
+  const quantidade = lerNumero(t);
+  if (t && quantidade === null) return { campo: "quantidade", texto: DICA_NUMERO };
+  return faltaParaMandar({ quantidade, limite, unidade, doador, nome });
+}
+
+// O "Mandar" que falhou: sem resposta ou com erro do servidor (r.talvezGravado, de acao()), o envio pode ter saído, e
+// mandar de novo duplicaria. Aí a tela não reabre o "Confirmar envio": recarrega a lista e pede para conferir.
+export const aposFalhaDoMandar = (r) => (r.talvezGravado ? { conferir: true, texto: ENVIO_INCERTO } : { conferir: false, texto: r.erro });
+
+// Número no campo de quantidade, como a pessoa digitaria (vírgula decimal, sem ponto de milhar).
+const paraCampo = (n) => String(n).replace(".", ",");
 
 // "Mandar": de onde vem (outro abrigo ou centro com sobra, ou doador/órgão), quanto (começa no aberto; menos é envio parcial) e,
 // do doador, o nome. Escolher um abrigo limita a quantidade à sobra dele (Q17). "Mandar" pede um segundo toque, como
 // o Escalar (a sobra da origem cai na hora), com o envio inteiro escrito; vai o que a
-// caixa mostrou. Os erros (422 e outros) aparecem na caixa; o 409 (o pedido mudou em outra tela) vai para
-// mudou(erro). fechar() devolve o foco a quem abriu; enviado(pedido) é chamado depois que a API aceitou.
+// caixa mostrou. Os erros (422 e outros) aparecem na caixa; o 409 (o pedido mudou em outra tela), o 404 (o pedido saiu
+// da visão) e a falha sem resposta (o envio pode ter saído) vão para mudou(texto), que recarrega a lista.
+// fechar() devolve o foco a quem abriu; enviado(pedido) é chamado depois que a API aceitou.
 function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
   const origens = origensPossiveis(p, abrigos, centros);
   const origem = el("select", {}, [...origens.map((o) => el("option", { value: String(o.id),
     texto: `${o.nome} (sobram ${comUnidade(o.sobra, p.unidade)})` })), el("option", { value: DOADOR, texto: "Doador ou órgão" })]);
-  const qtd = el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: String(p.quantidade) });
+  // texto, não number: no number o navegador lê "1.200" como 1,2
+  const qtd = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", value: paraCampo(p.quantidade) });
   const nome = el("input", { maxlength: "200", autocomplete: "off", placeholder: "ex.: Defesa Civil de Canoas" });
   const campoNome = el("label", { class: "rotulo" }, ["Nome do doador ou órgão", nome]);
   const dica = el("p", { class: "dica", id: `mandar-dica-${p.id}` });
@@ -153,7 +225,7 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
   const { botao: mandar, caixa: confirmacao } = comConfirmacao({ rotulo: "Mandar", tipo: "submit",
     aoAbrir: () => {
       const o = escolhida(), doador = nome.value.trim();
-      envio = { quantidade: Number(qtd.value), origemNome: o ? o.centro || o.nome : doador,
+      envio = { quantidade: lerNumero(qtd.value), origemNome: o ? o.centro || o.nome : doador,
         fonte: o ? fonteDe(o) : { tipo: DOADOR, nome: doador } };
       travar(true);
     },
@@ -162,10 +234,12 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
     confirmar: "Confirmar envio", fazendo: "Mandando…",
     fazer: async () => {
       const r = await acao("pedido_enviar", { p: { pedido_id: p.id }, corpo: { quantidade: envio.quantidade, fonte: envio.fonte } });
-      if (r.status === 409) { await mudou(r.erro); return null; }
-      if (!r.ok) return r.erro;
-      await enviado(r.dados);
-      return null;
+      if (r.ok) { await enviado(r.dados); return null; }
+      if (r.status === 409) { await mudou(avisoMudou(p, r.erro)); return null; }
+      if (r.status === 404) { await mudou(avisoSaiu(p)); return null; }
+      const falha = aposFalhaDoMandar(r);
+      if (falha.conferir) { await mudou(falha.texto); return null; }
+      return falha.texto;
     },
     classes: { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
     nomes: { confirmar: `Confirmar envio de ${p.item_nome} de ${p.abrigo_nome}` } });
@@ -173,8 +247,8 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
   const mudarOrigem = () => {
     const o = escolhida();
     campoNome.hidden = Boolean(o);
-    qtd.max = String(limite());
-    if (Number(qtd.value) > limite()) qtd.value = String(limite());
+    const n = lerNumero(qtd.value);
+    if (n !== null && n > limite()) qtd.value = paraCampo(limite());
     dicaOrigem = o && o.limite < p.quantidade
       ? `${o.nome} tem ${comUnidade(o.sobra, p.unidade)} sobrando: dá para mandar até ${comUnidade(o.limite, p.unidade)}. O resto continua aberto.`
       : `Mandar menos que ${comUnidade(p.quantidade, p.unidade)} deixa o resto aberto.`;
@@ -187,8 +261,7 @@ function formMandar(p, { abrigos, centros, rotulo, fechar, enviado, mudou }) {
     else { entrada.removeAttribute("aria-invalid"); entrada.removeAttribute("aria-describedby"); }
   };
   const revalidar = () => {
-    const falta = faltaParaMandar({ quantidade: qtd.value, limite: limite(), unidade: p.unidade, doador: !escolhida(),
-      nome: nome.value });
+    const falta = faltaNoEnvio(qtd.value, { limite: limite(), unidade: p.unidade, doador: !escolhida(), nome: nome.value });
     mandar.disabled = Boolean(falta);
     const mostrar = falta && mexeu[falta.campo] ? falta : null;
     dica.textContent = mostrar?.texto ?? dicaOrigem;
@@ -224,9 +297,10 @@ function cancelarEnvio(p, { depois, mudou, limparMudou }) {
       const falta = faltaParaCancelar(motivo.value);
       if (falta) return falta;
       const r = await acao("pedido_cancelar", { p: { pedido_id: p.id }, corpo: { motivo: motivo.value } });
-      if (r.status === 409) { await mudou(p, r.erro); return null; }
+      if (r.status === 409) { await mudou(p, avisoMudou(p, r.erro)); return null; }
+      if (r.status === 404) { await mudou(p, avisoSaiu(p)); return null; }
       if (!r.ok) return r.erro;
-      await depois(p.id, `Envio cancelado: ${doAbrigo}`);
+      await depois(p.id, `Envio cancelado: ${doAbrigo}`, p.abrigo_id);
       return null;
     },
     classes: { abrir: "botao botao-secundario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
@@ -238,9 +312,9 @@ function cancelarEnvio(p, { depois, mudou, limparMudou }) {
 }
 
 // Um pedido: prioridade, estado e o texto. Aberto e escalado ganham "Mandar"; o a caminho, "Cancelar envio"; só o aberto
-// ganha "Escalar" (toque duplo, como o Verificar). depois(id, aviso) recarrega os pedidos e o painel e devolve o foco ao pedido;
-// mudou(p, erro) faz o mesmo depois de um 409 e mostra o aviso acima dos pedidos do abrigo; abrir "Mandar" ou
-// "Escalar" o tira (limparMudou).
+// ganha "Escalar" (toque duplo, como o Verificar). depois(id, aviso, abrigoId) recarrega os pedidos e o painel e devolve o
+// foco ao pedido (ou à lista do abrigo); mudou(p, texto) faz o mesmo depois de um 409, de um 404 ou de um envio incerto e
+// mostra o texto acima dos pedidos do abrigo; abrir "Mandar" ou "Escalar" o tira (limparMudou).
 function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
   const paraMandar = `Mandar ${p.item_nome} para ${p.abrigo_nome}`;
   const doAbrigo = `${p.item_nome} de ${p.abrigo_nome}`;
@@ -258,7 +332,7 @@ function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
   const fechar = () => { aberto?.remove(); aberto = null; acoes.hidden = false; abrirMandar.focus(); };
   abrirMandar.addEventListener("click", () => {
     const { form, primeiro } = formMandar(p, { abrigos, centros, rotulo: paraMandar, fechar,
-      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro) });
+      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`, p.abrigo_id), mudou: (texto) => mudou(p, texto) });
     limparMudou();
     aberto = form; acoes.hidden = true; li.append(form); primeiro.focus();
   });
@@ -270,9 +344,10 @@ function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
       confirmar: "Confirmar escalada", fazendo: "Escalando…",
       fazer: async () => {
         const r = await acao("pedido_escalar", { p: { pedido_id: p.id } });
-        if (r.status === 409) { await mudou(p, r.erro); return null; }
+        if (r.status === 409) { await mudou(p, avisoMudou(p, r.erro)); return null; }
+        if (r.status === 404) { await mudou(p, avisoSaiu(p)); return null; }
         if (!r.ok) return r.erro;
-        await depois(p.id, `${doAbrigo}: escalado para a Área`);
+        await depois(p.id, `${doAbrigo}: escalado para a Área`, p.abrigo_id);
         return null;
       },
       classes: { abrir: "botao botao-secundario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
@@ -322,26 +397,32 @@ function semPular(desenhar) {
   (mesmo ?? (agora?.hasAttribute("tabindex") ? agora : titulo)).focus({ preventScroll: true });
 }
 
-export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos, centros: caixaCentros, atualizacao }) {
+// cobre: o elemento do "Você cobre ..." (o painel o reescreve quando a cobertura muda em outra tela).
+export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos, centros: caixaCentros, atualizacao, cobre }) {
   let abrigos = ordenarAbrigos(painel.abrigos);
   let centros = painel.centros ?? [];
+  let municipios = painel.municipios ?? [];
   // Cada ação da pessoa muda a versão: uma recarga automática que saiu antes dela chega velha e é descartada.
   let versao = 0;
+  // O retrato da última resposta desenhada: a recarga sem novidade não redesenha. O da carga é o do painel embutido (o
+  // mesmo JSON, de chaves ordenadas, que painel_regional devolve) com os pedidos que vierem.
+  let visto = "";
+  const retratoDaCarga = JSON.stringify(painel);
   const trocarCentro = (novo) => {
     versao += 1;
     centros = centros.map((c) => (c.id === novo.id ? novo : c));
     mostrarCentros();
     document.getElementById(`centro-${novo.id}`)?.focus();
   };
-  const mostrarCentros = () => desenharCentros(caixaCentros, centros, { msg, trocar: trocarCentro });
+  const mostrarCentros = () => desenharCentros(caixaCentros, centros, { msg, trocar: trocarCentro,
+    saiu: () => saiu(caixaCentros, "Este centro saiu da sua lista: outro Regional assumiu ou ele deixou a sua cobertura.") });
   const desenhar = () => {
     if (!abrigos.length) {
-      raiz.replaceChildren(el("p", { class: "dica", texto: painel.municipios.length
-        ? "Nenhum abrigo nos seus municípios ainda. Abrigos novos aparecem aqui sozinhos."
-        : "Escolha os municípios que você cobre para ver os abrigos deles." }));
+      raiz.replaceChildren(el("p", { class: "dica", texto: textoSemAbrigos(municipios) }));
       return;
     }
-    raiz.replaceChildren(...abrigos.map((a) => cartao(a, { msg, trocar })));
+    raiz.replaceChildren(...abrigos.map((a) => cartao(a, { msg, trocar,
+      saiu: () => saiu(raiz, "Este abrigo saiu da sua lista: outro Regional assumiu ou ele deixou a sua cobertura.") })));
   };
   // Depois de assumir ou verificar, a API devolve o abrigo como ele ficou. O cartão fica no mesmo lugar (a lista não
   // pula embaixo do dedo); a ordem nova vale na próxima visita. O marcador do mapa acompanha o selo.
@@ -353,10 +434,47 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     marcar(abrigos, centros);
     document.getElementById(`abrigo-${novo.id}`)?.focus();
   };
-  desenhar();
-  mostrarCentros();
-  if (mapa) montarMapa(mapa).then((f) => { if (f) { marcar = f; marcar(abrigos, centros); } });
-  if (!pedidos) return;
+
+  // O mapa: montado na carga; de novo quando a cobertura muda (a malha é outra) e, se falhou, no "Tentar de novo" da
+  // caixa ou na próxima recarga do painel. `geracao` descarta uma montagem que ficou velha no meio do caminho.
+  let mapaAtual = null, geracao = 0, montando = false, mapaFalhou = false;
+  const montar = async (foco = false) => {
+    if (!mapa) return;
+    const minha = ++geracao;
+    montando = true;
+    const m = await montarMapa(mapa, { vale: () => minha === geracao, tentarDeNovo: () => montar(true), foco });
+    if (minha !== geracao) { if (m && m !== "falhou") m.remover(); return; }
+    montando = false;
+    mapaFalhou = m === "falhou";
+    if (m && m !== "falhou") { mapaAtual = m; marcar = m.marcar; marcar(abrigos, centros); }
+  };
+  const remontar = () => {
+    mapaAtual?.remover();
+    mapaAtual = null;
+    marcar = () => {};
+    mapa?.replaceChildren(el("p", { class: "dica", texto: "Carregando o mapa…" }));
+    montar();
+  };
+
+  // Painel que chegou: os lugares, o "Você cobre ..." e, se a cobertura mudou, o mapa (a malha nova).
+  const mostrarPainel = (dados) => {
+    abrigos = juntarLugares(abrigos, dados.abrigos, ordenarAbrigos);
+    centros = juntarLugares(centros, dados.centros);
+    const novos = dados.municipios ?? municipios;
+    const coberturaMudou = idsDe(novos) !== idsDe(municipios);
+    municipios = novos;
+    if (cobre && coberturaMudou) desenharCobre(cobre, municipios);
+    desenhar();
+    mostrarCentros();
+    marcar(abrigos, centros);
+    for (const [secao, lista] of [[raiz, abrigos], [caixaCentros, centros]]) {
+      const titulo = secao.closest("section").querySelector("h2");
+      titulo.textContent = titulo.textContent.replace(/\(\d+\)/, `(${lista.length})`);
+    }
+    if (coberturaMudou && mapa) remontar();
+    else if (mapaFalhou && !montando) montar();
+  };
+
   // Os pedidos vêm pela ação, não embutidos. Depois de mandar ou escalar, os pedidos e o painel vêm de novo juntos:
   // um envio muda a sobra da origem (Q19). Os cartões dos abrigos ficam no mesmo lugar. Se os pedidos não vêm, o aviso
   // e "Tentar de novo" ficam no lugar da lista e o foco vai para o título da seção (também depois de tentar de novo).
@@ -365,6 +483,7 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     if (await recarregar()) tituloPedidos.focus();
   };
   const mostrarPedidos = (rp) => {
+    if (!pedidos) return rp === null;
     if (!rp.ok) {
       pedidos.replaceChildren(el("p", { class: "aviso", role: "alert", texto: "Não deu para carregar os pedidos. Recarregue a página." }),
         el("div", { class: "acoes" }, [el("button", { type: "button", class: "botao botao-secundario", texto: "Tentar de novo",
@@ -374,45 +493,53 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     desenharPedidos(pedidos, rp.dados, { abrigos, centros, depois, mudou, limparMudou });
     return true;
   };
-  const buscar = () => Promise.all([acao("pedidos_regional"), acao("painel_regional")]);
-  const mostrarPainel = (dados) => {
-    abrigos = juntarLugares(abrigos, dados.abrigos, ordenarAbrigos);
-    centros = juntarLugares(centros, dados.centros);
-    desenhar();
-    mostrarCentros();
-    marcar(abrigos, centros);
-    for (const [secao, lista] of [[raiz, abrigos], [caixaCentros, centros]]) {
-      const titulo = secao.closest("section").querySelector("h2");
-      titulo.textContent = titulo.textContent.replace(/\(\d+\)/, `(${lista.length})`);
-    }
-  };
+  const buscar = () => Promise.all([pedidos ? acao("pedidos_regional") : null, acao("painel_regional")]);
   const recarregar = async () => {
     versao += 1;
     const [rp, rpa] = await buscar();
     if (rpa.ok) mostrarPainel(rpa.dados);
+    if (!pedidos) return rpa.ok;
     if (rp.ok && rpa.ok) atualizador?.carregou();
     if (mostrarPedidos(rp)) return true;
     tituloPedidos.focus();
     return false;
   };
-  const depois = async (id, aviso) => {
+  // O lugar saiu da visão no meio de uma ação (404): o painel vem de novo, o aviso diz por quê e o foco vai para o título
+  // da seção (o cartão sumiu).
+  const saiu = async (secao, aviso) => {
+    if (!(await recarregar())) return;
+    toast(aviso);
+    const titulo = secao.closest("section").querySelector("h2");
+    titulo.tabIndex = -1;
+    titulo.focus();
+  };
+  const depois = async (id, aviso, abrigoId) => {
     toast(aviso);
     avisar(msg, "");
-    if (await recarregar()) (document.getElementById(`pedido-${id}`) ?? tituloPedidos).focus();  // o cancelado sai da lista
+    // o cancelado sai da lista: o foco fica na lista do abrigo (o pedido reaberto), não no título da seção
+    if (await recarregar()) (document.getElementById(`pedido-${id}`) ?? document.querySelector(`#pedidos-abrigo-${abrigoId} > li`)
+      ?? tituloPedidos).focus();
   };
-  // 409: a linha estava velha (outra tela mandou ou escalou). Com a lista nova, o aviso (qual pedido e a frase da API)
-  // fica logo acima dos pedidos do abrigo (ou no topo da seção, se o abrigo ficou sem pedidos), com o foco nele; o
-  // próximo desenho ou abrir "Mandar" ou "Escalar" o tira.
-  const limparMudou = () => pedidos.querySelector(".pedido-mudou")?.remove();
-  const mudou = async (p, erro) => {
+  // A linha estava velha (409: outra tela mandou ou escalou; 404: o pedido saiu da visão) ou o envio pode ter saído sem
+  // resposta. Com a lista nova, o texto fica logo acima dos pedidos do abrigo (ou no topo da seção, se o abrigo ficou
+  // sem pedidos), com o foco nele; o próximo desenho ou abrir "Mandar" ou "Escalar" o tira. Sem a lista nova, só o aviso.
+  const limparMudou = () => pedidos?.querySelector(".pedido-mudou")?.remove();
+  const mudou = async (p, texto) => {
     avisar(msg, "");
-    if (!(await recarregar())) return;
-    const aviso = el("p", { class: "aviso info pedido-mudou", tabindex: "-1", texto: avisoMudou(p, erro) });
+    if (!(await recarregar())) { toast(texto); return; }
+    const aviso = el("p", { class: "aviso info pedido-mudou", tabindex: "-1", texto });
     const lista = document.getElementById(`pedidos-abrigo-${p.abrigo_id}`);
     if (lista) lista.before(aviso); else pedidos.prepend(aviso);
     aviso.focus();
   };
-  acao("pedidos_regional").then(mostrarPedidos);
+
+  desenhar();
+  mostrarCentros();
+  montar();
+  if (!pedidos) return;
+  acao("pedidos_regional").then((rp) => {
+    if (mostrarPedidos(rp)) visto = `[${versao},${JSON.stringify(rp.dados)},${retratoDaCarga}]`;
+  });
   const atualizador = atualizacao ? atualizarSozinho() : null;
 
   // A cada minuto com a aba visível, e no botão "Atualizar". Sem novidade, nada é redesenhado. Com um formulário aberto
@@ -423,7 +550,6 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
     let pediu = false;  // a última recarga foi pelo botão: só nela o leitor de tela ouve que deu certo
     const coluna = raiz.closest(".regional-coluna");
     const ocupado = () => Boolean(coluna.querySelector("form, .regional-confirmar:not([hidden]), .pedido-mudou:focus"));
-    let visto = "";
     const atualizador = criarAtualizador({ ocupado, visivel: () => document.visibilityState === "visible", agora: () => Date.now(),
       recarregar: async (pedida) => {
         pediu = pedida;
@@ -432,12 +558,21 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
         if ([rp, rpa].some((r) => r.status === 401 || r.status === 403)) return "sair";
         if (versao !== antes || ocupado()) { pediu = false; return "adiado"; }
         if (!rp.ok || !rpa.ok) return "falhou";
+        avisar(msg, "");  // um erro antigo do topo já não vale
         const chegou = JSON.stringify([versao, rp.dados, rpa.dados]);
         if (chegou !== visto) semPular(() => { mostrarPainel(rpa.dados); mostrarPedidos(rp); });
+        else {
+          // Sem novidade nada é redesenhado: o erro de um Assumir que falhou também já não vale e sai do cartão.
+          const velhos = errosNosCartoes(raiz, caixaCentros);
+          if (velhos.length) semPular(() => { for (const p of velhos) p.remove(); });
+        }
         visto = chegou;
         return "ok";
       },
       mudou: () => pintar() });
+    // A linha presa no topo empurra o mapa do desktop (sticky, brasil.css) para logo abaixo dela.
+    const alturaPresa = () => document.documentElement.style.setProperty("--altura-presa",
+      linha.classList.contains("presa") ? `${linha.offsetHeight}px` : "0px");
     function pintar() {
       const e = atualizador.estado();
       texto.textContent = e.texto;
@@ -449,7 +584,9 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
       entrar.hidden = !e.parado;
       if (e.parado && document.activeElement === botao) entrar.focus();
       botao.hidden = e.parado;
+      alturaPresa();
     }
+    window.addEventListener("resize", alturaPresa);
     botao.addEventListener("click", () => {
       if (ocupado()) { toast("Termine ou cancele o que está aberto para atualizar."); return; }
       pediu = true;
@@ -463,37 +600,67 @@ export function iniciarPainel(raiz, { msg, painel, mapa, pedidos, tituloPedidos,
 
 // O mapa do painel não sai do `fundo`, a caixa até onde a API mandou a malha (vizinhos em volta da cobertura): arrastar e
 // afastar param na borda, sem chegar a uma área sem os limites dos municípios. Sem `fundo` (API antiga), a própria vista.
-// Mais perto que ZOOM_MAXIMO_REGIONAL os limites simplificados da malha já não ajudam.
-export const ZOOM_MAXIMO_REGIONAL = 13;
+// O zoom máximo separa marcadores de abrigos a umas dezenas de metros um do outro (a malha é vetorial).
+export const ZOOM_MAXIMO_REGIONAL = 16;
 export const opcoesMapaRegional = ({ limites, fundo }) =>
   ({ zoomSnap: 0.5, maxZoom: ZOOM_MAXIMO_REGIONAL, maxBounds: fundo ?? limites, maxBoundsViscosity: 1 });
+
+// A caixa [[sul, oeste], [norte, leste]] que contém o fundo e todos os pontos ({lat, lon}), com a margem da API em volta
+// de cada ponto: um abrigo que chegou depois da carga, fora do fundo, continua alcançável no mapa.
+const MARGEM_PONTO = 0.05;
+export function caixaComPontos(fundo, pontos) {
+  let [[sul, oeste], [norte, leste]] = fundo;
+  for (const { lat, lon } of pontos) {
+    sul = Math.min(sul, lat - MARGEM_PONTO); norte = Math.max(norte, lat + MARGEM_PONTO);
+    oeste = Math.min(oeste, lon - MARGEM_PONTO); leste = Math.max(leste, lon + MARGEM_PONTO);
+  }
+  return [[sul, oeste], [norte, leste]];
+}
+const dentro = ([[sul, oeste], [norte, leste]], { lat, lon }) => lat >= sul && lat <= norte && lon >= oeste && lon <= leste;
 
 const iconeAbrigo = (verificado) => L.divIcon({ className: verificado ? "marca-abrigo" : "marca-abrigo nv", iconSize: [22, 22] });
 
 const iconeCentro = () => L.divIcon({ className: "marca-centro", iconSize: [22, 22] });
 
-// Devolve a função que põe no mapa os abrigos e centros da vez: cria, muda e tira marcadores. Sem mapa, nada.
-async function montarMapa(caixa) {
+// Monta o mapa na caixa e devolve { marcar(abrigos, centros), remover() }: marcar cria, muda e tira marcadores. Sem
+// municípios ou sem Leaflet, null; sem resposta da API, "falhou", com o erro e "Tentar de novo" na caixa. vale(): a
+// montagem ainda é a que vale (uma mais nova não começou); se não, nada muda na caixa.
+async function montarMapa(caixa, { vale = () => true, tentarDeNovo, foco = false } = {}) {
   const r = await acao("mapa_regional");
-  if (!r.ok || !window.L || !r.dados.limites) {
-    caixa.replaceChildren(el("p", { class: "dica", texto: r.ok ? (r.dados.limites ? "Não foi possível carregar o mapa." : "Sem municípios ainda.") : r.erro }));
-    return;
+  if (!vale()) return null;
+  if (!r.ok) {
+    const botao = el("button", { type: "button", class: "botao botao-secundario", texto: "Tentar de novo" });
+    botao.addEventListener("click", () => { botao.disabled = true; tentarDeNovo?.(); });
+    caixa.replaceChildren(el("div", {}, [el("p", { class: "dica", texto: r.erro }), el("div", { class: "acoes" }, [botao])]));
+    if (foco) botao.focus();
+    return "falhou";
+  }
+  if (!window.L || !r.dados.limites) {
+    caixa.replaceChildren(el("p", { class: "dica", texto: r.dados.limites ? "Não foi possível carregar o mapa." : "Sem municípios ainda." }));
+    return null;
   }
   caixa.replaceChildren();
   // a cobertura no verde do tema (o laranja é das crises); os vizinhos, na malha neutra do Mapa
   const ler = () => ({ ...lerCores(), mun: css("--verde-suave"), munTraco: css("--verde") });
   let cores = ler(), coresVizinhos = lerCores();
-  const fundo = r.dados.fundo ?? r.dados.limites;
-  const mapa = L.map(caixa, { ...opcoesMapaRegional(r.dados), ...opcoesDeToque() }).fitBounds(r.dados.limites);
-  // afastar só até a malha encher a tela: além disso sobraria borda vazia
-  mapa.setMinZoom(Math.min(mapa.getBoundsZoom(fundo, true), mapa.getZoom()));
+  const limites = r.dados.limites;
+  let fundo = r.dados.fundo ?? limites;
+  const mapa = L.map(caixa, { ...opcoesMapaRegional(r.dados), ...opcoesDeToque() }).fitBounds(limites);
+  // Afastar só até a malha encher a tela (além disso sobraria borda vazia), ou até caber a região, se ela não couber
+  // nessa vista. De novo quando o mapa muda de tamanho (girar o celular) e quando o fundo cresce.
+  const zoomMinimo = () => {
+    mapa.options.minZoom = 0;  // getBoundsZoom não fica preso ao mínimo de antes
+    mapa.setMinZoom(Math.min(mapa.getBoundsZoom(fundo, true), mapa.getBoundsZoom(limites)));
+  };
+  zoomMinimo();
+  mapa.on("resize", zoomMinimo);
   avisarDoisDedos(mapa);
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE");
   const vizinhos = r.dados.vizinhos ? camadaMunicipios(r.dados.vizinhos, () => coresVizinhos).addTo(mapa) : null;
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   const marcadores = new Map();  // id do cartão → marcador
-  const marcar = (m, icon, cartao) => {
+  const marcarUm = (m, icon, cartao) => {
     const atual = marcadores.get(cartao);
     if (atual) {
       Object.assign(atual.options, { title: m.rotulo, alt: m.rotulo });
@@ -505,50 +672,143 @@ async function montarMapa(caixa) {
       .on("click", () => { const c = document.getElementById(cartao); c?.scrollIntoView({ block: "center" }); c?.focus({ preventScroll: true }); })
       .addTo(mapa));
   };
-  document.addEventListener("br:tema", () => {
+  const aoTema = () => {
     cores = ler();
     coresVizinhos = lerCores();
     vizinhos?.setStyle(() => estiloMun(coresVizinhos));
     mun.setStyle(() => estiloMun(cores));
     ufs.setStyle({ color: cores.uf });
-  });
-  return (abrigos, centros) => {
-    const pontos = [...marcasAbrigos(abrigos).map((m) => [m, iconeAbrigo(m.verificado), `abrigo-${m.id}`]),
-      ...centros.map((c) => [{ ...c, rotulo: `Centro de distribuição: ${c.nome}` }, iconeCentro(), `centro-${c.id}`])];
-    const ficam = new Set(pontos.map(([, , cartao]) => cartao));
-    for (const [cartao, marcador] of marcadores) if (!ficam.has(cartao)) { marcador.remove(); marcadores.delete(cartao); }
-    for (const ponto of pontos) marcar(...ponto);
+  };
+  document.addEventListener("br:tema", aoTema);
+  if (foco) caixa.focus();
+  return {
+    marcar: (abrigos, centros) => {
+      const pontos = [...marcasAbrigos(abrigos).map((m) => [m, iconeAbrigo(m.verificado), `abrigo-${m.id}`]),
+        ...centros.filter((c) => c.lat != null && c.lon != null)
+          .map((c) => [{ ...c, rotulo: `Centro de distribuição: ${c.nome}` }, iconeCentro(), `centro-${c.id}`])];
+      const ficam = new Set(pontos.map(([, , cartao]) => cartao));
+      for (const [cartao, marcador] of marcadores) if (!ficam.has(cartao)) { marcador.remove(); marcadores.delete(cartao); }
+      for (const ponto of pontos) marcarUm(...ponto);
+      // um lugar que chegou depois da carga, fora do fundo: a borda do mapa passa a alcançá-lo
+      if (pontos.some(([m]) => !dentro(fundo, m))) {
+        fundo = caixaComPontos(fundo, pontos.map(([m]) => m));
+        mapa.setMaxBounds(fundo);
+        zoomMinimo();
+      }
+    },
+    remover: () => { document.removeEventListener("br:tema", aoTema); mapa.remove(); },
   };
 }
 
 // ---------- municípios ----------
 
+// Os municípios que saem da cobertura ao salvar (estavam salvos e não estão na lista).
+export const removidos = (cobertos, lista) => cobertos.filter((m) => !lista.some((x) => x.id === m.id));
+// A lista na tela é outra que a salva (a ordem não conta).
+export const mudou = (cobertos, lista) => idsDe(cobertos) !== idsDe(lista);
+// Tirar um município revoga as aprovações dali (ADR 0011): a confirmação diz isso antes de salvar.
+export const textoConfirmarCobertura = (tirados) => `Você vai tirar: ${tirados.map(nomeUf).join(", ")}. Os abrigos de proteção `
+  + "aprovados para você ali deixam de aparecer, e pôr o município de volta não devolve a aprovação: só o admin aprova de novo.";
+// Por que a sugestão está desligada: já está na lista, ou a lista chegou ao limite; null quando dá para incluir.
+export function motivoSugestao(lista, m) {
+  if (lista.some((x) => x.id === m.id)) return "ja_na_lista";
+  return lista.length >= MAXIMO_MUNICIPIOS ? "limite" : null;
+}
+const SEM_NENHUM = "Sem municípios, seu painel fica vazio. Toque de novo para confirmar.";
+const AVISO_LIMITE = `Limite de ${MAXIMO_MUNICIPIOS} municípios: tire um para incluir outro.`;
+
+// Escreve numa região viva (role=status) que fica sempre na página: vazia, sai do fluxo (so-leitor).
+const dizer = (p, texto) => {
+  if (p.textContent !== texto) p.textContent = texto;
+  p.className = texto ? "dica" : "so-leitor";
+};
+
 export function iniciarMunicipios(raiz, { msg, cobertos, painelUrl }) {
-  let lista = [...cobertos].sort(porNome);
+  const salvos = [...cobertos].sort(porNome);
+  let lista = salvos;
+  const titulo = el("h2", { id: "t-cobertos", tabindex: "-1", texto: "Você cobre" });
   const chips = el("ul", { class: "chips regional-cobertos", "aria-label": "Municípios que você cobre" });
   const vazio = el("p", { class: "dica", texto: "Nenhum município ainda." });
   const contagem = el("p", { class: "dica", "aria-live": "polite" });
-  const busca = el("input", { type: "search", maxlength: "80", autocomplete: "off", placeholder: "ex.: Canoas", "aria-controls": "sugestoes" });
-  const sugestoes = el("ul", { class: "regional-sugestoes", id: "sugestoes", "aria-label": "Municípios encontrados" });
+  // Padrão combobox: o campo diz se há sugestões; elas são opções que o Tab alcança, e uma linha viva diz quantas vieram.
+  const busca = el("input", { type: "search", maxlength: "80", autocomplete: "off", placeholder: "ex.: Canoas",
+    role: "combobox", "aria-expanded": "false", "aria-autocomplete": "list", "aria-controls": "sugestoes" });
+  const sugestoes = el("ul", { class: "regional-sugestoes", id: "sugestoes", role: "listbox", "aria-label": "Municípios encontrados" });
+  const encontrados = el("p", { class: "so-leitor", role: "status" });
+  const nenhum = el("p", { class: "dica", hidden: true, texto: "Nenhum município com esse nome." });
+  const avisoLimite = el("p", { class: "dica", id: "limite-municipios", hidden: true, texto: AVISO_LIMITE });
   const salvar = el("button", { type: "button", class: "botao botao-primario", texto: "Salvar municípios" });
   // Ficar sem município esvazia o painel: pede um segundo toque, como verificar.
-  const semNenhum = el("p", { class: "dica", hidden: true, texto: "Sem municípios, seu painel fica vazio. Toque de novo para confirmar." });
+  const semNenhum = el("p", { class: "so-leitor", role: "status" });
+  const pendente = el("p", { class: "so-leitor", role: "status" });
+  const secaoBusca = el("section", { class: "cartao", "aria-labelledby": "t-busca" }, [
+    el("h2", { id: "t-busca", texto: "Incluir município" }),
+    el("label", { class: "rotulo" }, ["Nome do município", busca]), encontrados, nenhum, avisoLimite, sugestoes]);
   let achados = [], confirmarVazio = false;
 
+  // Durante o salvar e com a confirmação aberta, a busca e os chips ficam travados: vai a lista que a tela mostra.
+  let secaoLista, caixaConfirma;
+  const travar = (sim) => { secaoBusca.inert = sim; chips.inert = sim; };
+  const gravar = async () => {
+    erroPerto(acoesSalvar, "");
+    travar(true);
+    secaoLista.setAttribute("aria-busy", "true");
+    const r = await acao("salvar_municipios", { corpo: { municipios: lista.map((m) => m.id), antes: salvos.map((m) => m.id) } });
+    if (r.ok) { liberarSaida(); location.href = `${painelUrl}?salvo=1`; return null; }
+    secaoLista.removeAttribute("aria-busy");
+    travar(!caixaConfirma.hidden);
+    return r.erro;
+  };
+  // Tirar município revoga aprovações (ADR 0011): com algum tirado, o Salvar pede um segundo toque com isso escrito.
+  const { botao: salvarTirando, caixa } = comConfirmacao({ rotulo: "Salvar municípios",
+    aviso: () => `${textoConfirmarCobertura(removidos(salvos, lista))}${lista.length ? "" : " Sem municípios, seu painel fica vazio."}`,
+    confirmar: "Confirmar e salvar", fazendo: "Salvando…", desistir: "Voltar", fazer: gravar,
+    aoAbrir: () => { erroPerto(acoesSalvar, ""); travar(true); }, aoFechar: () => travar(false),
+    classes: { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" } });
+  caixaConfirma = caixa;
+  const acoesSalvar = el("div", { class: "acoes" }, [salvar, salvarTirando]);
+
+  const escolher = (m) => {
+    clearTimeout(espera);
+    pedido += 1;  // uma busca a caminho já não vale
+    mudar(incluirMunicipio(lista, m)); busca.value = ""; achados = []; desenharSugestoes(); busca.focus();
+  };
   const desenharSugestoes = () => {
-    sugestoes.replaceChildren(...(achados === null ? [el("li", { class: "dica", texto: "Nenhum município com esse nome." })]
-      : achados.map((m) => el("li", {}, [el("button", { type: "button", class: "botao botao-neutro",
-        disabled: lista.some((x) => x.id === m.id) || lista.length >= MAXIMO_MUNICIPIOS, texto: `${m.nome} · ${m.uf}`,
-        onclick: () => { mudar(incluirMunicipio(lista, m)); busca.value = ""; achados = []; desenharSugestoes(); busca.focus(); } })]))));
+    sugestoes.replaceChildren(...(achados ?? []).map((m) => {
+      const motivo = motivoSugestao(lista, m);
+      return el("li", { role: "none" }, [el("button", { type: "button", role: "option", class: "botao botao-neutro",
+        disabled: Boolean(motivo), "aria-describedby": motivo === "limite" ? avisoLimite.id : null,
+        texto: `${nomeUf(m)}${motivo === "ja_na_lista" ? " (já na lista)" : ""}`, onclick: () => escolher(m) })]);
+    }));
+    nenhum.hidden = achados !== null;
+    avisoLimite.hidden = !(achados?.length && lista.length >= MAXIMO_MUNICIPIOS);
+    busca.setAttribute("aria-expanded", String(Boolean(achados?.length)));
+    const n = achados?.length ?? 0;
+    const texto = achados === null ? "Nenhum município com esse nome."
+      : n ? `${n === 1 ? "1 município encontrado" : `${n} municípios encontrados`}. Use Tab para escolher.` : "";
+    if (encontrados.textContent !== texto) encontrados.textContent = texto;
+  };
+  const tirar = (m) => {
+    const i = lista.findIndex((x) => x.id === m.id);
+    mudar(tirarMunicipio(lista, m.id));
+    // o foco vai para o × que ficou no lugar (ou o anterior), sem rolar a tela nem abrir o teclado
+    const botoes = chips.querySelectorAll("button");
+    (botoes[Math.min(i, botoes.length - 1)] ?? titulo).focus({ preventScroll: true });
   };
   const desenharLista = () => {
-    chips.replaceChildren(...lista.map((m) => el("li", { class: "chip" }, [`${m.nome} · ${m.uf}`,
-      el("button", { type: "button", "aria-label": `Tirar ${m.nome}`, texto: "×", onclick: () => { mudar(tirarMunicipio(lista, m.id)); busca.focus(); } })])));
+    chips.replaceChildren(...lista.map((m) => el("li", { class: "chip" }, [nomeUf(m),
+      el("button", { type: "button", "aria-label": `Tirar ${nomeUf(m)}`, texto: "×", onclick: () => tirar(m) })])));
     vazio.hidden = lista.length > 0;
     contagem.textContent = lista.length >= MAXIMO_MUNICIPIOS ? `Limite de ${MAXIMO_MUNICIPIOS} municípios.` : `${lista.length} de até ${MAXIMO_MUNICIPIOS}.`;
+    const naoSalva = mudou(salvos, lista);
+    titulo.textContent = naoSalva ? "Sua lista" : "Você cobre";
+    dizer(pendente, naoSalva ? "Mudanças não salvas." : "");
+    const tirando = removidos(salvos, lista).length > 0;
+    salvar.hidden = tirando;
+    salvarTirando.hidden = !tirando;
   };
   const mudar = (nova) => {
-    lista = nova; confirmarVazio = false; semNenhum.hidden = true;
+    lista = nova; confirmarVazio = false; dizer(semNenhum, "");
     desenharLista(); desenharSugestoes();
   };
   let pedido = 0, espera;
@@ -556,27 +816,30 @@ export function iniciarMunicipios(raiz, { msg, cobertos, painelUrl }) {
     const meu = ++pedido, q = busca.value.trim();
     if (q.length < 2) { achados = []; desenharSugestoes(); return; }
     const r = await acao("buscar_municipios", { q: { q } });
-    if (meu !== pedido) return;  // chegou depois de outra busca
+    if (meu !== pedido) return;  // chegou depois de outra busca, ou de escolher uma sugestão
     if (!r.ok) { avisar(msg, r.erro); return; }
     avisar(msg, "");
     achados = r.dados.length ? r.dados : null;
     desenharSugestoes();
   };
   busca.addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(procurar, 250); });
+  // Sair da tela com a lista mudada e não salva: o navegador pergunta antes.
+  const liberarSaida = protegerSaida(() => mudou(salvos, lista));
   salvar.addEventListener("click", async () => {
-    if (!lista.length && !confirmarVazio) { confirmarVazio = true; semNenhum.hidden = false; return; }
+    if (!lista.length && !confirmarVazio) { confirmarVazio = true; dizer(semNenhum, SEM_NENHUM); return; }
     salvar.disabled = true;
-    const r = await acao("salvar_municipios", { corpo: { municipios: lista.map((m) => m.id) } });
-    if (!r.ok) { avisar(msg, r.erro); salvar.disabled = false; return; }
-    location.href = `${painelUrl}?salvo=1`;
+    salvar.textContent = "Salvando…";
+    const erro = await gravar();
+    if (erro === null) return;
+    salvar.disabled = false;
+    salvar.textContent = "Salvar municípios";
+    erroPerto(acoesSalvar, erro);  // a lista digitada fica
+    salvar.focus();
   });
-  raiz.replaceChildren(
-    el("section", { class: "cartao", "aria-labelledby": "t-busca" }, [
-      el("h2", { id: "t-busca", texto: "Incluir município" }),
-      el("label", { class: "rotulo" }, ["Nome do município", busca]), sugestoes]),
-    el("section", { class: "cartao", "aria-labelledby": "t-cobertos" }, [
-      el("h2", { id: "t-cobertos", texto: "Você cobre" }), vazio, chips, contagem,
-      el("p", { class: "dica", texto: "Todo abrigo desses municípios aparece no seu painel, inclusive os novos. Se outro Regional cobrir o mesmo município, os dois veem os abrigos até um assumir." }),
-      semNenhum, el("div", { class: "acoes" }, [salvar])]));
+  secaoLista = el("section", { class: "cartao", "aria-labelledby": "t-cobertos" }, [
+    titulo, vazio, chips, contagem,
+    el("p", { class: "dica", texto: "Todo abrigo desses municípios aparece no seu painel, inclusive os novos. Se outro Regional cobrir o mesmo município, os dois veem os abrigos até um assumir. Tirar um município faz os abrigos de proteção aprovados ali sumirem do painel, e pôr de volta não devolve a aprovação: só o admin aprova de novo." }),
+    semNenhum, pendente, acoesSalvar, caixa]);
+  raiz.replaceChildren(secaoBusca, secaoLista);
   desenharLista();
 }

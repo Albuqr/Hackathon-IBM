@@ -19,8 +19,11 @@
   {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
   <p class="aviso" id="msg" role="alert" hidden></p>
   {% if painel %}
-  <p class="regional-cobre">{% if painel.municipios %}Você cobre: {{ painel.municipios|map(attribute='nome')|join(', ') }}.{% else %}Você ainda não escolheu municípios.{% endif %}</p>
-  <div class="regional-atualizacao" id="atualizacao">
+  {# o mesmo texto de textoCobre (regional.js), que o reescreve quando a cobertura muda em outra tela #}
+  {% set ms = painel.municipios %}
+  <div class="regional-cobre" id="cobre">{% if not ms %}Você ainda não escolheu municípios.{% elif ms|length > 8 %}Você cobre {{ ms|length }} municípios: <details><summary>Ver a lista</summary><p>{% for m in ms %}{{ m.nome }} · {{ m.uf }}{{ ", " if not loop.last }}{% endfor %}</p></details>{% else %}Você cobre {% for m in ms %}{{ m.nome }} · {{ m.uf }}{% if loop.revindex == 2 %} e {% elif not loop.last %}, {% endif %}{% endfor %}.{% endif %}</div>
+  {# data-trata-sessao: o painel avisa sozinho quando a sessão termina (a linha abaixo, com o Entrar) #}
+  <div class="regional-atualizacao" id="atualizacao" data-trata-sessao>
     <span class="dica" id="atualizado">Atualizado agora</span>
     <button type="button" class="botao botao-secundario" id="atualizar">Atualizar</button>
     <a class="botao botao-secundario" id="entrar-de-novo" href="{{ url_for('brasil.entrar') }}" hidden>Entrar</a>
@@ -56,7 +59,7 @@ import { iniciarPainel } from "{{ url_for('brasil.static', filename='regional.js
 iniciarPainel(document.getElementById("abrigos-regional"), { msg: document.getElementById("msg"),
   painel: JSON.parse(document.getElementById("br-painel").textContent), mapa: document.getElementById("mapa-regional"),
   pedidos: document.getElementById("pedidos-regional"), tituloPedidos: document.getElementById("t-pedidos"),
-  centros: document.getElementById("centros-regional"),
+  centros: document.getElementById("centros-regional"), cobre: document.getElementById("cobre"),
   atualizacao: { linha: document.getElementById("atualizacao"), texto: document.getElementById("atualizado"), aviso: document.getElementById("atualizacao-aviso"),
     botao: document.getElementById("atualizar"), entrar: document.getElementById("entrar-de-novo") } });
 </script>

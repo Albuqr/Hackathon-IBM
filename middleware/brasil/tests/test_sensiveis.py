@@ -639,17 +639,59 @@ def test_lista_do_admin_nao_tem_endereco_nem_ponto_do_abrigo(cena):
         assert chave not in r.text, chave
 
 
-def test_lista_do_admin_so_tem_sensivel_em_municipio_coberto_por_regional_confirmado(cena):
+def test_pares_do_admin_so_tem_sensivel_em_municipio_coberto_por_regional_confirmado(cena):
+    """Pendentes e aprovados são pares (Regional confirmado, abrigo). O sensível de município sem Regional confirmado
+    não vira par: vai para sem_regional, com o admin (ADR 0011)."""
     cli, rotas, ids = cena
     cobrir(cli, ids["regional"], POA)
     abrigo(cli, ids["gestor"], "poa", nome="Ginásio Comum Fictício")  # comum
-    abrigo(cli, ids["gestor"], "eldorado", nome="Casa Fora Fictícia", sensivel=True)  # ninguém cobre
-    abrigo(cli, ids["gestor2"], "canoas", nome="Casa Pendente Fictícia", sensivel=True)  # só o Regional pendente "cobre" Canoas
+    fora = abrigo(cli, ids["gestor"], "eldorado", nome="Casa Fora Fictícia", sensivel=True)  # ninguém cobre
+    pendente = abrigo(cli, ids["gestor2"], "canoas", nome="Casa Pendente Fictícia", sensivel=True)  # só o Regional pendente "cobre" Canoas
     sql(rotas, "INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)", ids["regional_pendente"], CANOAS)
-    assert lista_do_admin(cli, ids) == {"pendentes": [], "aprovados": []}
+    lista = lista_do_admin(cli, ids)
+    assert (lista["pendentes"], lista["aprovados"]) == ([], [])
+    assert [x["abrigo"]["id"] for x in lista["sem_regional"]] == [fora, pendente]
     sensivel_em_poa = abrigo(cli, ids["gestor"], "poa", nome="Casa Coberta Fictícia", sensivel=True)
-    pendentes = lista_do_admin(cli, ids)["pendentes"]
-    assert [(p["abrigo"]["id"], p["regional"]["id"]) for p in pendentes] == [(sensivel_em_poa, ids["regional"])]
+    lista = lista_do_admin(cli, ids)
+    assert [(p["abrigo"]["id"], p["regional"]["id"]) for p in lista["pendentes"]] == [(sensivel_em_poa, ids["regional"])]
+    assert sensivel_em_poa not in {x["abrigo"]["id"] for x in lista["sem_regional"]}
+
+
+def test_sensivel_sem_regional_confirmado_aparece_para_o_admin_sem_endereco(cena):
+    """X2-1: o sensível num município sem Regional confirmado (ninguém cobre, ou só um Regional pendente) sumia para
+    todos, e o Urgente dele ficava sem ninguém que visse. Agora fica com o admin, sem endereço nem ponto."""
+    cli, rotas, ids = cena
+    cobrir(cli, ids["regional"], POA)
+    fora = abrigo(cli, ids["gestor"], "eldorado", nome="Casa Fora Fictícia", sensivel=True)
+    marcar(cli, ids["gestor"], fora, "roupas", "urgente", 30)
+    pendente = abrigo(cli, ids["gestor2"], "canoas", nome="Casa Alfa Pendente Fictícia", sensivel=True)
+    marcar(cli, ids["gestor2"], pendente, "cobertores", "precisa", 10)
+    sql(rotas, "INSERT INTO regional_municipios (regional_id, municipio_ibge) VALUES (?,?)", ids["regional_pendente"], CANOAS)
+    r = cli.get("/brasil/admin/sensiveis", headers=como(ids["admin"]))
+    assert r.status_code == 200
+    lista = r.json()
+    sem = lista["sem_regional"]
+    assert [x["abrigo"] for x in sem] == [  # Urgente primeiro, depois o nome
+        {"id": fora, "nome": "Casa Fora Fictícia", "municipio": "Eldorado do Sul", "uf": "RS", "ativo": True},
+        {"id": pendente, "nome": "Casa Alfa Pendente Fictícia", "municipio": "Canoas", "uf": "RS", "ativo": True}]
+    assert [[(n["nome_busca"], n["status"], n["quantidade"]) for n in x["necessidades"]] for x in sem] == [
+        [("roupas", "urgente", 30)], [("cobertores", "precisa", 10)]]
+    assert {fora, pendente}.isdisjoint({p["abrigo"]["id"] for p in lista["pendentes"] + lista["aprovados"]})
+    assert ENDERECO not in r.text
+    for chave in ('"endereco"', '"lat"', '"lon"'):
+        assert chave not in r.text, chave
+
+
+def test_sensivel_que_muda_para_municipio_sem_regional_vai_para_sem_regional(cena):
+    cli, _, ids = cena
+    cobrir(cli, ids["regional"], CANOAS)
+    s = abrigo(cli, ids["gestor2"], "canoas", nome="Casa Zeta Fictícia", sensivel=True)
+    assert [p["abrigo"]["id"] for p in lista_do_admin(cli, ids)["pendentes"]] == [s]
+    assert lista_do_admin(cli, ids)["sem_regional"] == []
+    editar(cli, ids["gestor2"], s, **PONTOS["eldorado"])  # muda para Eldorado do Sul, que ninguém cobre
+    lista = lista_do_admin(cli, ids)
+    assert lista["pendentes"] == [] and lista["aprovados"] == []
+    assert [(x["abrigo"]["id"], x["abrigo"]["municipio"]) for x in lista["sem_regional"]] == [(s, "Eldorado do Sul")]
 
 
 def test_aprovar_passa_o_par_de_pendentes_para_aprovados_e_revogar_devolve(cena):

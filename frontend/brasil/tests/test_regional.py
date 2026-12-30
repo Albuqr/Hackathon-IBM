@@ -319,6 +319,45 @@ def test_municipios_que_nao_carregam_nao_mostram_o_editor(front, logar):
     assert "iniciarMunicipios" not in html and 'id="br-cobertura"' not in html
 
 
+def cobre(front, logar, municipios) -> dict:
+    """O elemento "Você cobre ..." do painel com estes municípios."""
+    cli, api = front
+    confirmado(cli, api, logar)
+    api.respostas[("GET", "/regional/painel")] = (200, {**PAINEL, "municipios": municipios})
+    return por_id(elementos(cli.get("/brasil/regional").get_data(as_text=True)), "cobre")
+
+
+def test_painel_diz_os_municipios_cobertos_com_a_uf(front, logar):
+    """R4-7: homônimos ('Bom Jesus · PB' e 'Bom Jesus · RS') ficavam iguais. O texto é o mesmo de textoCobre (regional.js)."""
+    um = cobre(front, logar, [{"id": 1, "nome": "Canoas", "uf": "RS"}])
+    assert um["texto"] == "Você cobre Canoas · RS."
+    tres = cobre(front, logar, [{"id": 2, "nome": "Bom Jesus", "uf": "PB"}, {"id": 3, "nome": "Bom Jesus", "uf": "RS"},
+                                {"id": 1, "nome": "Canoas", "uf": "RS"}])
+    assert tres["texto"] == "Você cobre Bom Jesus · PB, Bom Jesus · RS e Canoas · RS."
+
+
+def test_painel_com_muitos_municipios_resume_e_poe_a_lista_num_details(front, logar):
+    """R4-14: com 200 municípios a linha virava um bloco que empurrava o mapa duas telas para baixo."""
+    cli, api = front
+    nove = [{"id": i, "nome": f"Município Fictício {i}", "uf": "RS"} for i in range(9)]
+    confirmado(cli, api, logar)
+    api.respostas[("GET", "/regional/painel")] = (200, {**PAINEL, "municipios": nove})
+    achados = elementos(cli.get("/brasil/regional").get_data(as_text=True))
+    linha = por_id(achados, "cobre")
+    assert linha["texto"].startswith("Você cobre 9 municípios:")
+    (details,) = [e for e in achados if e["tag"] == "details"]
+    assert {"id": "cobre", "class": "regional-cobre"}.items() <= details["ancestrais"][-1].items()
+    assert "Município Fictício 0 · RS" in details["texto"] and "Município Fictício 8 · RS" in details["texto"]
+    assert linha["texto"].split("Ver a lista")[0].strip() == "Você cobre 9 municípios:"  # nenhum nome fora do details
+
+
+def test_painel_trata_a_sessao_que_terminou_sozinho(front, logar):
+    """O painel avisa a sessão vencida na própria linha "Atualizado…", com o Entrar: a faixa do cliente.js não aparece
+    junto (seriam duas mensagens e dois Entrar)."""
+    linha = por_id(painel_html(front, logar), "atualizacao")
+    assert "data-trata-sessao" in linha["attrs"]
+
+
 def test_painel_sem_abrigos_e_aviso_de_municipios_salvos(front, logar):
     cli, api = front
     confirmado(cli, api, logar)

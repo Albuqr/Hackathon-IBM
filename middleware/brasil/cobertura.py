@@ -14,6 +14,7 @@ O Regional vê contagens, nunca nomes de abrigados.
 A mesma visão vale para os centros de distribuição (ADR 0013): as funções com "abrigo" no nome os deixam de fora, e as
 com "lugar" trazem os dois. `lugar_do_gestor` é a única porta do estoque, dos pedidos e das saídas de um lugar.
 """
+import math
 from datetime import datetime, timezone
 from functools import lru_cache
 
@@ -37,10 +38,18 @@ MARGEM_MAPA = 0.05  # graus em volta da região, para os marcadores não ficarem
 # Malha em volta da vista do painel: FOLGA_FUNDO da região para cada lado, entre FOLGA_MINIMA e FOLGA_MAXIMA graus. O mapa
 # não sai dessa caixa (maxBounds no navegador): arrastar ou afastar nunca chega a um lugar sem os limites dos municípios.
 FOLGA_FUNDO, FOLGA_MINIMA, FOLGA_MAXIMA = 0.5, 0.1, 1.0
+# Proporção (largura / altura) dos mapas do painel: do mais largo (728x260, celular deitado e tablet) ao mais estreito
+# (616x560, desktop). O fitBounds do Leaflet arredonda o zoom para baixo em passos de 0,5 (zoomSnap), o que deixa a vista
+# até √2 maior que a região; o fundo tem de caber essa vista em qualquer um deles.
+MAPA_MAIS_LARGO, MAPA_MAIS_ESTREITO, SOBRA_DO_ZOOM = 2.8, 1.1, math.sqrt(2)
+LISTA_MUDOU = "Sua lista mudou em outra tela. Recarregue para ver a atual."
 
 
 class Cobertura(BaseModel):
     municipios: list[int] = Field(max_length=MUNICIPIOS_POR_REGIONAL)
+    # A lista que a tela carregou. Diferente da gravada (outra aba ou aparelho salvou depois), o PUT recusa com 409 em
+    # vez de desfazer o que a outra tela salvou. Sem ela (tela antiga), troca a lista como antes.
+    antes: list[int] | None = Field(default=None, max_length=MUNICIPIOS_POR_REGIONAL)
 
 
 @lru_cache(maxsize=1)
@@ -71,13 +80,55 @@ def municipios_do_regional(conn, regional_id: int) -> list[dict]:
     return sorted((_municipio(info) for c in cods if (info := m.info(c))), key=lambda x: (normalizar(x["nome"]), x["uf"]))
 
 
+def _y(lat: float) -> float:
+    """Latitude em unidades de Web Mercator (a projeção do Leaflet)."""
+    return math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def _lat(y: float) -> float:
+    return math.degrees(2 * math.atan(math.exp(y)) - math.pi / 2)
+
+
 def fundo_do_mapa(sul: float, oeste: float, norte: float, leste: float) -> tuple[float, float, float, float]:
     """(sul, oeste, norte, leste) da malha em volta da vista do painel: FOLGA_FUNDO da altura e da largura para cada
-    lado, entre FOLGA_MINIMA e FOLGA_MAXIMA graus."""
+    lado, entre FOLGA_MINIMA e FOLGA_MAXIMA graus. Depois, em Web Mercator, a caixa cresce para os dois lados por igual
+    até caber a vista inicial (fitBounds da região) no mapa mais largo e no mais estreito: largura de pelo menos
+    MAPA_MAIS_LARGO vezes a altura da região e altura de pelo menos a largura dela dividida por MAPA_MAIS_ESTREITO, com a
+    SOBRA_DO_ZOOM. Assim a vista inicial nunca mostra terra sem o limite dos municípios."""
     def folga(lado: float) -> float:
         return min(max(lado * FOLGA_FUNDO, FOLGA_MINIMA), FOLGA_MAXIMA)
     dy, dx = folga(norte - sul), folga(leste - oeste)
-    return sul - dy, oeste - dx, norte + dy, leste + dx
+    largura, altura = math.radians(leste - oeste), _y(norte) - _y(sul)
+    meia_largura = SOBRA_DO_ZOOM * max(largura, MAPA_MAIS_LARGO * altura) / 2
+    meia_altura = SOBRA_DO_ZOOM * max(altura, largura / MAPA_MAIS_ESTREITO) / 2
+    cx, cy = (oeste + leste) / 2, (_y(sul) + _y(norte)) / 2
+    return (min(sul - dy, _lat(cy - meia_altura)), min(oeste - dx, cx - math.degrees(meia_largura)),
+            max(norte + dy, _lat(cy + meia_altura)), max(leste + dx, cx + math.degrees(meia_largura)))
+
+
+def _cruzam(a: tuple, b: tuple) -> bool:
+    """As caixas (sul, oeste, norte, leste) se tocam."""
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def grupos_do_mapa(caixas: list[tuple]) -> list[tuple]:
+    """Junta as caixas (sul, oeste, norte, leste) dos municípios cobertos e dos pontos em grupos: dois grupos cujos
+    fundos (fundo_do_mapa) se cruzam viram um, até nenhum cruzar outro. Tudo perto dá um grupo só; um abrigo ou
+    município distante fica num grupo à parte, e a malha vem só em volta de cada grupo, não da área entre eles."""
+    grupos = list(caixas)
+    while True:
+        juntos: list[tuple] = []
+        for c in grupos:
+            fc = fundo_do_mapa(*c)
+            for i, g in enumerate(juntos):
+                if _cruzam(fc, fundo_do_mapa(*g)):
+                    juntos[i] = (min(g[0], c[0]), min(g[1], c[1]), max(g[2], c[2]), max(g[3], c[3]))
+                    break
+            else:
+                juntos.append(c)
+        if len(juntos) == len(grupos):
+            return juntos
+        grupos = juntos
 
 
 SQL_COBERTOS = (
@@ -150,10 +201,11 @@ def _visao_para(v: dict, rid: int) -> dict:
 
 
 def lugares_visiveis(conn, rid: int) -> list[tuple[dict, dict]]:
-    """(lugar, visão) de cada abrigo e centro que o Regional `rid` vê, em ordem de nome; `centro` diz qual é qual."""
+    """(lugar, visão) de cada abrigo e centro que o Regional `rid` vê, em ordem de nome em português (sem diferenciar
+    maiúsculas e acentos, como o painel); `centro` diz qual é qual."""
     por_municipio, aprovados = coberturas(conn), aprovacoes(conn)
     saida = []
-    for linha in conn.execute(SQL_LUGARES).fetchall():
+    for linha in sorted(conn.execute(SQL_LUGARES).fetchall(), key=lambda a: (normalizar(a["nome"]), a["id"])):
         a = dict(linha)
         v = visao(conn, a, por_municipio, aprovados)
         if rid in v["regionais"]:
@@ -241,21 +293,23 @@ def resumo(conn, a: dict, v: dict, rid: int) -> dict:
 
 def sensiveis_para_aprovar(conn) -> dict:
     """Para quem confirma Regional: cada par (Regional confirmado, abrigo sensível ativo ou inativo num município que
-    ele cobre), em "pendentes" ou "aprovados". Com as necessidades (enquanto não há aprovação, só o admin as vê), sem
-    endereço nem ponto. Abrigos com item Urgente primeiro, depois nome do abrigo, depois nome do Regional; nos
-    aprovados, os de endereço alterado ainda não conferido vêm antes de todos."""
+    ele cobre), em "pendentes" ou "aprovados"; e, em "sem_regional", o abrigo sensível de município sem Regional
+    confirmado (ninguém mais o vê: fica com o nível acima, ADR 0011). Com as necessidades (enquanto não há aprovação,
+    só o admin as vê), sem endereço nem ponto. Abrigos com item Urgente primeiro, depois nome do abrigo, depois nome do
+    Regional; nos aprovados, os de endereço alterado ainda não conferido vêm antes de todos."""
     m = malha.carregar()
     por_municipio, aprovadas = coberturas(conn), aprovacoes(conn)
     regionais = {x["id"]: dict(x) for x in conn.execute(SQL_REGIONAIS)}
     alterado = enderecos_alterados(conn)
-    pendentes, aprovados = [], []
+    pendentes, aprovados, sem_regional = [], [], []
     for a in conn.execute(SQL_SENSIVEIS).fetchall():
         cobrem = por_municipio.get(a["municipio_ibge"], set())
-        if not cobrem:
-            continue
         abrigo = {"id": a["id"], "nome": a["nome"], "municipio": (m.info(a["municipio_ibge"]) or {}).get("nome"),
                   "uf": a["uf"], "ativo": bool(a["ativo"])}
         necessidades = _necessidades([_item(x) for x in conn.execute(SQL_ITENS_DO_ABRIGO, (a["id"],))])
+        if not cobrem:  # nenhum Regional confirmado no município: fica com o nível acima (ADR 0011)
+            sem_regional.append({"abrigo": abrigo, "necessidades": necessidades})
+            continue
         for rid in cobrem:
             par = {"regional": regionais[rid], "abrigo": abrigo, "necessidades": necessidades}
             if (rid, a["id"]) in aprovadas:
@@ -263,11 +317,15 @@ def sensiveis_para_aprovar(conn) -> dict:
             else:
                 pendentes.append(par)
 
-    def ordem(p: dict):
+    def ordem_abrigo(p: dict):
         return (not any(n["status"] == "urgente" for n in p["necessidades"]), normalizar(p["abrigo"]["nome"]),
-                p["abrigo"]["id"], normalizar(p["regional"]["nome"]), p["regional"]["id"])
+                p["abrigo"]["id"])
+
+    def ordem(p: dict):
+        return (*ordem_abrigo(p), normalizar(p["regional"]["nome"]), p["regional"]["id"])
     return {"pendentes": sorted(pendentes, key=ordem),
-            "aprovados": sorted(aprovados, key=lambda p: (p["endereco_alterado_em"] is None, *ordem(p)))}
+            "aprovados": sorted(aprovados, key=lambda p: (p["endereco_alterado_em"] is None, *ordem(p))),
+            "sem_regional": sorted(sem_regional, key=ordem_abrigo)}
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
@@ -291,7 +349,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def cobrir(d: Cobertura, u: dict = Depends(regional)):
         """Troca a lista inteira de municípios cobertos. Sem aprovação, mas cada inclusão e remoção fica em
         `regional_municipios_log` (quem, qual município, quando), na mesma transação. Tirar um município revoga as
-        aprovações de abrigo sensível deste Regional dali (repor o município não as devolve)."""
+        aprovações de abrigo sensível deste Regional dali (repor o município não as devolve). Com `antes` diferente da
+        lista gravada (os códigos que a malha conhece, os mesmos que a tela recebeu), 409 sem gravar nem revogar."""
         m = malha.carregar()
         cods = sorted(set(d.municipios))
         if any(m.info(c) is None for c in cods):
@@ -301,6 +360,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             conn.execute("BEGIN IMMEDIATE")
             antes = {x[0] for x in conn.execute("SELECT municipio_ibge FROM regional_municipios WHERE regional_id=?",
                                                 (u["id"],))}
+            if d.antes is not None and set(d.antes) != {c for c in antes if m.info(c) is not None}:
+                raise HTTPException(409, LISTA_MUDOU)
             agora = datetime.now(timezone.utc).isoformat()
             removidos = sorted(antes - set(cods))
             mudancas = ([(u["id"], c, "incluiu", agora) for c in cods if c not in antes]
@@ -328,19 +389,31 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             pontos = [(a["lon"], a["lat"]) for a, _ in lugares_visiveis(conn, u["id"]) if a["lat"] is not None]
         finally:
             conn.close()
-        caixas = [m.caixa(c) for c in cods] + [(x, y, x, y) for x, y in pontos]
+        # (sul, oeste, norte, leste) de cada município coberto e de cada ponto, com a margem
+        caixas = [(s - MARGEM_MAPA, o - MARGEM_MAPA, n + MARGEM_MAPA, l + MARGEM_MAPA)
+                  for o, s, l, n in [m.caixa(c) for c in cods] + [(x, y, x, y) for x, y in pontos]]
         if not caixas:
             vazio = {"type": "FeatureCollection", "features": []}
             return {"municipios": vazio, "vizinhos": vazio, "estados": vazio, "limites": None, "fundo": None}
-        oeste, sul = min(c[0] for c in caixas) - MARGEM_MAPA, min(c[1] for c in caixas) - MARGEM_MAPA
-        leste, norte = max(c[2] for c in caixas) + MARGEM_MAPA, max(c[3] for c in caixas) + MARGEM_MAPA
+        sul, oeste = min(c[0] for c in caixas), min(c[1] for c in caixas)
+        norte, leste = max(c[2] for c in caixas), max(c[3] for c in caixas)
         fundo = fundo_do_mapa(sul, oeste, norte, leste)
         cobertos = set(cods)
-        vizinhos = [f for f in m.na_caixa(*fundo)["features"] if f["properties"]["id"] not in cobertos]
+        # a malha vem em volta de cada grupo (um só, no caso comum): um abrigo ou município distante soma só a malha
+        # em volta dele, não a de todos os municípios entre ele e o resto
+        vizinhos: dict[int, dict] = {}
+        estados: dict[str, dict] = {}
+        for g in grupos_do_mapa(caixas):
+            fg = fundo_do_mapa(*g)
+            for f in m.na_caixa(*fg)["features"]:
+                if f["properties"]["id"] not in cobertos:
+                    vizinhos.setdefault(f["properties"]["id"], f)
+            for f in m.na_caixa(*fg, ufs=True)["features"]:
+                estados.setdefault(f["properties"]["sigla"], f)
         return {"municipios": {"type": "FeatureCollection", "features": [m.feicao(c) for c in cods]},
-                "vizinhos": {"type": "FeatureCollection", "features": vizinhos},
-                "estados": m.na_caixa(*fundo, ufs=True), "limites": [[sul, oeste], [norte, leste]],
-                "fundo": [[fundo[0], fundo[1]], [fundo[2], fundo[3]]]}
+                "vizinhos": {"type": "FeatureCollection", "features": list(vizinhos.values())},
+                "estados": {"type": "FeatureCollection", "features": list(estados.values())},
+                "limites": [[sul, oeste], [norte, leste]], "fundo": [[fundo[0], fundo[1]], [fundo[2], fundo[3]]]}
 
     @r.get("/regional/painel")
     def painel(u: dict = Depends(regional)):
