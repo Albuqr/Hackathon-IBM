@@ -278,6 +278,14 @@ def test_a_origem_perde_o_que_chegou_quando_ninguem_tocou_saiu(c):
     assert [s["quantidade"] for s in saidas(c, c.ga, c.a)] == [160]
 
 
+def test_a_origem_nunca_perde_mais_do_que_foi_enviado(c):
+    """Um número errado no "Chegou" do destino não pode esvaziar o estoque de outro abrigo."""
+    pid = mandar(c, 200)
+    assert chegou(c, pid, 5000).status_code == 200
+    assert os_dois(c) == (300, 5000)
+    assert [s["quantidade"] for s in saidas(c, c.ga, c.a)] == [200]
+
+
 def test_profissional_so_diminui_o_que_foi_pedido(c):
     marcar(c, c.gb, c.b, "bombeiros", "urgente", 5)
     pid = enviar(c, c.reg, pedido(c, c.gb, c.b, "bombeiros", "aberto")["id"], 5, DOADOR).json()["id"]

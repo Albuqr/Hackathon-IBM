@@ -233,8 +233,8 @@ Cinco pessoas fictícias usaram o app sem explicação. O que era defeito claro 
 - **Telegram:** a tela manda falar com o bot, mas não diz o nome dele.
 
 ## 38. Achados da revisão isolada (2026-12-30), à espera de decisão
-- **Chegada maior que o envio, sem o "Saiu":** a origem perde o que o destino digitou (5.000 num envio de 200). Proposta: descontar
-  da origem no máximo o que foi enviado. Muda a ADR 0020.
+- **Chegada maior que o envio, sem o "Saiu":** a origem já não perde mais do que foi enviado (ADR 0020). Falta o destino poder
+  contestar esse limite e um gestor decidir (João, 2026-12-30). Pede tabela nova: desenho à espera de aprovação.
 - **Contagem depois do envio:** se a origem conta de novo e só então toca em "Saiu", o desconto acontece duas vezes.
 - **Relatório:** um envio em que chegou 0 conta como recebido.
 - **Juntar itens:** o valor de antes não fica guardado, e a tela não diz quantos abrigos mudam.
