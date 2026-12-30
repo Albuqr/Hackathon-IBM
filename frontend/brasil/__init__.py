@@ -309,12 +309,13 @@ def _volta() -> dict:
 
 
 def _a_caminho(aid: int) -> list | None:
-    """Os pedidos a caminho do abrigo, embutidos na página como o estoque (ADR 0012). None diz "não deu para
+    """O que vem para o abrigo, embutido na página como o estoque (ADR 0012): a caminho, aguardando a saída da origem, ou
+    vencido há menos de 24 horas, que ainda aceita "Chegou mesmo assim" (ADR 0020). None diz "não deu para
     carregar", e a tela avisa; [] diz que não há nenhum."""
     st, lista = como_eu("GET", f"/abrigos/{aid}/pedidos")
     if st != 200 or not isinstance(lista, list):
         return None
-    return [p for p in lista if p.get("estado") == "a_caminho"]
+    return [p for p in lista if p.get("estado") in ("a_caminho", "aguardando_saida") or p.get("chegou_ate")]
 
 
 def _saidas(aid: int) -> list | None:

@@ -1,7 +1,7 @@
 // Dash Brasil — Gestor Regional (ADR 0011): o painel (mapa da cobertura, os pedidos e os abrigos que ele vê) e a
 // escolha dos municípios. A API decide quem vê o quê; aqui só se desenha. Pessoas só em contagem, nunca nomes.
 import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, comConfirmacao, comUnidade, porNome } from "./cliente.js";
-import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, fonteDe, avisoMudou, faltaParaMandar, textoConfirmarEnvio,
+import { ESTADO, ate, textoPedido, ordenarPedidos, origensPossiveis, fonteDe, avisoMudou, faltaParaMandar, textoConfirmarEnvio,
   textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { criarAtualizador } from "./atualizacao.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
@@ -218,7 +218,7 @@ function cancelarEnvio(p, { depois, mudou, limparMudou }) {
   const motivo = el("textarea", { rows: "2", maxlength: "500" });
   const doAbrigo = `${p.item_nome} para ${p.abrigo_nome}`;
   const { botao, caixa } = comConfirmacao({ rotulo: "Cancelar envio", desistir: "Voltar",
-    aviso: `${textoConfirmarCancelamento(p)} ${p.fonte_tipo === DOADOR ? "" : "A quantidade volta para a origem. "}O que ainda falta volta a ser pedido.`,
+    aviso: textoConfirmarCancelamento(p),
     confirmar: "Confirmar cancelamento", fazendo: "Cancelando…",
     fazer: async () => {
       const falta = faltaParaCancelar(motivo.value);
@@ -237,8 +237,8 @@ function cancelarEnvio(p, { depois, mudou, limparMudou }) {
   return [el("div", { class: "acoes" }, [botao]), caixa];
 }
 
-// Um pedido: prioridade, estado e o texto. Aberto e escalado ganham "Mandar"; o a caminho, "Cancelar envio"; só o aberto
-// ganha "Escalar" (toque duplo, como o Verificar). depois(id, aviso) recarrega os pedidos e o painel e devolve o foco ao pedido;
+// Um pedido: prioridade, estado e o texto. Aberto e escalado ganham "Mandar"; o que aguarda saída ou está
+// a caminho, "Cancelar envio"; só o aberto ganha "Escalar" (toque duplo, como o Verificar). depois(id, aviso) recarrega os pedidos e o painel e devolve o foco ao pedido;
 // mudou(p, erro) faz o mesmo depois de um 409 e mostra o aviso acima dos pedidos do abrigo; abrir "Mandar" ou
 // "Escalar" o tira (limparMudou).
 function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
@@ -249,8 +249,9 @@ function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
       p.prioridade && seloEstado(p.prioridade),
       el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
     el("p", { texto: textoPedido(p) }),
+    p.prazo && el("p", { class: "dica", texto: `A origem confirma a saída até ${ate(p.prazo)}. Sem resposta, o envio se cancela sozinho.` }),
   ]);
-  if (p.estado === "a_caminho") { li.append(...cancelarEnvio(p, { depois, mudou, limparMudou })); return li; }
+  if (["aguardando_saida", "a_caminho"].includes(p.estado)) { li.append(...cancelarEnvio(p, { depois, mudou, limparMudou })); return li; }
   const acoes = el("div", { class: "acoes" });
   const abrirMandar = el("button", { type: "button", class: "botao botao-primario", texto: "Mandar",
     "aria-label": paraMandar });
@@ -258,7 +259,7 @@ function linhaPedido(p, { abrigos, centros, depois, mudou, limparMudou }) {
   const fechar = () => { aberto?.remove(); aberto = null; acoes.hidden = false; abrirMandar.focus(); };
   abrirMandar.addEventListener("click", () => {
     const { form, primeiro } = formMandar(p, { abrigos, centros, rotulo: paraMandar, fechar,
-      enviado: (novo) => depois(p.id, `A caminho: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro) });
+      enviado: (novo) => depois(p.id, `${ESTADO[novo.estado]}: ${textoPedido(novo)}`), mudou: (erro) => mudou(p, erro) });
     limparMudou();
     aberto = form; acoes.hidden = true; li.append(form); primeiro.focus();
   });

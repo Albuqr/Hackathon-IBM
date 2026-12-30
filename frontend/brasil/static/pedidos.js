@@ -1,8 +1,8 @@
 // Dash Brasil — pedidos (ADR 0012): só funções puras, sem DOM. A tela do Regional (regional.js) e a do abrigo
 // (estoque.js) desenham com elas.
-import { comUnidade, porNome } from "./cliente.js";
+import { comUnidade, data, porNome } from "./cliente.js";
 
-export const ESTADO = { aberto: "Aberto", escalado: "Escalado para a Área", a_caminho: "A caminho", recebido: "Recebido",
+export const ESTADO = { aberto: "Aberto", escalado: "Escalado para a Área", aguardando_saida: "Aguardando saída", a_caminho: "A caminho", recebido: "Recebido",
   fechado: "Fechado" };
 export const PRIORIDADE = ["urgente", "precisa"];
 const quantoDe = (p) => `${comUnidade(p.quantidade, p.unidade)} de ${p.item_nome}`;
@@ -44,10 +44,32 @@ export const avisoPedidosIndisponiveis = (lista) =>
 // 409 no Regional: qual pedido mudou em outra tela, seguido da frase da API.
 export const avisoMudou = (p, erro) => [`${p.item_nome} de ${p.abrigo_nome}: o pedido mudou em outra tela.`, erro].filter(Boolean).join(" ");
 
-// 409 no abrigo: outra tela já recebeu este pedido.
-export const avisoJaRecebido = (p) => `${p.item_nome}: esse pedido já foi recebido em outra tela.`;
+// 409 no abrigo: a frase da API diz se outra tela já resolveu o envio ou se passou o prazo de confirmar.
+export const avisoJaRecebido = (p, erro) => `${p.item_nome}: ${erro}`;
 
-// Confirmação do "Mandar" (a sobra da origem cai na hora): repete o envio inteiro.
+// Até quando: só a hora, se é hoje; senão, com o dia.
+export function ate(iso, agora = new Date()) {
+  const d = new Date(iso);
+  return d.toDateString() === agora.toDateString()
+    ? new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(d) : data(iso);
+}
+
+// O que vem para o abrigo, sob o texto do pedido (ADR 0020).
+export function situacaoDoEnvio(p, agora) {
+  if (p.chegou_ate) return `Não confirmaram a saída. Se chegou mesmo assim, confirme até ${ate(p.chegou_ate, agora)}.`;
+  if (p.estado === "aguardando_saida") return "Aguardando a origem confirmar a saída";
+  return p.enviado_em ? `enviado ${data(p.enviado_em)}` : "";
+}
+export const rotuloChegou = (p) => (p.chegou_ate ? "Chegou mesmo assim" : "Chegou");
+
+// A faixa do gestor da origem.
+export const textoAConfirmar = (s, agora) => `Confirme a saída de ${quantoDe(s)} até ${ate(s.prazo, agora)}`;
+export function textosDosAvisos({ contar, pedir }) {
+  return [contar && `${contar} ${contar === 1 ? "item" : "itens"} para contar`,
+    pedir && `${pedir} ${pedir === 1 ? "pedido sugerido" : "pedidos sugeridos"}`].filter(Boolean);
+}
+
+// Confirmação do "Mandar": repete o envio inteiro.
 export const textoConfirmarEnvio = (p, quantidade, origemNome) =>
   `Mandar ${quantoDe({ ...p, quantidade })} de ${origemNome} para ${p.abrigo_nome}?`;
 
@@ -61,7 +83,11 @@ export function faltaParaMandar({ quantidade, limite, unidade, doador, nome }) {
 }
 
 // Confirmação do "Cancelar envio" (ADR 0014), e o que falta no motivo (null quando nada falta).
-export const textoConfirmarCancelamento = (p) => `Cancelar o envio de ${quantoDe(p)} para ${p.abrigo_nome}?`;
+export function textoConfirmarCancelamento(p) {
+  const origem = p.estado === "aguardando_saida" ? "Ele ainda não saiu: o estoque da origem não muda. "
+    : p.fonte_tipo === "doador" ? "" : "A quantidade volta para a origem. ";
+  return `Cancelar o envio de ${quantoDe(p)} para ${p.abrigo_nome}? ${origem}O que ainda falta volta a ser pedido.`;
+}
 export function faltaParaCancelar(motivo) {
   const n = motivo.trim().length;
   if (n < 3) return "Escreva o motivo, com pelo menos 3 caracteres.";

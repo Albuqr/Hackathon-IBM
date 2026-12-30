@@ -514,13 +514,25 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-pedido { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .regional-pedido + .regional-pedido { border-top: 1px solid var(--linha-suave); padding-top: 12px; }
 .regional-pedido .selos { display: flex; flex-wrap: wrap; gap: 6px; }
-.selo.pedido-escalado { background: var(--sobrando); color: var(--sobre-sobrando); }
+.selo.pedido-escalado, .selo.pedido-aguardando_saida { background: var(--sobrando); color: var(--sobre-sobrando); }
+/* faixa do gestor (ADR 0020): as saídas a confirmar e o que há para contar ou pedir */
+.avisos-gestor { display: grid; gap: 12px; margin-bottom: 16px; padding: 14px 16px; background: var(--sobrando); color: var(--sobre-sobrando); border-radius: var(--r-medio); }
+.avisos-gestor ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.avisos-gestor li { display: grid; gap: 6px; }
+.avisos-gestor p { margin: 0; }
+.avisos-gestor :is(.botao, a) { min-height: 44px; }
+.avisos-gestor a { color: inherit; display: inline-flex; align-items: center; }
+.avisos-gestor :is(.dica, .erro-campo) { color: inherit; }
+/* em cima do azul, o botão principal inverte e os outros são uma sombra dele */
+.avisos-gestor .botao-primario { background: var(--sobre-sobrando); color: var(--sobrando); }
+.avisos-gestor :is(.botao-secundario, .botao-neutro) { background: color-mix(in srgb, var(--sobre-sobrando) 18%, transparent); color: inherit; }
+.avisos-gestor .regional-confirmar { border-top-color: color-mix(in srgb, var(--sobre-sobrando) 30%, transparent); }
 .regional-mandar { display: grid; gap: 12px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
 .regional-mandar select, .regional-mandar input { min-height: 44px; }
 .regional-mandar :is(select, input):disabled { background: var(--linha-suave); color: var(--tinta-2); cursor: not-allowed; }
 /* a caminho no estoque do abrigo: o erro do "Chegou" fica numa linha só dele */
 .lista > li.a-caminho { flex-wrap: wrap; }
-.a-caminho .erro-campo { flex: 1 1 100%; }
+.a-caminho .item-form { flex: 1 1 100%; }
 .a-caminho .botao { min-height: 44px; }
 
 /* ---------- colunas que só existem no desktop ----------

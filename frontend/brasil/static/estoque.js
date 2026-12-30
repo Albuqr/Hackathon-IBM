@@ -1,14 +1,17 @@
 // Dash Brasil — estoque do abrigo e do centro (ADR 0019).
-// Na entrada, um cartão por grupo com a cor do pior item, "A caminho" (com "Chegou") e "O que saiu" (ADR 0012 e 0013).
+// Na entrada, um cartão por grupo com a cor do pior item, as saídas a confirmar, "A caminho" (com
+// "Chegou" e a quantidade) e "O que saiu" (ADR 0012, 0013 e 0020).
 // Dentro do grupo (#sustento na URL, para o Voltar do celular funcionar), um cartão por item, com o pictograma que
 // enche conforme o estoque: pedir (a sugestão já vem escrita) e, ao abrir,
 // contar, mudar o pedido e dizer que está mais urgente. "Outro item" cria um item, que vale aqui na hora.
 // A conta e os textos vêm da API e de itens.js; aqui só se desenha e grava.
 import { el, acao, avisar, toast, data, comUnidade, porNome, seloEstado, NOME_STATUS } from "./cliente.js";
-import { PRIORIDADE, textoPedido, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida, avisoSaidasIndisponiveis } from "./pedidos.js";
+import { PRIORIDADE, textoPedido, situacaoDoEnvio, rotuloChegou, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida,
+  avisoSaidasIndisponiveis } from "./pedidos.js";
 import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus,
   textoPedidoDoItem, textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "./itens.js";
 import { desenho, pictogramaDoItem } from "./pictogramas.js";
+import { iniciarAvisos } from "./avisos.js";
 
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
 const UNIDADES = ["litros", "kg", "unidades", "peças", "cestas", "pessoas", "veículos"];
@@ -37,7 +40,7 @@ const lido = (campo) => (campo.value.trim() === "" ? null : Number(campo.value))
 
 // centro: true quando o lugar é um centro de distribuição.
 export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, saidas, centro = false }) {
-  const S = { estoque: [...estoque], pedidos, aberto: null, nota: null };
+  const S = { estoque: [...estoque], pedidos, saidas, aberto: null, nota: null };
   const p = (item) => ({ abrigo_id: abrigo.id, item_id: item.id });
   const daLista = (id) => S.estoque.find((x) => x.id === id);
   const doGrupo = (g) => S.estoque.filter((x) => x.grupo === g);
@@ -45,7 +48,10 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   const linkTaxas = (texto, attrs = {}) => el("a", { class: "texto-link pequeno seta", href: `/brasil/abrigo/${abrigo.id}/taxas`, texto, ...attrs });
   const grupoAtual = () => grupos.find((g) => `#${g.id}` === location.hash);
 
+  let mexeu = false;  // há algo digitado que um novo desenho apagaria
+  raiz.addEventListener("input", () => { mexeu = true; });
   function desenhar() {
+    mexeu = false;
     const g = grupoAtual();
     raiz.replaceChildren(...(g ? telaDoGrupo(g) : [cartoesDosGrupos(), centro ? null : acoes(linkTaxas("Taxas e margem")), aCaminho(), oQueSaiu()].filter(Boolean)));
   }
@@ -82,12 +88,12 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   }
 
   // ---------- o que saiu (ADR 0013) ----------
-  // Sem nenhuma saída, a seção some; se a página não conseguiu carregar, avisa. Não muda enquanto a página está aberta.
+  // Sem nenhuma saída, a seção some; se a página não conseguiu carregar, avisa.
   function oQueSaiu() {
-    const falhou = avisoSaidasIndisponiveis(saidas);
-    return el("section", { class: "secao", "aria-labelledby": "saiu-t", hidden: !falhou && !saidas.length }, [
+    const falhou = avisoSaidasIndisponiveis(S.saidas);
+    return el("section", { class: "secao", "aria-labelledby": "saiu-t", hidden: !falhou && !S.saidas.length }, [
       el("h2", { id: "saiu-t", texto: "O que saiu" }),
-      falhou ? el("p", { class: "aviso", texto: falhou }) : el("ul", { class: "lista" }, saidas.map((s) => el("li", {}, [
+      falhou ? el("p", { class: "aviso", texto: falhou }) : el("ul", { class: "lista" }, S.saidas.map((s) => el("li", {}, [
         el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: textoSaida(s) }),
           el("span", { class: "item-meta", texto: `enviado ${data(s.enviado_em)}` })])])))]);
   }
@@ -101,42 +107,53 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   }
   function linhaACaminho(x) {
     const erro = el("p", { class: "erro-campo", role: "alert" });
-    const chegou = botao("Chegou", "botao-primario", { "aria-label": `Chegou: ${textoPedido(x)}` });
-    chegou.addEventListener("click", async () => {
-      chegou.disabled = true; chegou.textContent = "Registrando…"; erro.textContent = "";
-      const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: x.id } });
-      if (r.status === 409) { await jaRecebido(x); return; }
+    const chegou = botao(rotuloChegou(x), "botao-primario", { "aria-label": `${rotuloChegou(x)}: ${textoPedido(x)}` });
+    // o que foi enviado já vem preenchido: chegou tudo, é só confirmar
+    const { campo, caixa } = campoNumero(x.quantidade, x.unidade);
+    const confirmar = botao("Confirmar", "botao-primario", { type: "submit", "aria-label": `Confirmar a chegada: ${textoPedido(x)}` });
+    const form = el("form", { class: "item-form", novalidate: true, hidden: true }, [
+      el("label", { class: "rotulo" }, ["Quanto chegou?", caixa]), erro,
+      acoes(confirmar, link("Voltar", { onclick: () => { form.hidden = true; chegou.hidden = false; chegou.focus(); } }))]);
+    chegou.addEventListener("click", () => { chegou.hidden = true; form.hidden = false; campo.focus(); campo.select(); });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const n = lido(campo);
+      campo.removeAttribute("aria-invalid");
+      if (n == null || !(n >= 0)) { erro.textContent = "Informe quanto chegou. Pode ser zero."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
+      confirmar.disabled = true; confirmar.textContent = "Registrando…"; erro.textContent = "";
+      const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: x.id }, corpo: { quantidade: n } });
+      if (r.status === 409) { await jaRecebido(x, r.erro); return; }
       if (!r.ok) {
-        erro.textContent = r.erro; chegou.disabled = false; chegou.textContent = "Chegou";
-        chegou.focus(); erro.scrollIntoView({ block: "nearest" });
+        erro.textContent = r.erro; confirmar.disabled = false; confirmar.textContent = "Confirmar";
+        confirmar.focus(); erro.scrollIntoView({ block: "nearest" });
         return;
       }
-      chegada(x, r.dados.item_agora);
+      chegada({ ...x, quantidade: n }, r.dados.item_agora);
     });
     return el("li", { class: "a-caminho" }, [
       el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: textoPedido(x) }),
-        el("span", { class: "item-meta", texto: x.enviado_em ? `enviado ${data(x.enviado_em)}` : "" })]),
-      chegou, erro]);
+        el("span", { class: "item-meta", texto: situacaoDoEnvio(x) })]),
+      chegou, form]);
   }
   async function recarregar() {
     const r = await acao("estoque_abrigo", { p: { abrigo_id: abrigo.id } });
     if (r.ok) S.estoque = r.dados; else avisar(msg, r.erro);
     return r.ok;
   }
-  // 409: outra tela já recebeu o pedido (e mudou o estoque). Tira a linha, traz o estoque de novo e avisa, com o foco no aviso.
-  async function jaRecebido(x) {
+  // 409: outra tela já resolveu o envio (e mudou o estoque), ou passou o prazo; a frase é a da API. Tira a linha, traz o estoque de novo e avisa, com o foco no aviso.
+  async function jaRecebido(x, erro) {
     S.pedidos = S.pedidos.filter((y) => y.id !== x.id);
     await recarregar();
     desenhar();
-    const aviso = el("p", { class: "aviso info", tabindex: "-1", texto: avisoJaRecebido(x) });
+    const aviso = el("p", { class: "aviso info", tabindex: "-1", texto: avisoJaRecebido(x, erro) });
     raiz.prepend(aviso);
     aviso.focus();
   }
   function chegada(x, item) {
     S.pedidos = S.pedidos.filter((y) => y.id !== x.id);
     trocar(item);
-    toast(`Recebido: ${textoPedido(x)}`);
-    const nota = avisoChegada(x, item);
+    toast(x.quantidade ? `Recebido: ${textoPedido(x)}` : `Registrado: não chegou nada de ${x.item_nome}`);
+    const nota = x.quantidade ? avisoChegada(x, item) : null;
     if (nota) { abrir(item, nota); return; }
     desenhar();
     raiz.querySelector(S.pedidos.length ? "#caminho-t" : "#grupos-t")?.focus();
@@ -391,4 +408,13 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   }
 
   desenhar();
+  // as saídas a confirmar ficam acima da lista, em qualquer grupo; o centro pula o "Saiu"
+  if (!centro) {
+    const faixa = el("div");
+    raiz.before(faixa);
+    iniciarAvisos(faixa, { abrigo_id: abrigo.id, aoResponder: async (s, saiu) => {
+      if (saiu && S.saidas) S.saidas = [{ ...s, enviado_em: new Date().toISOString() }, ...S.saidas];
+      if (await recarregar() && !mexeu) desenhar();
+    } });
+  }
 }

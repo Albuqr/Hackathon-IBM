@@ -35,9 +35,9 @@ SQL_PEDIDOS = (
 )
 # a fase do (abrigo, item), na hora: a caminho, senão aberto (aberto ou escalado), senão recebido depois do pedido da ONG
 SQL_FASE = (
-    "SELECT CASE WHEN SUM(estado='a_caminho') > 0 THEN 'a_caminho' WHEN SUM(estado IN ('aberto','escalado')) > 0 THEN 'aberto' "
+    "SELECT CASE WHEN SUM(estado IN ('aguardando_saida','a_caminho')) > 0 THEN 'a_caminho' WHEN SUM(estado IN ('aberto','escalado')) > 0 THEN 'aberto' "
     "WHEN SUM(estado='recebido' AND julianday(recebido_em) > julianday(?)) > 0 THEN 'recebido' END "
-    "FROM pedidos WHERE abrigo_id=? AND item_id=?"
+    "FROM vista_pedidos WHERE abrigo_id=? AND item_id=?"
 )
 
 

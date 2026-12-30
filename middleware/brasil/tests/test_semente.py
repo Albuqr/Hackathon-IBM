@@ -294,7 +294,7 @@ def test_semente_da_ong_repetida_depois_de_mexer_nas_tabelas_novas_nao_trava_nem
 
 
 # ── pedidos da semente: um em cada estado, gravados pelas funções do módulo, sem INSERT direto (ADR 0012) ──
-ESTADOS = {"aberto", "escalado", "a_caminho", "recebido", "fechado"}
+ESTADOS = {"aberto", "escalado", "aguardando_saida", "a_caminho", "recebido", "fechado"}
 
 
 def pedidos_e_estoque_da_semente(rotas):
@@ -330,7 +330,7 @@ def test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho(ambien
     for pedidos, estoque in achados:
         for item in estoque:
             do_item = [p for p in pedidos if p["item_id"] == item["id"]]
-            a_caminho = sum(p["quantidade"] for p in do_item if p["estado"] == "a_caminho")
+            a_caminho = sum(p["quantidade"] for p in do_item if p["estado"] in ("aguardando_saida", "a_caminho"))
             abertos = [p["quantidade"] for p in do_item if p["estado"] in ("aberto", "escalado")]
             esperado = max((item["pedida"] or 0) - a_caminho, 0)
             assert sum(abertos) == esperado and len(abertos) == (1 if esperado else 0), (item["nome"], abertos, esperado)
@@ -345,12 +345,12 @@ def test_semente_deixa_os_registros_que_so_as_funcoes_do_modulo_gravam(ambiente)
     regionais = {rotas.dev_usuario(p)["id"] for p in ("regional", "regional2")}
     conn = db.conectar(rotas.CFG)
     try:
-        linhas = [dict(r) for r in conn.execute("SELECT * FROM pedidos")]
+        linhas = [dict(r) for r in conn.execute("SELECT * FROM vista_pedidos")]
     finally:
         conn.close()
     por_estado = {e: [p for p in linhas if p["estado"] == e] for e in ESTADOS}
     assert all(por_estado[e] for e in ESTADOS), {e: len(v) for e, v in por_estado.items()}
-    for p in por_estado["a_caminho"] + por_estado["recebido"]:
+    for p in por_estado["aguardando_saida"] + por_estado["a_caminho"] + por_estado["recebido"]:
         assert p["enviado_por"] in regionais and p["enviado_em"] and p["fonte_tipo"], p
     for p in por_estado["escalado"]:
         assert p["escalado_por"] in regionais and p["escalado_em"], p

@@ -23,7 +23,7 @@ SELECT l.id AS lugar_id, l.centro, l.ativo AS lugar_ativo, i.id, i.nome, i.nome_
     t.taxa AS taxa_padrao, t.extra_saude AS extra_padrao, COALESCE(m.margem, :padrao) AS margem,
     e.estoque, e.estoque_em, e.contado_em, e.status_manual, e.status_manual_em, e.pedida,
     COALESCE(e.nao_usa, 0) AS nao_usa, x.taxa IS NOT NULL AS taxa_propria, m.margem IS NOT NULL AS margem_propria,
-    COALESCE(p.aberto, 0) AS aberto, COALESCE(p.vindo, 0) AS vindo
+    COALESCE(p.aberto, 0) AS aberto, COALESCE(p.vindo, 0) AS vindo, COALESCE(s.reservado, 0) AS reservado
 FROM vista_lugares l CROSS JOIN itens i JOIN itens_tipo t ON t.item_id = i.id
 LEFT JOIN abrigo_estoque e ON e.abrigo_id = l.id AND e.item_id = i.id
 LEFT JOIN (SELECT * FROM abrigo_taxas WHERE id IN (SELECT MAX(id) FROM abrigo_taxas GROUP BY abrigo_id, item_id)) x
@@ -33,6 +33,8 @@ LEFT JOIN (SELECT abrigo_id, item_id, SUM(CASE WHEN estado IN ('aberto','escalad
         SUM(CASE WHEN estado IN ('aguardando_saida','a_caminho') THEN quantidade ELSE 0 END) AS vindo
     FROM vista_pedidos WHERE estado IN ('aberto','escalado','aguardando_saida','a_caminho') GROUP BY abrigo_id, item_id) p
     ON p.abrigo_id = l.id AND p.item_id = i.id
+LEFT JOIN (SELECT fonte_abrigo_id, item_id, SUM(quantidade) AS reservado FROM vista_pedidos WHERE estado = 'aguardando_saida'
+    GROUP BY fonte_abrigo_id, item_id) s ON s.fonte_abrigo_id = l.id AND s.item_id = i.id
 WHERE l.id IN (SELECT value FROM json_each(:lugares)) AND (:item IS NULL OR i.id = :item)
 AND (:usados = 0 OR e.nao_usa = 0)
 AND (t.situacao = 'aprovado' OR (t.situacao = 'pendente' AND (:quem IS NULL OR e.item_id IS NOT NULL OR i.criado_por = :quem)))
@@ -81,14 +83,15 @@ def _falta_para_calcular(r, presentes: int) -> str | None:
 
 def _cede(r, regra: Regra, estoque: float | None, conta, status: str | None) -> float:
     """Quanto o lugar pode mandar a outro: o centro, tudo; o abrigo, o que passa da própria reserva (P6). Sem conta, só o
-    que o gestor marcou Sobrando (P5). Quem marcou algo pior que Sobrando quer ficar com o que tem."""
+    que o gestor marcou Sobrando (P5). Quem marcou algo pior que Sobrando quer ficar com o que tem. O que já aguarda a saída
+    está prometido (ADR 0020)."""
     if estoque is None:
         return 0
     if r["centro"]:
         return estoque
     if status != "sobrando":
         return 0
-    return excedente(regra, estoque, conta) if conta else estoque
+    return max(0, (excedente(regra, estoque, conta) if conta else estoque) - r["reservado"])
 
 
 def cartao(r, pessoas: list[Estadia], em: datetime, do_gestor: bool = False) -> dict:

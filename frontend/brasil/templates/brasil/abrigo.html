@@ -24,6 +24,7 @@
     </form>
     {% endif %}
   </div>
+  <div id="avisos" data-abrigo="{{ a.id }}" data-estoque="{{ url_for('brasil.abrigo_estoque', aid=a.id) }}"></div>
   {% if not com_mapa %}<p class="aviso abrigo-sem-local">Este abrigo ainda não tem localização. <a href="{{ url_for('brasil.abrigo_editar', aid=a.id) }}">Informar o local</a></p>{% endif %}
   <div class="abrigo-painel">
     {% if com_mapa %}
@@ -91,6 +92,11 @@ const msg = document.getElementById("msg");
 const raiz = document.getElementById("etapas");
 if (raiz) iniciarCadastro(raiz, { msg, editar: JSON.parse(document.getElementById("br-abrigo").textContent), painel: "{{ url_for('brasil.abrigo') }}" });
 else iniciarPainel({ msg, mapa: document.getElementById("mapa-abrigo") });
+const faixa = document.getElementById("avisos");
+if (faixa) {
+  const { iniciarAvisos } = await import("{{ url_for('brasil.static', filename='avisos.js') }}");
+  iniciarAvisos(faixa, { abrigo_id: Number(faixa.dataset.abrigo), estoque: faixa.dataset.estoque });
+}
 const ong = document.getElementById("ong-gestor");
 if (ong) {
   const { iniciarGestaoNaOng } = await import("{{ url_for('brasil.static', filename='ong.js') }}");

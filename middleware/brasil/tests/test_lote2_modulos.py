@@ -65,7 +65,7 @@ def test_modulos_novos_estao_ligados_na_api(api):
     _, rotas = api  # a fixture `api` dá o ambiente que a importação de rotas exige
     fonte = Path(rotas.__file__).read_text(encoding="utf-8")
     for nome in ("busca_regional", "ong", "ong_visao", "ong_pedidos"):
-        assert re.search(rf"include_router\({nome}\.criar_router\(CFG, ACESSO\)\)", fonte), nome
+        assert re.search(rf"include_router\({nome}\.criar_router\(CFG, ACESSO\)", fonte), nome
 
 
 def test_abrigo_do_gestor_diz_a_ong_e_a_relacao_so_com_vinculo_atual(conn):

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from middleware.brasil import db
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
 from . import marcacao
@@ -99,9 +100,18 @@ def pedido(c, gestor, aid, nome_busca, estado) -> dict:
     return achados[0]
 
 
-def enviar(c, regional, pid, quantidade, fonte):
-    return c.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": quantidade, "fonte": fonte},
-                      headers=como(regional))
+def enviar(c, regional, pid, quantidade, fonte, sai=True):
+    """O Regional manda. Quando a origem é um abrigo, o gestor dele já confirma "Saiu" (ADR 0020), e o envio fica a caminho;
+    com `sai=False`, ele ainda aguarda a saída."""
+    r = c.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": quantidade, "fonte": fonte},
+                   headers=como(regional))
+    if sai and r.status_code == 200 and fonte["tipo"] == "abrigo":
+        conn = db.conectar(c.rotas.CFG)
+        dono = conn.execute("SELECT gestor_id FROM abrigos WHERE id=?", (fonte["abrigo_id"],)).fetchone()[0]
+        conn.close()
+        saida = c.cli.post(f"/brasil/abrigos/{fonte['abrigo_id']}/saidas/{r.json()['id']}/saiu", headers=como(dono))
+        assert saida.status_code == 200, saida.text
+    return r
 
 
 def escalar(c, regional, pid):
@@ -554,8 +564,8 @@ def test_dois_regionais_enviando_ao_mesmo_tempo_so_um_envio_vale(cena, nome_busc
         t.join(timeout=30)
     assert erros == []
     assert sorted(respostas.values()) == [200, 409]
-    assert fila(c, c.gb, c.b, nome_busca) == [("a_caminho", 200), ("aberto", 100)]
-    assert estoque(c, c.ga, c.a)[nome] == ("sobrando", 300)
+    assert fila(c, c.gb, c.b, nome_busca) == [("aberto", 100), ("aguardando_saida", 200)]
+    assert estoque(c, c.ga, c.a)[nome] == ("sobrando", 500)  # só cai no "Saiu" (ADR 0020)
 
 
 @pytest.mark.parametrize("nome_busca", ["agua", "colchoes", "cobertores", "alimentos", "roupas"])  # 5 rodadas da corrida
@@ -757,7 +767,8 @@ def test_enviar_grava_o_regional_que_enviou_sem_mostrar_ao_gestor(cena):
 
 # ── 18. campos fechados (ADR 0011/0012): uma coluna nova no SQL não chega a nenhum público sem querer ──
 COMUNS = {"id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "unidade", "so_necessidade", "prioridade",
-          "quantidade", "estado", "criado_em", "enviado_em", "escalado_em", "recebido_em", "fechado_em"}
+          "quantidade", "estado", "criado_em", "enviado_em", "escalado_em", "recebido_em", "fechado_em",
+          "prazo", "chegou_ate", "recebida"}
 CAMPOS_DO_REGIONAL = COMUNS | {"fonte_tipo", "fonte_abrigo_id", "fonte_nome", "fonte"}
 CAMPOS_DO_GESTOR = COMUNS | {"fonte"}
 
