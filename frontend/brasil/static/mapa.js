@@ -44,7 +44,7 @@ function carregarMalha() {
   if (window.MALHA) return Promise.resolve(window.MALHA);
   return new Promise((ok, erro) => {
     const s = document.createElement("script");
-    s.src = CFG.malha + (CFG.malha.includes("?") ? "&" : "?") + "t=" + Date.now();
+    s.src = CFG.malha;  // o navegador guarda por um dia; a falha vem sem cache, então "Tentar de novo" pede outra vez
     s.onload = () => (window.MALHA ? ok(window.MALHA) : erro(new Error("malha")));
     s.onerror = () => erro(new Error("malha"));
     document.head.append(s);
@@ -55,17 +55,18 @@ async function carregar() {
   travar(true);
   $("falha").hidden = true;
   $("carregando").hidden = false;
-  try {
-    M = await carregarMalha();
-  } catch {
-    return falhar("Não foi possível carregar o mapa dos municípios.");
-  }
-  const [r, insc, minhas] = await Promise.all([
+  const dados = Promise.all([  // junto com a malha, não depois dela
     acao("crises"),
     PAPEL === "volunteer" ? acao("minhas_inscricoes") : Promise.resolve({ ok: true, dados: [] }),
     PAPEL === "org" ? acao("campanhas_ong") : Promise.resolve({ ok: true, dados: [] }),
     carregarLacunas(),
   ]);
+  try {
+    M = await carregarMalha();
+  } catch {
+    return falhar("Não foi possível carregar o mapa dos municípios.");
+  }
+  const [r, insc, minhas] = await dados;
   MINHAS.clear();
   for (const cam of minhas.ok && Array.isArray(minhas.dados) ? minhas.dados : []) if (cam.status === "active") MINHAS.set(cam.crisis_id, cam);
   if (!r.ok || !Array.isArray(r.dados)) return falhar("Não foi possível carregar as crises.");
