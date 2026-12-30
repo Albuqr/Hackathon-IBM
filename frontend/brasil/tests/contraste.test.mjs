@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { ITENS, corDoItem } from "../static/pictogramas.js";
 
 const css = readFileSync(new URL("../static/brasil.css", import.meta.url), "utf8");
 const claro = css.slice(0, css.indexOf('[data-theme="dark"]'));
@@ -36,3 +37,13 @@ for (const s of ["urgente", "precisa", "tranquilo", "sobrando"]) {
     assert.equal(variavel(escuro, `--${s}`), undefined);
   });
 }
+
+// O cartão do grupo e o pictograma do item têm a cor do tipo, com letra branca.
+test("letra branca legível em toda cor de tipo, e todo item e grupo tem a sua", () => {
+  const tipos = Object.fromEntries([...css.matchAll(/^((?:\.cor-\w+(?:, )?)+) \{ --fundo: (#[0-9a-f]{6}); \}/gm)]
+    .flatMap(([, nomes, hex]) => nomes.split(", ").map((n) => [n.slice(1), hex])));
+  for (const [nome, hex] of Object.entries(tipos)) assert.ok(contraste(hex, "#ffffff") >= 4.5, `${nome} ${contraste(hex, "#ffffff").toFixed(1)}`);
+  const usadas = ["sustento", "profissionais", "energia_mobilidade", "estrutura_ativos"]
+    .flatMap((grupo) => [...Object.keys(ITENS), "Item novo"].map((n) => corDoItem({ nome: n, grupo })));
+  assert.deepEqual([...new Set(usadas)].sort(), Object.keys(tipos).sort());
+});

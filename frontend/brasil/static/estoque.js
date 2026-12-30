@@ -1,5 +1,5 @@
 // Dash Brasil — estoque do abrigo e do centro (ADR 0019).
-// Na entrada, um cartão por grupo com a cor do pior item, as saídas a confirmar, "A caminho" (com
+// Na entrada, um cartão por grupo com o status do pior item, as saídas a confirmar, "A caminho" (com
 // "Chegou" e a quantidade) e "O que saiu" (ADR 0012, 0013 e 0020).
 // Dentro do grupo (#sustento na URL, para o Voltar do celular funcionar), um cartão por item, com o pictograma que
 // enche conforme o estoque: pedir (a sugestão já vem escrita) e, ao abrir,
@@ -10,7 +10,7 @@ import { PRIORIDADE, textoPedido, situacaoDoEnvio, rotuloChegou, avisoPedidosInd
   avisoSaidasIndisponiveis } from "./pedidos.js";
 import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus,
   textoPedidoDoItem, textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "./itens.js";
-import { desenho, pictogramaDoItem } from "./pictogramas.js";
+import { corDoItem, desenho, pictogramaDoItem } from "./pictogramas.js";
 import { iniciarAvisos } from "./avisos.js";
 
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
@@ -78,7 +78,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       el("h2", { id: "grupos-t", class: "so-leitor", tabindex: "-1", texto: "Grupos" }),
       el("ul", { class: "estoque-grupos" }, grupos.map((g) => {
         const r = resumoDoGrupo(doGrupo(g.id));
-        return el("li", {}, [el("a", { class: `grupo-cartao ${r.status || "neutro"}`, href: `#${g.id}` }, [
+        return el("li", {}, [el("a", { class: `grupo-cartao cor-${g.id}`, href: `#${g.id}` }, [
           el("span", { class: "pictogramas" }, (DESENHOS[g.id] || []).map(desenho)),
           el("span", { class: "grupo-nome", texto: g.nome }),
           r.status ? seloEstado(r.status) : null,
@@ -229,7 +229,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     }
     if (aberto) partes.push(corpo(x, gravar, falha));
     partes.push(erro);
-    return el("li", { class: `item-cartao ${x.status || "neutro"}` }, [topo, el("div", { class: "item-abaixo" }, partes)]);
+    return el("li", { class: `item-cartao ${x.status || "neutro"} ${corDoItem(x)}` }, [topo, el("div", { class: "item-abaixo" }, partes)]);
   }
 
   function barra(x) {
