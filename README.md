@@ -546,7 +546,7 @@ Antes do push, rode as mesmas checagens do CI. O semgrep fica fora do `requireme
 
 O projeto está configurado para deploy no [Easypanel](https://easypanel.io) com Traefik e Let's Encrypt. O `docker-compose.yml` inclui labels para roteamento automático em `hackathon.albuqr.com`. Certifique-se de que a rede `easypanel-hktn2k26` existe no seu servidor antes de subir.
 
-As crises do Brasil se atualizam sozinhas: a API consulta as fontes na subida e a cada 30 minutos (`BRASIL_INGESTAO_AUTO_MIN`
+As crises do Brasil se atualizam sozinhas: a API consulta as fontes a cada 30 minutos, e já na subida se a última consulta venceu (`BRASIL_INGESTAO_AUTO_MIN`
 no `docker-compose.yml`). Se o painel não usa esse arquivo, ponha a variável na API. O mapa do Crisis se atualiza quando
 alguém o abre e a última coleta tem mais de 60 minutos.
 
