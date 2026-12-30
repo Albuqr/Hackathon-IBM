@@ -90,6 +90,14 @@ test("verificar pede dois toques e o botão some", async () => {
   assert.equal(await page.getByRole("button", { name: "Verificar", exact: true }).count(), 0);
 });
 
+test("do mapa de crises, 'Minha região' volta às telas do Regional", async () => {
+  const page = await entrar("regional", "/brasil/mapa", COMPUTADOR);
+  await foto(page, "voltar-regional");
+  await page.getByRole("link", { name: "Minha região" }).click();
+  await page.waitForURL(/\/brasil\/regional/);
+  await page.locator(".menu-lateral").waitFor();
+});
+
 test("os centros têm a própria aba, e o estoque volta para ela", async () => {
   const page = await entrar("regional", "/brasil/regional/abrigos", COMPUTADOR);
   await page.locator(".abas").getByRole("link", { name: "Centros de distribuição" }).click();

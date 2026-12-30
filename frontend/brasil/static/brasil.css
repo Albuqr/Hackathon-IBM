@@ -122,7 +122,7 @@ body.app { display: grid; grid-template-rows: var(--topo) minmax(0, 1fr) auto; h
 .menu { display: flex; align-items: center; gap: 22px; min-width: 0; }
 .menu a { position: relative; color: var(--tinta-2); text-decoration: none; padding-block: 4px; white-space: nowrap; }
 .menu a:hover { color: var(--tinta); }
-.menu a[aria-current="page"] { color: var(--tinta); font-weight: 500; }
+.menu a:is([aria-current="page"], [aria-current="true"]) { color: var(--tinta); font-weight: 500; }
 .badge { position: absolute; top: 6px; right: -16px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center;
   background: var(--acento); color: #fff; font-size: 10px; font-weight: 600; letter-spacing: 0; }
 .quem { display: flex; align-items: center; gap: 10px; color: var(--tinta-2); white-space: nowrap; }
@@ -841,7 +841,7 @@ a.regional-abrigo:hover h2 { text-decoration: underline; text-underline-offset: 
 .itens-leitura { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 .so-leitura { cursor: default; }
 @media (max-width: 860px) {
-  .menu-lateral { display: none; }
+  .menu-lateral, .menu .menu-minha-regiao { display: none; }  /* no celular o "Menu" já tem as telas da região */
   .menu-do-regional { display: contents; }
 }
 
