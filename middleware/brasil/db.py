@@ -179,13 +179,6 @@ CREATE TABLE IF NOT EXISTS abrigo_crises (
     crisis_id TEXT NOT NULL,
     PRIMARY KEY (abrigo_id, crisis_id)
 );
--- ícone e cor que o gestor escolheu para o abrigo no mapa dele (ADR 0027); sem linha, casa verde
-CREATE TABLE IF NOT EXISTS abrigos_aparencia (
-    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
-    icone TEXT NOT NULL,
-    cor TEXT NOT NULL,
-    origem TEXT DEFAULT 'brasil'
-);
 -- estoque e necessidades dos abrigos (ADR 0007): lista de itens compartilhada, que cresce
 CREATE TABLE IF NOT EXISTS itens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -550,6 +543,13 @@ SELECT p.id, p.abrigo_id, p.item_id, p.quantidade,
     p.escalado_em, p.recebido_em, p.fechado_em, p.origem,
     s.urgente AS saida_urgente, s.prazo AS saida_prazo, s.saiu_em, s.expirou_em AS saida_expirou_em
 FROM pedidos p LEFT JOIN pedido_saidas s ON s.pedido_id = p.id;
+-- ícone e cor que o gestor escolheu para o abrigo no mapa dele (ADR 0027); sem linha, casa verde
+CREATE TABLE IF NOT EXISTS abrigos_aparencia (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    icone TEXT NOT NULL,
+    cor TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 -- índices medidos (ADR 0016): cada um serve as consultas da linha de cima dele. O merge só copia tabelas; o banco unido os
 -- ganha quando a API o abre
 -- o pedido aberto e o que está a caminho de um item (pedidos._sincronizar)
