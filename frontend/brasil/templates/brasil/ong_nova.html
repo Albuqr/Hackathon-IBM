@@ -159,12 +159,12 @@ const etapaConvidar = {
       c.replaceChildren();
       if (!r.ok) avisar(msg, r.erro);
       O.ranking = r.ok ? r.dados.filter((m) => m.habilidades_comuns.length) : [];
-      O.rankingDe = chave; O.convPronto = false;
+      O.rankingDe = r.ok ? chave : null; O.convPronto = false;  // se a busca falhou, voltar à etapa tenta de novo
     }
     if (!O.convPronto) { O.conv = new Set(preSelecionar(O.ranking, O.meta)); O.extras.clear(); O.convPronto = true; }
     const resumo = el("div", { class: "cobertura" });
     const lista = el("ul", { class: "lista" });
-    const podeSeguir = () => O.conv.size > 0 || !O.ranking.length;  // sem ninguém compatível, dá para publicar e convidar depois
+    const podeSeguir = () => O.conv.size > 0 || (O.rankingDe && !O.ranking.length);  // sem ninguém compatível, dá para publicar e convidar depois
     const b = continuar("Continuar", podeSeguir);
     const pessoas = () => [...O.ranking, ...O.extras.values()].filter((p) => O.conv.has(p.volunteer_id));
     function pintarResumo() {

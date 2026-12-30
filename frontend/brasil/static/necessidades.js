@@ -133,7 +133,7 @@ function painelMandar(n, { aviso, fechar, feito, mudou }) {
     if (erro.textContent !== textoErro) erro.textContent = textoErro;
     const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra !== 0 ? ""  // passou, ou o campo está vazio
       : `O pedido fica completo.${linhas.some((l) => l.fonte.tipo !== "doador") ? " Para usar um doador, diminua a quantidade." : ""}`;
-    doador.hidden = sobra <= 0;  // sem o que falta mandar, não há o que pedir ao doador
+    doador.hidden = !(sobra > 0);  // sem o que falta mandar, não há o que pedir ao doador
     if (resta.textContent !== textoResta) resta.textContent = textoResta;
     mandar.disabled = travado || Boolean(falta);
     doador.disabled = travado || linhas.length >= MAX_ENVIOS;
