@@ -320,7 +320,7 @@ def abrigos_teste(cfg, agora) -> dict:
                           marcas_lugares=k), (*lugares, *lugares))
         for tabela in ("buscas_abrigados_resultados", "abrigo_itens", "abrigo_estoque", "estoque_contagens", "abrigo_taxas",
                        "abrigo_margem", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
-                       "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
+                       "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros", "abrigos_aparencia"):
             conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN ({marcas_lugares})", t=tabela, marcas_lugares=k), lugares)
         conn.execute(_sql("DELETE FROM abrigos WHERE gestor_id IN ({marcas})", marcas=n), ids)
         resumo = {"abrigos": 0, "pessoas": 0, "presentes": 0, "familias": 0, "estoque": 0}

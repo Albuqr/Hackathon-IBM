@@ -15,6 +15,9 @@ export function lerCores() {
   };
 }
 
+// Nos mapas de abrigos (gestor e Regional) o fundo é o verde do tema: o laranja é das crises.
+export const lerCoresAbrigos = () => ({ ...lerCores(), mun: css("--verde-suave"), munTraco: css("--verde") });
+
 export const estiloMun = (cores) => ({ fillColor: cores.mun, fillOpacity: 1, color: cores.munTraco, weight: 0.4, opacity: 1 });
 
 // cores: função que devolve as cores atuais (o tema pode mudar depois de montar).

@@ -11,7 +11,7 @@ from middleware.brasil.merge_brasil import ORDEM, REFERENCIAS
 
 ANTES = json.loads((Path(__file__).parent / "fixtures" / "esquema_antes_cobertura.json").read_text(encoding="utf-8"))
 NOVAS = {"itens_tipo", "abrigo_estoque", "estoque_contagens", "abrigo_taxas", "abrigo_margem", "pedido_saidas",
-         "pedido_recebimentos", "pedido_contestacoes"}
+         "pedido_recebimentos", "pedido_contestacoes", "abrigos_aparencia"}
 T = "2026-12-28T12:00:00+00:00"
 
 
@@ -42,7 +42,7 @@ def dados(c):
     return {linha for linha in c.iterdump() if linha.startswith("INSERT") and "sqlite_sequence" not in linha}
 
 
-def test_so_entram_as_oito_tabelas_e_nenhuma_outra_muda(conn):
+def test_so_entram_as_tabelas_novas_e_nenhuma_outra_muda(conn):
     assert tabelas(conn) - set(ANTES) == NOVAS
     for tabela, colunas in ANTES.items():
         assert [list(r)[1:] for r in conn.execute(f"PRAGMA table_info({tabela})")] == colunas, tabela

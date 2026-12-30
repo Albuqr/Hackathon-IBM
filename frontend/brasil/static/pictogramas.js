@@ -26,6 +26,21 @@ export const ITENS = {
 };
 const CAIXA = { forma: "M4 7.5l8-4 8 4v9l-8 4-8-4z", tracos: "M4 7.5l8 4 8-4M12 11.5v9" };  // o item criado em "Outro item"
 
+// O desenho e a cor que o gestor escolhe para o abrigo no mapa (ADR 0027); as chaves são as que a API aceita. A cor é a
+// classe `tom-<cor>` do brasil.css.
+export const ICONES_ABRIGO = {
+  casa: { nome: "Casa", tracos: "M4 11l8-7 8 7v9h-5.5v-6h-5v6h-5.5z" },
+  escola: { nome: "Escola", tracos: "M12 8v-5.5h4.5v3h-4.5M3.5 20v-7.5l8.5-4.5 8.5 4.5v7.5zM10 20v-4.5h4v4.5" },
+  ginasio: { nome: "Ginásio", tracos: "M3 20v-8c0-4.5 4-7 9-7s9 2.5 9 7v8zM3 12h18M8 20v-4h8v4" },
+  igreja: { nome: "Igreja", tracos: "M12 2.5v5M10 4.5h4M6 20v-7.5l6-5 6 5v7.5zM10.3 20v-4a1.7 1.7 0 0 1 3.4 0v4" },
+  hospital: { nome: "Hospital", tracos: "M4 4h16v16h-16zM12 8v8M8 12h8" },
+  tenda: { nome: "Tenda", tracos: "M12 5l9.5 15h-19zM12 5l-1.5-2.5M12 5l1.5-2.5M12 12l4 8M12 12l-4 8" },
+  predio: { nome: "Prédio", tracos: "M6 3.5h12v17h-12zM9.5 7.5h1M13.5 7.5h1M9.5 11.5h1M13.5 11.5h1M10.5 20.5v-4.5h3v4.5" },
+  coracao: { nome: "Coração", tracos: "M12 20c-5-3.8-8.5-7-8.5-11a4.6 4.6 0 0 1 8.5-2.4 4.6 4.6 0 0 1 8.5 2.4c0 4-3.5 7.2-8.5 11z" },
+};
+export const CORES_ABRIGO = { verde: "Verde", azul: "Azul", roxo: "Roxo", rosa: "Rosa", vermelho: "Vermelho", laranja: "Laranja",
+  turquesa: "Turquesa", grafite: "Grafite" };
+
 export const corDoItem = (x) => `cor-${ITENS[x.nome]?.cor ?? x.grupo}`;
 
 const SVG = "http://www.w3.org/2000/svg";

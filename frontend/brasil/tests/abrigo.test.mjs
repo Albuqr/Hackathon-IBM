@@ -6,37 +6,38 @@ import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opco
 import { estiloMun } from "../static/camadas.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
+const MARCA = { ...ABRIGO, icone: "tenda", cor: "roxo" }, OUTRO = { id: 9, nome: "Escola Fictícia", lat: -30.05, lon: -51.2, icone: "escola", cor: "azul" };
 const LIMITES = [[-30.1244, -51.3216], [-29.9448, -51.1138]];
 const CHUVA = { id: "c1", title: "Chuva fictícia", lat: -30.03, lon: -51.22, severity: 4, crisis_type: "meteorological", verificacao: "verificada" };
 const NOTICIA = { id: "c2", title: "Notícia fictícia", lat: -30.05, lon: -51.18, severity: 2, crisis_type: "hydrological", verificacao: "nao_verificada" };
 
-test("mapa centrado no abrigo, zoom 11 (mínimo 10, máximo 12 como o Mapa) e preso aos limites que a API mandou", () => {
-  assert.deepEqual(ZOOM, { inicial: 11, minimo: 10, maximo: 12 });
+test("mapa centrado no abrigo, zoom 11 (mínimo 10, máximo 14) e preso aos limites que a API mandou", () => {
+  assert.deepEqual(ZOOM, { inicial: 11, minimo: 10, maximo: 14 });
   const o = opcoesDoMapa({ abrigo: ABRIGO, limites: LIMITES });
   assert.deepEqual(o.center, [ABRIGO.lat, ABRIGO.lon]);
   assert.equal(o.zoom, 11);
   assert.equal(o.minZoom, 10);
-  assert.equal(o.maxZoom, 12);
+  assert.equal(o.maxZoom, 14);
   assert.deepEqual(o.maxBounds, LIMITES);
   assert.equal(o.maxBoundsViscosity, 1);
   assert.notEqual(o.scrollWheelZoom, false, "a roda do mouse aproxima e afasta");
 });
 
-test("um só abrigo, por cima de tudo; as crises embaixo, a menos grave primeiro", () => {
-  const m = marcas({ abrigo: ABRIGO, crises: [CHUVA, NOTICIA] });
-  assert.equal(m.filter((x) => x.abrigo).length, 1);
-  assert.deepEqual(m.at(-1), { lat: ABRIGO.lat, lon: ABRIGO.lon, abrigo: true, rotulo: "Ginásio Fictício" });
+test("o abrigo aberto por cima de tudo, os outros do gestor logo abaixo; as crises embaixo, a menos grave primeiro", () => {
+  const m = marcas({ abrigo: ABRIGO, abrigos: [MARCA, OUTRO], crises: [CHUVA, NOTICIA] });
+  assert.deepEqual(m.slice(2), [{ lat: OUTRO.lat, lon: OUTRO.lon, abrigo: OUTRO, aberto: false, rotulo: "Escola Fictícia" },
+    { lat: ABRIGO.lat, lon: ABRIGO.lon, abrigo: MARCA, aberto: true, rotulo: "Ginásio Fictício" }]);
   assert.deepEqual(m.slice(0, 2).map((x) => x.rotulo), ["Crise: Notícia fictícia (sev 2)", "Crise: Chuva fictícia (sev 4)"]);
   assert.deepEqual(m.slice(0, 2).map((x) => [x.grupo, x.tracejada]), [["hidrologico", true], ["meteorologico", false]]);
 });
 
 test("sem crises perto: só o abrigo", () => {
-  assert.equal(marcas({ abrigo: ABRIGO, crises: [] }).length, 1);
+  assert.equal(marcas({ abrigo: ABRIGO, abrigos: [MARCA], crises: [] }).length, 1);
 });
 
 test("modo Pixels: as crises viram pixels, então o único marcador é o abrigo", () => {
-  assert.deepEqual(marcas({ abrigo: ABRIGO, crises: [CHUVA, NOTICIA] }, { pixels: true }),
-    [{ lat: ABRIGO.lat, lon: ABRIGO.lon, abrigo: true, rotulo: "Ginásio Fictício" }]);
+  assert.deepEqual(marcas({ abrigo: ABRIGO, abrigos: [MARCA], crises: [CHUVA, NOTICIA] }, { pixels: true }),
+    [{ lat: ABRIGO.lat, lon: ABRIGO.lon, abrigo: MARCA, aberto: true, rotulo: "Ginásio Fictício" }]);
 });
 
 test("rótulo da crise: 'Crise: <nome> (sev N)', com a severidade arredondada entre 1 e 5", () => {
