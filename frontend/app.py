@@ -1,5 +1,5 @@
 # frontend/app.py
-import os, json, hashlib, sqlite3, requests, threading, secrets, string, math
+import os, gzip, json, hashlib, sqlite3, requests, threading, secrets, string, math
 from functools import wraps
 from flask import (Flask, render_template, request,
                    redirect, session, jsonify)
@@ -23,6 +23,22 @@ instalar_csrf(app)  # token CSRF; CSRF_MODE=report (padrão) só registra no log
 def _modo_dev():
     """Faixa "Modo de desenvolvimento" em toda página (templates/_modo_dev.html)."""
     return {"modo_dev": modo_dev()}
+
+# HTML fica de fora: ele leva o token CSRF, e comprimir segredo junto com texto de quem pede permite adivinhá-lo (BREACH).
+COMPRIMIR = {"text/javascript", "application/javascript", "text/css", "application/json", "image/svg+xml"}
+
+@app.after_request
+def _comprimir(r):
+    if (r.status_code != 200 or r.mimetype not in COMPRIMIR or "Content-Encoding" in r.headers
+            or "gzip" not in request.accept_encodings):
+        return r
+    r.direct_passthrough = False  # arquivo estático: lê o conteúdo em vez de mandar direto do disco
+    corpo = r.get_data()
+    if len(corpo) > 1000:
+        r.set_data(gzip.compress(corpo, 6))
+        r.headers["Content-Encoding"] = "gzip"
+    r.vary.add("Accept-Encoding")
+    return r
 
 API       = os.environ.get("API_URL", "http://localhost:8000")
 DB         = os.environ.get("DB_PATH", "data/crisis.db")

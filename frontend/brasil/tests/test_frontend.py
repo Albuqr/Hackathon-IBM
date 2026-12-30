@@ -1,4 +1,8 @@
 """Frontend /brasil com a API simulada: entrada, papéis e o encaminhador (FR-023, ADR 0004)."""
+import gzip
+import json
+import re
+
 import pytest
 
 USUARIO = {"id": 3, "role": "org", "name": "ONG de Teste", "org_name": "ONG Brasil Solidário", "email": "ong@teste.brasil"}
@@ -153,6 +157,38 @@ def test_malha_js_vira_script_e_fica_em_cache(front):
     for _ in range(2):
         assert cli.get("/brasil/malha.js").get_data() == b'window.MALHA={"geojson":{}};'
     assert api.malha_pedidos == 1
+
+
+GZIP = {"Accept-Encoding": "gzip"}
+
+
+def test_malha_e_json_vao_comprimidos_para_quem_aceita(front, logar):
+    cli, api = front
+    api.malha = b'{"geojson":{"features":[' + b"1," * 2000 + b"1]}}"
+    r = cli.get("/brasil/malha.js", headers=GZIP)
+    assert r.headers["Content-Encoding"] == "gzip" and gzip.decompress(r.get_data()) == b"window.MALHA=" + api.malha + b";"
+    assert "max-age=86400" in r.headers["Cache-Control"] and "Accept-Encoding" in r.headers["Vary"]
+    logar(cli, "volunteer")
+    crises = [{"id": f"c{i}", "title": "Chuva forte"} for i in range(200)]
+    api.respostas[("GET", "/crises")] = (200, crises)
+    r = cli.post("/brasil/acao/crises", json={}, headers=GZIP)
+    assert r.headers["Content-Encoding"] == "gzip" and json.loads(gzip.decompress(r.get_data())) == crises
+    assert "Content-Encoding" not in cli.post("/brasil/acao/crises", json={}).headers  # quem não aceita recebe como antes
+
+
+def test_html_nao_vai_comprimido_por_causa_do_token_csrf(front):
+    r = front[0].get("/brasil/entrar", headers=GZIP)
+    assert r.status_code == 200 and "Content-Encoding" not in r.headers
+
+
+def test_estatico_tem_a_versao_no_endereco_e_fica_guardado_so_em_producao(front, monkeypatch):
+    cli, _ = front
+    css = re.search(r'href="(/brasil/static/[0-9a-f]{12}/brasil\.css)"', cli.get("/brasil/entrar").get_data(as_text=True))[1]
+    assert "max-age" not in cli.get(css).headers["Cache-Control"]  # no modo de desenvolvimento o arquivo muda sem o endereço mudar
+    monkeypatch.delenv("CRISIS_MODO_DEV")
+    r = cli.get(css, headers=GZIP)
+    assert "max-age=31536000" in r.headers["Cache-Control"] and gzip.decompress(r.get_data()).startswith(cli.get(css).get_data()[:200])
+    assert cli.get(css, headers=GZIP | {"If-None-Match": r.headers["ETag"]}).status_code == 304
 
 
 def test_malha_indisponivel_responde_503_sem_cache(front):
