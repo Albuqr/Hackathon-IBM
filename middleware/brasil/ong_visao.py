@@ -2,17 +2,19 @@
 
 `GET /ong/abrigos` devolve uma lista fechada, abrigo a abrigo: número de pessoas só a partir de 5 (de 1 a 4 sai "menos
 de 5"), sem totais nem "vagas" (somar ou subtrair devolveria o número escondido), sem lat, lon, nome, família ou estoque, e
-sem endereço no abrigo sensível. Os abrigos vêm só de `ong.abrigos_da_ong` (vínculo atual, sem centro); este módulo não lê a tabela
-de abrigos nem a do vínculo.
+sem endereço no abrigo sensível. De cada grupo de itens vai só o status do pior, a cor da bolinha (ADR 0023): nunca o item,
+os dias, a sugestão ou o estoque. Os abrigos vêm só de `ong.abrigos_da_ong` (vínculo atual, sem centro); este módulo não lê
+a tabela de abrigos nem a do vínculo.
 """
 import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends
 
-from . import abrigados, db, malha
+from . import abrigados, cartoes, db, malha
 from .acesso import Acesso
 from .config import Config
+from .estoque import GRUPOS
 from .ong import abrigos_da_ong
 
 PAPEL = "org"
@@ -73,6 +75,7 @@ def abrigos_para_ong(conn, ong_id: int) -> list[dict]:
     for r in conn.execute(SQL_NECESSIDADES, (json.dumps(ids),)):
         especiais.setdefault(r["abrigo_id"], {})[r["necessidade"]] = r["n"]
     gestores, pendentes = _convites(conn, ong_id)
+    itens = cartoes.por_lugar(conn, ids, cartoes.agora())
     malha_br = malha.carregar()
     saida = []
     for a in meus:
@@ -86,6 +89,7 @@ def abrigos_para_ong(conn, ong_id: int) -> list[dict]:
             "convite_pendente": pendentes.get(a["id"]) if sem_gestor else None,
             "capacidade": a["capacidade"], "presentes": contagem(presentes.get(a["id"], 0)),
             "necessidades_especiais": {k: contagem(especiais.get(a["id"], {}).get(k, 0)) for k in NECESSIDADES},
+            "grupos": {g: cartoes.pior_status([c for c in itens[a["id"]] if c["grupo"] == g]) for g in GRUPOS},
         }
         if not a["sensivel"]:  # Q42: o abrigo sensível não leva endereço
             item["endereco"] = a["endereco"]

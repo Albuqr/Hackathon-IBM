@@ -96,7 +96,9 @@ def test_acoes_do_regional_na_politica():
                            "regional_pedir": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido"),
                            "buscar_pessoas_regional": ("POST", "/regional/busca"),
                            "painel_regional": ("GET", "/regional/painel"),
-                           "abrigo_regional": ("GET", "/regional/abrigos/{abrigo_id}"), **COMPARTILHADAS}
+                           "abrigo_regional": ("GET", "/regional/abrigos/{abrigo_id}"), "itens_novos": ("GET", "/regional/itens-novos"),
+                           "item_aprovar": ("POST", "/regional/itens-novos/{item_id}/aprovar"),
+                           "item_juntar": ("POST", "/regional/itens-novos/{item_id}/juntar"), **COMPARTILHADAS}
     for nome in do_regional.keys() - {"crises"} - COMPARTILHADAS.keys():
         assert POLITICA[nome].papeis == ("gestor_regional",), nome
     for nome in COMPARTILHADAS:
@@ -133,13 +135,15 @@ def test_regional_confirmado_entra_nas_necessidades(front, logar):
 
 
 @pytest.mark.parametrize("pagina,atual", [("necessidades", "Necessidades"), ("abrigos", "Abrigos"), ("centros", "Abrigos"),
-                                          ("abrigos/5", "Abrigos"), ("mapa", "Mapa"), ("busca", "Buscar pessoa")])
+                                          ("abrigos/5", "Abrigos"), ("mapa", "Mapa"), ("busca", "Buscar pessoa"), ("municipios", "Configurações"),
+                                          ("itens-novos", "Configurações")])
 def test_o_menu_do_regional_vai_a_todas_as_telas_e_marca_a_atual(front, logar, pagina, atual):
     """Duas vezes: ao lado, no computador, e dentro do "Menu", no celular; o CSS mostra uma de cada vez."""
     cli, api = front
     confirmado(cli, api, logar)
     api.respostas[("GET", "/regional/abrigos/5")] = (200, {**PAINEL["abrigos"][0], "itens": []})
     api.respostas[("GET", "/itens/grupos")] = (200, [])
+    api.respostas[("GET", "/regional/municipios")] = (200, [])
     achados = elementos(cli.get(f"/brasil/regional/{pagina}").get_data(as_text=True))
     for classe in ("menu-lateral", "menu-do-regional"):
         links = [e for e in achados if e["tag"] == "a" and any(x.get("class") == classe for x in e["ancestrais"])]
@@ -147,7 +151,7 @@ def test_o_menu_do_regional_vai_a_todas_as_telas_e_marca_a_atual(front, logar, p
         assert [e["texto"] for e in links if e["attrs"].get("aria-current") == "page"] == [atual]
 
 
-@pytest.mark.parametrize("pagina", ["necessidades", "abrigos", "centros", "abrigos/5", "mapa"])
+@pytest.mark.parametrize("pagina", ["necessidades", "abrigos", "centros", "abrigos/5", "mapa", "itens-novos"])
 def test_as_telas_do_regional_so_para_o_confirmado(front, logar, pagina):
     cli, api = front
     url = f"/brasil/regional/{pagina}"

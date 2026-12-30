@@ -26,6 +26,7 @@ from .abrigos import PAPEL, SQL_CENTRO_INATIVO, abrigo_do_gestor
 from .acesso import GEREM_CENTROS, Acesso
 from .cobertura import abrigo_do_regional, centro_de, lugar_do_gestor, lugar_do_regional, lugares_visiveis
 from .config import Config
+from .necessidade import pior
 
 ABERTOS = ("aberto", "escalado")  # estados do pedido que ainda esperam envio
 EM_CURSO = ("aguardando_saida", "a_caminho")
@@ -181,6 +182,45 @@ def refazer(conn, abrigo_id: int):
     """Refaz os pedidos abertos do lugar a partir do que ele pediu, quando ele é ativado ou desativado."""
     for (item_id,) in conn.execute("SELECT item_id FROM abrigo_estoque WHERE abrigo_id=?", (abrigo_id,)).fetchall():
         _sincronizar(conn, abrigo_id, item_id)
+
+
+def juntar_item(conn, sai: int, fica: int, fator: float, agora: datetime):
+    """Passa para `fica` o estoque, a marca e os pedidos do item `sai` em todos os lugares, somando com o que já havia (ADR
+    0022). `fator`: quantas unidades de `fica` há em uma de `sai`. O pedido aberto fecha no item antigo e abre no outro, com a
+    data e a escalada dele; o que está em curso, ou venceu e ainda pode chegar, muda de item. O que já terminou não muda."""
+    abertos = conn.execute("SELECT abrigo_id, criado_em, escalado_por, escalado_em FROM pedidos WHERE item_id=? "
+                           "AND estado IN ('aberto','escalado')", (sai,)).fetchall()
+    conn.execute("UPDATE pedidos SET estado='fechado', fechado_em=? WHERE item_id=? AND estado IN ('aberto','escalado')",
+                 (agora.isoformat(), sai))
+    em_curso = conn.execute(
+        "SELECT p.id, p.abrigo_id FROM pedidos p LEFT JOIN pedido_saidas s ON s.pedido_id = p.id WHERE p.item_id=? "
+        "AND (p.estado = 'a_caminho' OR (p.estado = 'cancelado' AND s.expirou_em >= ?))",
+        (sai, (agora - CHEGOU_MESMO_ASSIM).isoformat())).fetchall()
+    conn.executemany("UPDATE pedidos SET item_id=?, quantidade=quantidade*? WHERE id=?", [(fica, fator, p["id"]) for p in em_curso])
+    # quem não tem nada a passar fica como está, até com o outro item em "Não usamos"
+    usam = conn.execute("SELECT abrigo_id, estoque, status_manual, status_manual_em, pedida FROM abrigo_estoque WHERE item_id=? "
+                        "AND nao_usa=0 AND (pedida > 0 OR estoque > 0 OR status_manual IN ('urgente','precisa'))", (sai,)).fetchall()
+    for x in usam:
+        lugar, antes = x["abrigo_id"], cartoes.um(conn, x["abrigo_id"], fica, agora)
+        conn.execute(
+            """INSERT INTO abrigo_estoque (abrigo_id, item_id, pedida, atualizado_em) VALUES (?,?,?,?)
+               ON CONFLICT(abrigo_id, item_id) DO UPDATE SET pedida=excluded.pedida, nao_usa=0, atualizado_em=excluded.atualizado_em""",
+            (lugar, fica, (antes["pedida"] or 0) + (x["pedida"] or 0) * fator or None, agora.isoformat()))
+        if x["estoque"] and antes["tipo_item"] != "so_pedido":
+            _somar(conn, lugar, fica, x["estoque"] * fator, agora)
+        trocar_marca_pela_conta(conn, lugar, fica, agora)
+        # a marca do gestor passa com a data dela; a do sistema, só onde não há conta, para nunca apagar a do gestor (P7)
+        c, marca = cartoes.um(conn, lugar, fica, agora), x["status_manual"]
+        if (marca in cartoes.PRECISA and (x["status_manual_em"] or c["status_calculado"] is None)
+                and pior(marca, c["status_manual"]) == marca and not (marca == c["status_manual"] and c["status_manual_em"])):
+            conn.execute("UPDATE abrigo_estoque SET status_manual=?, status_manual_em=? WHERE abrigo_id=? AND item_id=?",
+                         (marca, x["status_manual_em"], lugar, fica))
+    # sem isto, `refazer` abriria de novo o pedido do item juntado
+    conn.execute("UPDATE abrigo_estoque SET pedida=NULL, status_manual=NULL, status_manual_em=NULL WHERE item_id=?", (sai,))
+    for lugar in {x["abrigo_id"] for x in (*usam, *em_curso)}:
+        _sincronizar(conn, lugar, fica)
+    for p in abertos:
+        _reabrir(conn, {**dict(p), "item_id": fica})
 
 
 def _marcar(conn, abrigo_id: int, item_id: int, status: str | None, agora: datetime):

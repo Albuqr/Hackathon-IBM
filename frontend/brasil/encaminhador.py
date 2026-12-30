@@ -104,6 +104,10 @@ POLITICA: dict[str, Regra] = {
     "envios_regional": Regra("GET", "/regional/envios", ("gestor_regional",)),
     "regional_contar": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem", ("gestor_regional",)),
     "regional_pedir": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido", ("gestor_regional",)),
+    # itens que os gestores criaram (ADR 0022)
+    "itens_novos": Regra("GET", "/regional/itens-novos", ("gestor_regional",)),
+    "item_aprovar": Regra("POST", "/regional/itens-novos/{item_id}/aprovar", ("gestor_regional",)),
+    "item_juntar": Regra("POST", "/regional/itens-novos/{item_id}/juntar", ("gestor_regional",)),
     # busca de pessoas por nome (ADR 0017): o nome vai no corpo do POST, nunca na URL
     "buscar_pessoas_regional": Regra("POST", "/regional/busca", ("gestor_regional",)),
     # a origem confirma a saída (ADR 0020); os avisos são a faixa no topo da tela dela

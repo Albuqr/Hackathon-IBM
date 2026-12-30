@@ -441,6 +441,16 @@ def regional_necessidades():
     return render_template("brasil/regional_necessidades.html")
 
 
+@bp.route("/regional/itens-novos")
+@pagina_do_regional
+def regional_itens_novos():
+    """Os itens que os gestores criaram, para aprovar ou juntar (ADR 0022)."""
+    st, grupos = como_eu("GET", "/itens/grupos")
+    if st != 200:
+        nao_veio(st)
+    return render_template("brasil/regional_itens_novos.html", grupos=grupos)
+
+
 def _periodo_pedido() -> dict:
     return {k: v for k in ("de", "ate") if (v := request.args.get(k, "")[:10])}
 

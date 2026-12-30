@@ -1,0 +1,17 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Itens novos · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  {% include "brasil/_regional_config.html" %}
+  <p class="dica itens-novos-dica">Um gestor criou estes itens. Até a sua decisão, só o abrigo que criou os usa. Se já existe um igual com outro nome, junte os dois.</p>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  <div class="necessidades-secao" id="itens-novos"><p class="dica">Carregando…</p></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarItensNovos } from "{{ url_for('brasil.static', filename='itens_novos.js') }}";
+iniciarItensNovos(document.getElementById("itens-novos"), { msg: document.getElementById("msg"), grupos: {{ grupos|tojson }} });
+</script>
+{% endblock %}

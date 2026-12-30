@@ -1,5 +1,5 @@
 # 0007 — Lista compartilhada de itens e agente de duplicados
-status: accepted · date: 2026-11-18
+status: accepted (o item novo passa pela aprovação do Regional desde a 0022) · date: 2026-11-18
 
 ## Context
 Cada abrigo precisa dizer o que falta e o que sobra (status Urgente/Precisa/OK/Sobrando e quantidade aproximada) para quem vai abastecer. Se cada gestor digitar texto livre, "Água", "agua" e "Água mineral" viram três coisas e ninguém consegue somar a necessidade de uma região. A lista também não pode ser fechada: numa crise aparecem itens que ninguém previu. Profissionais (equipe de saúde, bombeiros, polícia) e veículos não são estoque: o abrigo só pede. O banco continua unificável com o do Crisis (ADR 0002), a orquestração é trocável (ADR 0003) e toda chamada passa pela `POLITICA` (ADR 0004).
