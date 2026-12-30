@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, estoque_calculado, ingestao, inteligencia, itens_novos, malha,
                necessidades, noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
@@ -132,6 +132,7 @@ def login(d: Login):
 
 
 class Cadastro(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=200)
     email: str = Field(max_length=254)
     phone: str | None = Field(None, max_length=40)
@@ -279,7 +280,8 @@ def listar_crises(sev_min: float = 0, uf: str = "", tipo: str = "", fonte: str =
                             verificacao=verificacao, q=q, limite=limite)
 
 
-@router.post("/crises/{crisis_id}/inscrever")
+# `:path` nas rotas de uma crise: o id da Defesa Civil traz "município/uf"
+@router.post("/crises/{crisis_id:path}/inscrever")
 def inscrever(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org"))):
     """FR-009: voluntário ou ONG se inscreve numa crise BR."""
     conn = db.conectar(CFG)
@@ -294,7 +296,7 @@ def inscrever(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org")
         conn.close()
 
 
-@router.post("/crises/{crisis_id}/cancelar")
+@router.post("/crises/{crisis_id:path}/cancelar")
 def cancelar(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org"))):
     conn = db.conectar(CFG)
     try:

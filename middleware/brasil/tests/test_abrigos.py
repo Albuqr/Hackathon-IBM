@@ -51,6 +51,8 @@ def test_admin_cadastra_so_gestor_de_abrigo_e_email_repetido_409(api):
     assert linha["password_hash"] == rotas._hash(u["senha"]) and linha["phone"] == "51 99999-0000"
     conn.close()
     assert cli.post("/brasil/login", json={"email": "maria@teste.brasil", "senha": u["senha"]}).json()["id"] == u["id"]
+    vazio = {"name": "   ", "email": "vazio@teste.brasil"}
+    assert cli.post("/brasil/admin/gestores-abrigo", json=vazio, headers=adm).status_code == 422  # só espaços não é nome
     dup = cli.post("/brasil/admin/gestores-abrigo", json={"name": "Outra", "email": "MARIA@teste.brasil"}, headers=adm)
     assert dup.status_code == 409
     outra = cli.post("/brasil/admin/gestores-abrigo", json={"name": "Outra", "email": "outra@teste.brasil"}, headers=adm).json()
