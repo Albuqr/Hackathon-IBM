@@ -833,3 +833,20 @@ a.regional-abrigo:hover h2 { text-decoration: underline; text-underline-offset: 
   .menu-lateral { display: none; }
   .menu-do-regional { display: contents; }
 }
+
+/* ---------- itens novos (ADR 0022) e os grupos no cartão da ONG (ADR 0023) ---------- */
+.contagem-novos { margin-left: 8px; min-width: 22px; padding: 1px 7px; border-radius: var(--r-pilula); background: var(--precisa); color: var(--sobre-precisa); font-size: 12px; font-weight: 600; text-align: center; }
+.itens-novos-dica { max-width: 62ch; margin-bottom: 16px; }
+.item-novo-espaco { flex: 1 1 100%; }
+.item-novo-espaco:empty { display: none; }
+.item-novo-form { display: grid; gap: 14px; max-width: 520px; padding: 8px 0 6px; }
+.item-novo-form :is(input, select) { min-height: 44px; width: 100%; }
+.item-novo-form .com-unidade input { width: 130px; }
+.item-novo .botao { min-height: 44px; }
+.ong-grupos { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+.ong-grupos li { display: inline-flex; align-items: center; gap: 8px; }
+.bolinha { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--tinta-3); }
+.bolinha.urgente { background: var(--urgente); border-color: var(--urgente); }
+.bolinha.precisa { background: var(--precisa); border-color: var(--precisa); }
+.bolinha.ok { background: var(--tranquilo); border-color: var(--tranquilo); }
+.bolinha.sobrando { background: var(--sobrando); border-color: var(--sobrando); }

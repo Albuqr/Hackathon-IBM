@@ -13,7 +13,7 @@ from token_api import identidade
 POA = 4314902
 AGORA = "2026-12-16T10:00:00+00:00"
 CHAVES = {"id", "nome", "municipio", "uf", "tipo", "ativo", "verificado", "sensivel", "relacao", "sem_gestor",
-          "gestor_email", "convite_pendente", "capacidade", "presentes", "necessidades_especiais", "endereco"}
+          "gestor_email", "convite_pendente", "capacidade", "presentes", "necessidades_especiais", "endereco", "grupos"}
 NECESSIDADES = ("idoso", "deficiencia", "saude", "gestante")
 NOMES = ("Ana Fictícia Teste", "Mãe Fictícia Teste", "Bruno Fictício Teste")
 CPF = "12345678909"
@@ -196,6 +196,46 @@ def test_ong_nao_ve_estoque_nem_edita_o_proprio_abrigo(cena):
     assert cena.cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(cena.ong)).status_code == 403
     corpo = {"nome": "X", "endereco": "Y", "lat": -30.03, "lon": -51.21, "capacidade": 10, "tipo": "temporario"}
     assert cena.cli.put(f"/brasil/abrigos/{aid}", json=corpo, headers=como(cena.ong)).status_code == 403
+
+
+# ── a cor por grupo (ADR 0023) ─────────────────────────────────────────
+def test_cada_grupo_leva_so_o_status_do_pior_item(cena):
+    aid = cena.abrigo("Meu", cena.ids["gestor"], cena.ong)
+    vazio = ver(cena).json()[0]["grupos"]
+    assert vazio == dict.fromkeys(("sustento", "profissionais", "energia_mobilidade", "estrutura_ativos"))
+    marcar_no_banco = "INSERT INTO abrigo_estoque (abrigo_id, item_id, status_manual, nao_usa) SELECT ?, id, ?, ? FROM itens WHERE nome_busca=?"
+    for nome, status, nao_usa in (("agua", "ok", 0), ("alimentos", "precisa", 0), ("cesta basica", "urgente", 1), ("cobertores", "sobrando", 0)):
+        sql(cena.rotas, marcar_no_banco, (aid, status, nao_usa, nome))
+    assert ver(cena).json()[0]["grupos"] == {**vazio, "sustento": "precisa", "estrutura_ativos": "sobrando"}
+
+
+# "partes" são as do pedido da ONG, com o que ela mesma digitou
+PROIBIDAS = ("dias", "parte", "cobertura", "sugest", "sugerid", "alvo", "consumo", "taxa", "estoque", "cede", "margem", "contad", "vindo")
+
+
+def chaves(x) -> set[str]:
+    if isinstance(x, dict):
+        return set(x) | {k for v in x.values() for k in chaves(v)}
+    return {k for v in x for k in chaves(v)} if isinstance(x, list) else set()
+
+
+def test_nenhuma_rota_da_ong_devolve_dias_sugestao_nem_estoque(cena):
+    """Toda rota de leitura `/ong/...` do router, com um abrigo que tem conta de verdade; rota nova entra sozinha."""
+    gestor = cena.ids["gestor"]
+    aid = cena.abrigo("Meu", gestor, cena.ong)
+    cena.pessoas(aid, 6)
+    agua = consulta(cena.rotas, "SELECT id FROM itens WHERE nome_busca='agua'")[0]["id"]
+    assert cena.cli.put(f"/brasil/abrigos/{aid}/estoque/{agua}/contagem", json={"quantidade": 123}, headers=como(gestor)).status_code == 200
+    feito = cena.cli.post("/brasil/ong/pedidos", headers=como(cena.ong),
+                          json={"item_id": agua, "partes": [{"abrigo_id": aid, "quantidade": 7}]})
+    assert feito.status_code == 200, feito.text
+    rotas = [p for p, metodos in cena.cli.app.openapi()["paths"].items() if p.startswith("/brasil/ong/") and "get" in metodos]
+    assert len(rotas) >= 4
+    respostas = [feito] + [ver(cena, caminho=p.replace("{org_id}", str(cena.ong)) + "?lat=-30.03&lon=-51.21") for p in rotas]
+    assert [r.status_code for r in respostas] == [200] * len(respostas)
+    for r in respostas:
+        assert [k for k in chaves(r.json()) - {"partes"} if any(p in k for p in PROIBIDAS)] == [], r.request.url
+        assert "123" not in r.text
 
 
 # ── itens ──────────────────────────────────────────────────────────────

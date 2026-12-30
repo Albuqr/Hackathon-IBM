@@ -14,6 +14,11 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 // A contagem vem pronta do servidor ("0", "menos de 5", "12"): a tela nunca tenta adivinhar o número escondido.
 export const textoContagem = (c) => (c && typeof c.rotulo === "string" ? c.rotulo : "—");
 
+// Os quatro grupos do estoque, só com o status do pior item (ADR 0023): a cor da bolinha e o nome por escrito.
+const GRUPOS = { sustento: "Sustento", profissionais: "Profissionais", energia_mobilidade: "Energia e Mobilidade", estrutura_ativos: "Estrutura e Ativos" };
+export const gruposDoAbrigo = (a) => Object.entries(GRUPOS).map(([id, nome]) =>
+  ({ status: a.grupos[id], texto: `${nome}: ${NOME_STATUS[a.grupos[id]] ?? "sem status"}` }));
+
 export function selosDoAbrigo(a) {
   const selos = [];
   if (a.sem_gestor) selos.push({ texto: "Sem gestor", classe: "selo selo-alerta" });
@@ -91,7 +96,9 @@ function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, esconderCodigo, aoErro }
   const corpo = [topo,
     el("p", { class: "item-meta", texto: [meta, a.endereco].filter(Boolean).join(" · ") }),  // sensível chega sem endereço
     el("p", { class: "item-meta", texto: `Capacidade: ${a.capacidade} · Pessoas: ${textoContagem(a.presentes)}` }),
-    el("p", { class: "item-meta", texto: partes.join(" · ") })];
+    el("p", { class: "item-meta", texto: partes.join(" · ") }),
+    el("ul", { class: "ong-grupos", "aria-label": "O que falta, por grupo" }, gruposDoAbrigo(a).map((g) =>
+      el("li", {}, [el("i", { class: `bolinha ${g.status ?? "sem-status"}`, "aria-hidden": "true" }), g.texto])))];
   const acoes = [];
   if (a.sem_gestor && a.convite_pendente) {
     const cancelar = el("button", { type: "button", class: BTN.abrir, texto: "Cancelar convite" });

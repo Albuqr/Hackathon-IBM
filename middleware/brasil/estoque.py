@@ -4,7 +4,8 @@ Uma só para todos os abrigos e cresce: o gestor que não acha o item cria um no
 e só pedido (ADR 0019). O que cada lugar tem e pede fica em `estoque_calculado`.
 
 Duplicados: o mesmo nome normalizado reaproveita o item que existe; nomes parecidos ("agua" e "Água mineral") só são
-sinalizados pelo agente `itens_duplicados` (regra local em `orquestracao`), nunca unidos nem renomeados.
+sinalizados pelo agente `itens_duplicados` (regra local em `orquestracao`). Quem junta ou corrige o nome é o Regional, em
+`itens_novos`.
 """
 import difflib
 from typing import Literal
@@ -145,7 +146,9 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             conn.execute("BEGIN IMMEDIATE")
             if d.abrigo_id is not None:
                 lugar_do_gestor(conn, d.abrigo_id, u)
-            achado = conn.execute("SELECT id FROM itens WHERE nome_busca=?", (busca,)).fetchone()
+            # o nome de um item juntado leva ao que ficou (ADR 0022)
+            achado = conn.execute("SELECT COALESCE(t.juntado_em, i.id) AS id FROM itens i JOIN itens_tipo t ON t.item_id = i.id "
+                                  "WHERE i.nome_busca=?", (busca,)).fetchone()
             if achado:
                 item_id = achado["id"]
             else:

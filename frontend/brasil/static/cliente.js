@@ -59,6 +59,13 @@ export function el(tag, attrs = {}, filhos = []) {
   return n;
 }
 
+export function mostrarItensNovos(n) {
+  for (const x of document.querySelectorAll(".contagem-novos")) {
+    x.replaceChildren(String(n), el("span", { class: "so-leitor", texto: n === 1 ? " item novo" : " itens novos" }));
+    x.hidden = n === 0;
+  }
+}
+
 // Conteúdo seguro para tooltips/popups do Leaflet (string vira innerHTML lá dentro).
 export const textoSeguro = (s) => el("span", { texto: String(s ?? "") });
 // Só links http(s) viram href (bloqueia javascript: vindo de feeds/eventos).
@@ -204,6 +211,8 @@ export function iniciarShell() {
     const aberto = menu.classList.toggle("aberto");
     e.currentTarget.setAttribute("aria-expanded", String(aberto));
   });
+  // itens novos esperando o Regional (ADR 0022), no menu e na aba de Configurações
+  if (document.querySelector(".contagem-novos")) acao("itens_novos").then((r) => { if (r.ok) mostrarItensNovos(r.dados.itens.length); });
   // badge de convites pendentes (FR-016)
   const badge = document.getElementById("badge-convites");
   if (badge) {

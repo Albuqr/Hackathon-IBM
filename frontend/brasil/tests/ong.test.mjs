@@ -1,7 +1,7 @@
 // Telas da ONG (frontend/brasil/static/ong.js). Rodar: node --test frontend/brasil/tests/ong.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textoContagem, selosDoAbrigo, avisoSemGestor, ordenarAbrigos, textoDaParte, estadoDaParte, textoDoPedido,
+import { textoContagem, selosDoAbrigo, gruposDoAbrigo, avisoSemGestor, ordenarAbrigos, textoDaParte, estadoDaParte, textoDoPedido,
   abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO, EFEITO, saidasDoGestor, textoDoEfeito, tituloDoResultado } from "../static/ong.js";
 
 const abrigo = (id, nome, extra = {}) => ({ id, nome, sem_gestor: false, verificado: false, sensivel: false, ativo: true, relacao: "criado", ...extra });
@@ -21,6 +21,12 @@ test("sem gestor é o primeiro selo e o forte", () => {
   const ok = selosDoAbrigo(abrigo(2, "B", { verificado: true, relacao: "trazido" }));
   assert.deepEqual(ok.map((s) => s.texto), ["Verificado", "Entrou na ONG"]);
   assert.ok(!ok.some((s) => s.classe.includes("alerta")));
+});
+
+test("os quatro grupos trazem o nome do status por escrito", () => {
+  const grupos = { sustento: "urgente", profissionais: null, energia_mobilidade: "ok", estrutura_ativos: "sobrando" };
+  assert.deepEqual(gruposDoAbrigo(abrigo(1, "A", { grupos })).map((g) => g.texto),
+    ["Sustento: Urgente", "Profissionais: sem status", "Energia e Mobilidade: OK", "Estrutura e Ativos: Sobrando"]);
 });
 
 test("o aviso do topo conta os abrigos sem gestor", () => {

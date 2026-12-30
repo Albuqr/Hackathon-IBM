@@ -1,0 +1,6 @@
+{# o topo de Configurações do Regional: as duas abas #}
+<div class="pagina-cabeca"><h1>Configurações</h1></div>
+<nav class="abas" aria-label="Configurações">
+  <a href="{{ url_for('brasil.regional_municipios') }}" {{ 'aria-current=page' if request.endpoint == 'brasil.regional_municipios' }}>Municípios</a>
+  <a href="{{ url_for('brasil.regional_itens_novos') }}" {{ 'aria-current=page' if request.endpoint == 'brasil.regional_itens_novos' }}>Itens novos<span class="contagem-novos" hidden></span></a>
+</nav>

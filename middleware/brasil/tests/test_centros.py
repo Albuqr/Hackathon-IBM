@@ -737,6 +737,9 @@ NAO_DEVOLVEM_LUGAR = {
     ("POST", "/brasil/crises/{crisis_id}/notificar"), ("GET", "/brasil/notificacoes"), ("GET", "/brasil/distribuicao"),
     ("GET", "/brasil/previsoes"), ("GET", "/brasil/abrigos/municipio"), ("GET", "/brasil/centros/municipio"),
     ("GET", "/brasil/itens/grupos"),
+    # a fila não diz de qual abrigo o item veio (ADR 0022); teste próprio em test_itens_novos.py
+    ("GET", "/brasil/regional/itens-novos"), ("POST", "/brasil/regional/itens-novos/{item_id}/aprovar"),
+    ("POST", "/brasil/regional/itens-novos/{item_id}/juntar"),
     ("POST", "/brasil/itens"), ("GET", "/brasil/admin/regionais"),
     ("POST", "/brasil/admin/regionais/{uid}/confirmar"), ("GET", "/brasil/regional/eu"), ("GET", "/brasil/municipios"),
     ("GET", "/brasil/regional/municipios"), ("GET", "/brasil/saude"), ("GET", "/brasil/malha"), ("POST", "/brasil/login"),
