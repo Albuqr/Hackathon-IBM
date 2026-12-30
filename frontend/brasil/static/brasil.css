@@ -20,11 +20,12 @@
   --acento: #b64400;
   --ok: #1f7a52;
   --erro: #9f3a12;
-  /* cor sólida de cada status, a mesma nos dois temas; `sobre` é a letra em cima dela */
-  --urgente: #c4301c; --sobre-urgente: #ffffff;
-  --precisa: #f5b82e; --sobre-precisa: #1d1d1f;
-  --tranquilo: #1b7a4b; --sobre-tranquilo: #ffffff;
-  --sobrando: #2459b8; --sobre-sobrando: #ffffff;
+  /* cor sólida de cada status, a mesma nos dois temas, em tom fechado para não cansar; `sobre` é a letra em cima dela.
+     Branco em todas com 4,5:1 ou mais, e os quatro tons se separam também para quem tem daltonismo */
+  --urgente: #812a39; --sobre-urgente: #ffffff;
+  --precisa: #a35f37; --sobre-precisa: #ffffff;
+  --tranquilo: #2e8178; --sobre-tranquilo: #ffffff;
+  --sobrando: #425490; --sobre-sobrando: #ffffff;
   --atencao: #7a4d00;
   --info: #1f4b8f;
   --sev1: #f58967; --sev2: #e26239; --sev3: #c34517; --sev4: #9d3106; --sev5: #742304;
