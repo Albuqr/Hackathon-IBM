@@ -66,7 +66,7 @@ def _campanhas(cfg, ong: int, voluntaria: int, agora: datetime) -> int:
                ORDER BY (uf='RS') DESC, severity DESC, id LIMIT ?""", (ingestao.iso(agora), CAMPANHAS)).fetchall()
         for c in crises:
             cid = conn.execute("INSERT INTO campaigns (org_id, title, crisis_id, status, created_at) VALUES (?,?,?,'active',?)",
-                               (ong, f"Campanha: {c['title']}", c["id"], agora.isoformat())).lastrowid
+                               (ong, f"[TESTE] {c['title']}", c["id"], agora.isoformat())).lastrowid
             conn.execute("INSERT INTO campaign_volunteers (campaign_id, volunteer_id, status, added_at) VALUES (?,?,'selected',?)",
                          (cid, voluntaria, agora.isoformat()))
         conn.commit()
