@@ -20,12 +20,11 @@
   --acento: #b64400;
   --ok: #1f7a52;
   --erro: #9f3a12;
-  /* cor sólida de cada status, a mesma nos dois temas, em tom fechado para não cansar; `sobre` é a letra em cima dela.
-     Branco em todas com 4,5:1 ou mais, e os quatro tons se separam também para quem tem daltonismo */
-  --urgente: #812a39; --sobre-urgente: #ffffff;
-  --precisa: #a35f37; --sobre-precisa: #ffffff;
-  --tranquilo: #2e8178; --sobre-tranquilo: #ffffff;
-  --sobrando: #425490; --sobre-sobrando: #ffffff;
+  /* cor sólida de cada status, a mesma nos dois temas; `sobre` é a letra em cima dela, branca, com 4,5:1 ou mais */
+  --urgente: #c62828; --sobre-urgente: #ffffff;
+  --precisa: #b45309; --sobre-precisa: #ffffff;
+  --tranquilo: #15803d; --sobre-tranquilo: #ffffff;
+  --sobrando: #1d4ed8; --sobre-sobrando: #ffffff;
   --atencao: #7a4d00;
   --info: #1f4b8f;
   --sev1: #f58967; --sev2: #e26239; --sev3: #c34517; --sev4: #9d3106; --sev5: #742304;
@@ -517,17 +516,12 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .regional-pedido .selos { display: flex; flex-wrap: wrap; gap: 6px; }
 .selo.pedido-escalado, .selo.pedido-aguardando_saida { background: var(--sobrando); color: var(--sobre-sobrando); }
 /* faixa do gestor (ADR 0020): as saídas a confirmar e o que há para contar ou pedir */
-.avisos-gestor { display: grid; gap: 12px; margin-bottom: 16px; padding: 14px 16px; background: var(--sobrando); color: var(--sobre-sobrando); border-radius: var(--r-medio); }
+.avisos-gestor { display: grid; gap: 12px; margin-bottom: 16px; padding: 14px 16px; background: var(--cartao); border-radius: var(--r-medio); }
 .avisos-gestor ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .avisos-gestor li { display: grid; gap: 6px; }
 .avisos-gestor p { margin: 0; }
 .avisos-gestor :is(.botao, a) { min-height: 44px; }
-.avisos-gestor a { color: inherit; display: inline-flex; align-items: center; }
-.avisos-gestor :is(.dica, .erro-campo) { color: inherit; }
-/* em cima do azul, o botão principal inverte e os outros são uma sombra dele */
-.avisos-gestor .botao-primario { background: var(--sobre-sobrando); color: var(--sobrando); }
-.avisos-gestor :is(.botao-secundario, .botao-neutro) { background: color-mix(in srgb, var(--sobre-sobrando) 18%, transparent); color: inherit; }
-.avisos-gestor .regional-confirmar { border-top-color: color-mix(in srgb, var(--sobre-sobrando) 30%, transparent); }
+.avisos-gestor a { display: inline-flex; align-items: center; }
 .regional-mandar { display: grid; gap: 12px; border-top: 1px solid var(--linha-suave); padding-top: 10px; }
 .regional-mandar select, .regional-mandar input { min-height: 44px; }
 .regional-mandar :is(select, input):disabled { background: var(--linha-suave); color: var(--tinta-2); cursor: not-allowed; }
@@ -642,7 +636,7 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
   .abrigo { padding: 24px 22px; }
 }
 
-/* ---------- estoque (ADR 0019): a cor diz o status, sempre com o nome escrito ---------- */
+/* ---------- estoque (ADR 0019): o status vai sempre com o nome escrito ---------- */
 .estoque { display: grid; gap: 16px; }
 .estado { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: var(--r-pilula); font-size: 12px; font-weight: 600;
   white-space: nowrap; letter-spacing: 0; background: var(--cartao-2); color: var(--tinta-2); flex-shrink: 0; justify-self: start; }
@@ -658,14 +652,22 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .grupo-cartao { display: grid; align-content: start; gap: 6px; padding: 20px; border-radius: var(--r-card);
   text-decoration: none; min-width: 0; }
 .grupo-cartao:hover .grupo-nome { text-decoration: underline; text-underline-offset: 3px; }
-/* o status pinta o cartão do grupo inteiro e o topo do cartão do item; em cima da cor, o selo inverte */
-:is(.grupo-cartao, .item-cartao).urgente { --fundo: var(--urgente); --sobre: var(--sobre-urgente); }
-:is(.grupo-cartao, .item-cartao).precisa { --fundo: var(--precisa); --sobre: var(--sobre-precisa); }
-:is(.grupo-cartao, .item-cartao).ok { --fundo: var(--tranquilo); --sobre: var(--sobre-tranquilo); }
-:is(.grupo-cartao, .item-cartao).sobrando { --fundo: var(--sobrando); --sobre: var(--sobre-sobrando); }
-.grupo-cartao, .item-topo-botao { background: var(--fundo, var(--cartao)); color: var(--sobre, var(--tinta)); }
-:is(.grupo-cartao, .item-topo-botao) .estado { background: var(--sobre); color: var(--fundo); }
-:is(.grupo-cartao, .item-topo-botao) .item-meta { color: inherit; }
+/* a cor diz o tipo: a do grupo, ou a do próprio item (pictogramas.js). Ela enche só o cartão do grupo, que leva a outra
+   tela; no cartão do item, onde se conta e se pede, o fundo é neutro e ela fica no quadro do pictograma. A letra em cima da
+   cor é branca, com 4,5:1 ou mais. No cartão do grupo, o selo do Urgente inverte e os outros são uma sombra da cor */
+.cor-sustento { --fundo: #2e7d32; }
+.cor-profissionais, .cor-saude { --fundo: #c62828; }
+.cor-energia_mobilidade { --fundo: #c2410c; }
+.cor-estrutura_ativos { --fundo: #6d28d9; }
+.cor-agua { --fundo: #0b6bcb; }
+.cor-policia { --fundo: #1e40af; }
+.cor-veiculo { --fundo: #0f766e; }
+.cor-roupa { --fundo: #be185d; }
+.cor-ferramenta { --fundo: #b45309; }
+.grupo-cartao { background: var(--fundo); color: #ffffff; }
+.grupo-cartao .estado { background: color-mix(in srgb, var(--fundo) 72%, #000000); color: inherit; }
+.grupo-cartao .estado.urgente { background: #ffffff; color: var(--fundo); }
+.grupo-cartao .item-meta { color: inherit; }
 .grupo-nome { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .grupo-contar { font-size: 14px; font-weight: 600; }
 .pictogramas { display: flex; gap: 8px; margin-bottom: 6px; }
@@ -674,12 +676,13 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 .itens { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .item-cartao { border-radius: var(--r-medio); background: var(--cartao); min-width: 0; overflow: hidden; }
 .item-topo-botao { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 18px; align-content: center; width: 100%; padding: 18px 20px; border: 0;
-  font: inherit; text-align: left; cursor: pointer; }
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .item-topo-botao > * { grid-column: 2; }
-.item-topo-botao:focus-visible { outline-color: var(--sobre, var(--verde)); outline-offset: -5px; }
-.item-abaixo { display: grid; gap: 12px; padding: 16px 20px 18px; }
+.item-topo-botao:focus-visible { outline-offset: -5px; }
+.item-abaixo { display: grid; gap: 12px; padding: 0 20px 18px; }
 .item-abaixo:has(> .erro-campo:only-child:empty) { display: none; }
-.pictograma-item { grid-column: 1; grid-row: 1 / span 6; align-self: center; width: 72px; height: 72px; }
+.pictograma-item { grid-column: 1; grid-row: 1 / span 6; align-self: center; width: 72px; height: 72px; padding: 12px;
+  border-radius: var(--r-medio); background: var(--fundo); color: #ffffff; }
 .pictograma .cheio { fill: currentColor; stroke: none; opacity: .55; }
 .item-topo-botao:hover .item-titulo { text-decoration: underline; text-underline-offset: 3px; }
 .item-topo-botao .item-titulo { font-size: 18px; font-weight: 600; }
