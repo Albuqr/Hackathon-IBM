@@ -49,10 +49,21 @@ for (const [nome, viewport] of [["computador", COMPUTADOR], ["celular", CELULAR]
       assert.deepEqual(await baixos(page), []);
       await foto(page, `v-abrigo-${nome}-${tema}`);
       await ir("Mapa");
-      await page.waitForSelector(".marca-abrigo");
+      await page.waitForSelector(".leaflet-container .marca-abrigo");
+      const letras = await page.locator(".leaflet-container .marca-abrigo").allTextContents();
+      assert.ok(letras.includes("U") && letras.every((l) => "UPOS?".includes(l)), letras.join());
+      assert.ok(await page.locator(".leaflet-container .linha-envio.aguardando").count() > 0, "sem a linha do envio");
+      assert.ok(await semRolagemLateral(page), "o mapa rola de lado");
       await foto(page, `v-mapa-${nome}-${tema}`);
-      await page.locator(".marca-abrigo").first().click({ force: true });
+      await page.locator(".leaflet-container .marca-abrigo").first().focus();
+      await page.keyboard.press("Enter");  // pelo teclado: no celular um marcador pode ficar embaixo de outro
       await page.waitForURL("**/regional/abrigos/*");
+      await ir("Relatório");
+      await page.getByRole("heading", { name: "Na região" }).waitFor();
+      assert.match(await page.locator(".relatorio-regiao").textContent(), /\d+ de \d+ abrigos com item Urgente/);
+      assert.ok(await semRolagemLateral(page), "o relatório rola de lado");
+      assert.equal(await page.locator(".tabela-caixa").evaluate((n) => n.scrollWidth > n.clientWidth), false, "a tabela rola de lado");
+      await foto(page, `v-relatorio-${nome}-${tema}`);
       assert.deepEqual(page.erros, []);
     });
   }

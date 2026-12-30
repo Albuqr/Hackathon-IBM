@@ -1,4 +1,5 @@
-"""Relatório do Gestor Regional (sprint regional-lote-1, contrato B): contagens por lugar e totais, em JSON e em CSV.
+"""Relatório do Gestor Regional (sprint regional-lote-1, contrato B): o pior item de cada grupo por lugar, os totais e a
+linha da região, em JSON e em CSV.
 
 Tudo pela API (TestClient), na mesma `cena` dos pedidos: `regional` cobre Porto Alegre, `regional2` está confirmado e não
 cobre nada, e os abrigos `a` (origem) e `b` (destino) são de `gestor` e `gestor2`. O banco só é tocado para pôr a hora
@@ -12,6 +13,7 @@ import pytest
 from . import test_pedidos
 from .test_centros import admin, assumir, executar, novo_centro
 from .test_cobertura import aprovar_sensivel
+from .test_necessidades import pessoas
 from .test_pedidos import (
     CPF,
     DOADOR,
@@ -33,18 +35,17 @@ cena = test_pedidos.cena  # a mesma cena dos pedidos
 BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
 ROTA, ROTA_CSV = "/brasil/regional/relatorio", "/brasil/regional/relatorio.csv"
 CAMPOS_LUGAR = {"id", "tipo", "nome", "municipio", "uf", "ativo", "pessoas", "capacidade", "grupos", "pedidos"}
-CAMPOS_TOTAIS = {"pessoas", "capacidade", "grupos", "pedidos"}
+CAMPOS_TOTAIS = {"pessoas", "capacidade", "pedidos"}
 GRUPOS = ("sustento", "profissionais", "energia_mobilidade", "estrutura_ativos")
-NADA = {g: {"urgente": 0, "precisa": 0} for g in GRUPOS}
-SEM_PEDIDOS = {"abertos": 0, "a_caminho": 0, "recebidos": 0}
+ESTADOS = ("abertos", "escalados", "aguardando_saida", "a_caminho", "recebidos")
+SEM_PEDIDOS = dict.fromkeys(ESTADOS, 0)
 # O contrato não fixa as colunas do CSV: estas seguem os campos do JSON, com o nome do grupo como a tela mostra.
 CABECALHO = ["Tipo", "Nome", "Município", "UF", "Ativo", "Pessoas", "Capacidade",
-             "Sustento urgente", "Sustento precisa", "Profissionais urgente", "Profissionais precisa",
-             "Energia e Mobilidade urgente", "Energia e Mobilidade precisa",
-             "Estrutura e Ativos urgente", "Estrutura e Ativos precisa",
-             "Pedidos abertos", "Pedidos a caminho", "Pedidos recebidos"]
-COLUNAS_DOS_GRUPOS = {"sustento": "Sustento", "profissionais": "Profissionais",
-                      "energia_mobilidade": "Energia e Mobilidade", "estrutura_ativos": "Estrutura e Ativos"}
+             "Sustento status", "Sustento pior item", "Profissionais status", "Profissionais pior item",
+             "Energia e Mobilidade status", "Energia e Mobilidade pior item",
+             "Estrutura e Ativos status", "Estrutura e Ativos pior item",
+             "Pedidos abertos", "Pedidos escalados", "Pedidos aguardando saída", "Pedidos a caminho", "Pedidos recebidos"]
+STATUS = {None: "", "urgente": "Urgente", "precisa": "Precisa", "ok": "OK", "sobrando": "Sobrando"}
 NOME_SIGILOSO = "Casa Abrigo Sigilosa Fictícia"
 
 
@@ -73,6 +74,10 @@ def tabela(r) -> tuple[list[str], list[dict]]:
     cabecalho, *resto = linhas
     assert {len(x) for x in resto} == {len(cabecalho)}
     return cabecalho, [dict(zip(cabecalho, x)) for x in resto]
+
+
+def pedidos(**quantos) -> dict:
+    return {**SEM_PEDIDOS, **quantos}
 
 
 def por_nome(r: dict) -> dict:
@@ -127,14 +132,15 @@ def mundo(cena):
 
 
 # ── 1. o que o JSON devolve ────────────────────────────────────────────
-def test_resposta_tem_so_periodo_lugares_e_totais_com_a_lista_fechada_de_campos(mundo):
+def test_resposta_tem_so_periodo_lugares_totais_e_regiao_com_a_lista_fechada_de_campos(mundo):
     r = relatorio(mundo, mundo.reg)
-    assert set(r) == {"periodo", "lugares", "totais"}
+    assert set(r) == {"periodo", "lugares", "totais", "regiao"}
     assert set(r["periodo"]) == {"de", "ate"}
     assert [set(x) for x in r["lugares"]] == [CAMPOS_LUGAR] * 3
     assert {tuple(x["grupos"]) for x in r["lugares"]} == {GRUPOS}
-    assert {tuple(g) for x in r["lugares"] for g in x["grupos"].values()} == {("urgente", "precisa")}
-    assert {tuple(x["pedidos"]) for x in r["lugares"]} == {("abertos", "a_caminho", "recebidos")}
+    assert {tuple(g) for x in r["lugares"] for g in x["grupos"].values() if g} == {("status", "texto")}
+    assert {tuple(x["pedidos"]) for x in r["lugares"]} == {ESTADOS}
+    assert set(r["regiao"]) == {"abrigos", "urgentes", "pior"} and set(r["regiao"]["pior"]) == {"status", "texto", "abrigo"}
     assert set(r["totais"]) == CAMPOS_TOTAIS
 
 
@@ -156,43 +162,92 @@ def test_conta_pessoas_presentes_sem_quem_ja_saiu_e_a_capacidade_do_abrigo(mundo
     assert (lugares["Abrigo Destino Fictício"]["pessoas"], lugares["Abrigo Destino Fictício"]["capacidade"]) == (1, 50)
 
 
-def test_conta_itens_urgentes_e_que_precisa_por_grupo_sem_somar_quantidades(mundo):
+def test_cada_grupo_mostra_o_pior_item_por_escrito(mundo):
     c = mundo
     lugares = por_nome(relatorio(c, c.reg))
-    assert lugares["Abrigo Origem Fictício"]["grupos"] == NADA  # OK e Sobrando não contam
     assert lugares["Abrigo Destino Fictício"]["grupos"] == {
-        "sustento": {"urgente": 2, "precisa": 1},  # água (300 litros) e alimentos (100 kg) contam 1 cada; cesta básica
-        "profissionais": {"urgente": 1, "precisa": 0},
-        "energia_mobilidade": {"urgente": 0, "precisa": 1},
-        "estrutura_ativos": {"urgente": 0, "precisa": 1}}  # os colchões chegaram e a marca foi desfeita
+        "sustento": {"status": "urgente", "texto": "Água: pedido aberto"},
+        "profissionais": {"status": "urgente", "texto": "Equipe de saúde: pedido aberto"},
+        "energia_mobilidade": {"status": "precisa", "texto": "Gasolina: sem referência"},
+        "estrutura_ativos": {"status": "precisa", "texto": "Cobertores: pedido aberto"}}
+    origem = lugares["Abrigo Origem Fictício"]["grupos"]
+    assert (origem["profissionais"], origem["energia_mobilidade"]) == (None, None)
 
 
-def test_conta_pedidos_abertos_com_escalados_a_caminho_e_recebidos(mundo):
+def contar(c, uid, aid, nome_busca, quantidade):
+    r = c.cli.put(f"/brasil/abrigos/{aid}/estoque/{test_pedidos.item(c, nome_busca)}/contagem", json={"quantidade": quantidade},
+                  headers=como(uid))
+    assert r.status_code == 200, r.text
+
+
+def test_o_pior_do_grupo_e_o_de_pior_status_e_depois_o_que_cobre_menos(cena):
+    c = cena
+    pessoas(c, c.b, 10)
+    contar(c, c.gb, c.b, "alimentos", 5)
+    do_grupo = lambda: por_nome(relatorio(c, c.reg))["Abrigo Destino Fictício"]["grupos"]  # noqa: E731 -- lido várias vezes
+    assert do_grupo()["sustento"] == {"status": None, "texto": "Alimentos: sem referência"}
+    contar(c, c.gb, c.b, "agua", 300)
+    assert do_grupo()["sustento"] == {"status": "precisa", "texto": "Água: 1 dia"}
+    contar(c, c.gb, c.b, "cobertores", 9)
+    contar(c, c.gb, c.b, "colchoes", 8)
+    assert do_grupo()["estrutura_ativos"] == {"status": "precisa", "texto": "Colchões: 80%"}
+
+
+def test_a_agua_do_relatorio_nao_muda_com_a_saude_das_pessoas(cena):
+    """Só dias inteiros (ADR 0021): com o decimal daria para calcular quantas têm problema de saúde."""
+    c = cena
+    pessoas(c, c.b, 10)
+    contar(c, c.gb, c.b, "agua", 300)
+    antes = relatorio(c, c.reg)
+    pessoas(c, c.b, 1, '["saude"]')
+    depois = relatorio(c, c.reg)
+    assert por_nome(depois)["Abrigo Destino Fictício"]["grupos"] == por_nome(antes)["Abrigo Destino Fictício"]["grupos"]
+    assert depois["regiao"] == antes["regiao"]
+
+
+def test_a_linha_da_regiao_tem_o_pior_item_e_quantos_abrigos_estao_urgentes(mundo):
+    """Só os abrigos ativos: o centro não consome, e o inativo não tem ninguém para atender (P8)."""
+    c = mundo
+    assert relatorio(c, c.reg)["regiao"] == {
+        "abrigos": 2, "urgentes": 1, "pior": {"status": "urgente", "texto": "Água: pedido aberto", "abrigo": "Abrigo Destino Fictício"}}
+    executar(c, "UPDATE abrigos SET ativo=0 WHERE id=?", c.b)
+    assert relatorio(c, c.reg)["regiao"] == {"abrigos": 1, "urgentes": 0, "pior": None}
+
+
+def test_conta_os_pedidos_por_estado(mundo):
     c = mundo
     lugares = por_nome(relatorio(c, c.reg))
     assert lugares["Abrigo Origem Fictício"]["pedidos"] == SEM_PEDIDOS
-    assert lugares["Abrigo Destino Fictício"]["pedidos"] == {"abertos": 3, "a_caminho": 1, "recebidos": 1}  # água, cobertores escalado, equipe
-    assert lugares["Centro Fictício Norte"]["pedidos"] == {"abertos": 1, "a_caminho": 0, "recebidos": 0}
+    assert lugares["Abrigo Destino Fictício"]["pedidos"] == pedidos(abertos=2, escalados=1, a_caminho=1, recebidos=1)
+    assert lugares["Centro Fictício Norte"]["pedidos"] == pedidos(abertos=1)
 
 
-def test_centro_tem_pessoas_e_capacidade_nulas_mas_conta_itens_e_pedidos(mundo):
+def test_o_envio_que_aguarda_a_saida_nao_conta_como_a_caminho(cena):
+    c = cena
+    marcar(c, c.ga, c.a, "agua", "sobrando", 500)
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
+    assert enviar(c, c.reg, pid, 300, {"tipo": "abrigo", "abrigo_id": c.a}, sai=False).status_code == 200
+    assert relatorio(c, c.reg)["totais"]["pedidos"] == pedidos(aguardando_saida=1)
+
+
+def test_centro_tem_pessoas_e_capacidade_nulas_e_so_mostra_o_que_falta(mundo):
     centro = por_nome(relatorio(mundo, mundo.reg))["Centro Fictício Norte"]
     assert (centro["pessoas"], centro["capacidade"]) == (None, None)
-    assert centro["grupos"]["estrutura_ativos"] == {"urgente": 1, "precisa": 0}
+    assert centro["grupos"] == {**dict.fromkeys(GRUPOS), "estrutura_ativos": {"status": "urgente", "texto": "Ferramentas: pedido aberto"}}
 
 
-def test_totais_somam_pessoas_e_capacidade_so_dos_abrigos_e_itens_e_pedidos_de_todos_os_lugares(mundo):
+def test_totais_somam_pessoas_e_capacidade_so_dos_abrigos_e_pedidos_de_todos_os_lugares(mundo):
     assert relatorio(mundo, mundo.reg)["totais"] == {
         "pessoas": 3, "capacidade": 100,  # sem a capacidade 1 que o centro guarda
-        "grupos": {"sustento": {"urgente": 2, "precisa": 1}, "profissionais": {"urgente": 1, "precisa": 0},
-                   "energia_mobilidade": {"urgente": 0, "precisa": 1}, "estrutura_ativos": {"urgente": 1, "precisa": 1}},
-        "pedidos": {"abertos": 4, "a_caminho": 1, "recebidos": 1}}
+        "pedidos": pedidos(abertos=3, escalados=1, a_caminho=1, recebidos=1)}
 
 
 def test_sem_municipio_coberto_a_lista_vem_vazia_e_os_totais_zerados(cena):
     r = relatorio(cena, cena.reg2)
     assert r["lugares"] == []
-    assert r["totais"] == {"pessoas": 0, "capacidade": 0, "grupos": NADA, "pedidos": SEM_PEDIDOS}
+    assert r["totais"] == {"pessoas": 0, "capacidade": 0, "pedidos": SEM_PEDIDOS}
+    assert r["regiao"] == {"abrigos": 0, "urgentes": 0, "pior": None}
 
 
 # ── 2. quem aparece ────────────────────────────────────────────────────
@@ -202,11 +257,11 @@ def test_abrigo_assumido_por_outro_regional_sai_da_lista_e_dos_totais_so_para_o_
     assert assumir(c, c.reg2, c.b).status_code == 200
     do_primeiro = relatorio(c, c.reg)
     assert [x["nome"] for x in do_primeiro["lugares"]] == ["Abrigo Origem Fictício", "Centro Fictício Norte"]
-    assert do_primeiro["totais"] == {"pessoas": 2, "capacidade": 50, "grupos": {**NADA, "estrutura_ativos": {"urgente": 1, "precisa": 0}},
-                                     "pedidos": {"abertos": 1, "a_caminho": 0, "recebidos": 0}}
+    assert do_primeiro["totais"] == {"pessoas": 2, "capacidade": 50, "pedidos": pedidos(abertos=1)}
+    assert do_primeiro["regiao"] == {"abrigos": 1, "urgentes": 0, "pior": None}
     do_segundo = relatorio(c, c.reg2)
     assert [x["nome"] for x in do_segundo["lugares"]] == ["Abrigo Destino Fictício", "Abrigo Origem Fictício"]
-    assert do_segundo["totais"]["pessoas"] == 3 and do_segundo["totais"]["pedidos"] == {"abertos": 3, "a_caminho": 1, "recebidos": 1}
+    assert do_segundo["totais"]["pessoas"] == 3 and do_segundo["totais"]["pedidos"] == pedidos(abertos=2, escalados=1, a_caminho=1, recebidos=1)
 
 
 def test_abrigo_sensivel_so_entra_com_aprovacao_valida_e_sem_ela_nao_entra_nem_nos_totais(cena):
@@ -216,13 +271,13 @@ def test_abrigo_sensivel_so_entra_com_aprovacao_valida_e_sem_ela_nao_entra_nem_n
     marcar(c, c.ga, s, "agua", "urgente", 100)
     sem_aprovacao = pedir(c, ROTA, c.reg)
     assert NOME_SIGILOSO not in sem_aprovacao.text
-    assert sem_aprovacao.json()["totais"] == {"pessoas": 0, "capacidade": 100, "grupos": NADA, "pedidos": SEM_PEDIDOS}
+    assert sem_aprovacao.json()["totais"] == {"pessoas": 0, "capacidade": 100, "pedidos": SEM_PEDIDOS}
 
     aprovar_sensivel(c.cli, c.ids, c.reg, s)
     aprovado = relatorio(c, c.reg)
     assert por_nome(aprovado)[NOME_SIGILOSO]["pessoas"] == 1
-    assert aprovado["totais"] == {"pessoas": 1, "capacidade": 150, "grupos": {**NADA, "sustento": {"urgente": 1, "precisa": 0}},
-                                  "pedidos": {"abertos": 1, "a_caminho": 0, "recebidos": 0}}
+    assert aprovado["totais"] == {"pessoas": 1, "capacidade": 150, "pedidos": pedidos(abertos=1)}
+    assert aprovado["regiao"]["urgentes"] == 1 and sem_aprovacao.json()["regiao"]["urgentes"] == 0
 
     assert c.cli.post(f"/brasil/admin/sensiveis/{c.reg}/{s}/revogar", headers=como(admin(c))).status_code == 200
     assert NOME_SIGILOSO not in pedir(c, ROTA, c.reg).text
@@ -301,7 +356,7 @@ def test_recebido_cai_no_dia_do_horario_de_brasilia_e_os_dois_extremos_entram(re
 def test_abertos_e_a_caminho_sao_de_agora_e_nao_mudam_com_o_periodo(mundo):
     c = mundo
     antigo = por_nome(relatorio(c, c.reg, de="2020-01-01", ate="2020-01-31"))["Abrigo Destino Fictício"]["pedidos"]
-    assert antigo == {"abertos": 3, "a_caminho": 1, "recebidos": 0}
+    assert antigo == pedidos(abertos=2, escalados=1, a_caminho=1)
 
 
 @pytest.mark.parametrize("params", [
@@ -339,30 +394,25 @@ def test_csv_comeca_com_bom_utf8_e_separa_as_colunas_por_ponto_e_virgula(mundo):
     assert conteudo[3:].decode("utf-8").splitlines()[0] == ";".join(CABECALHO)
 
 
-def test_csv_tem_o_cabecalho_uma_linha_por_lugar_e_a_linha_de_total_no_fim(mundo):
+def test_csv_tem_o_cabecalho_uma_linha_por_lugar_a_de_total_e_a_da_regiao(mundo):
     cabecalho, linhas = tabela(baixar(mundo, mundo.reg))
     assert cabecalho == CABECALHO
-    assert [x["Nome"] for x in linhas] == ["Abrigo Destino Fictício", "Abrigo Origem Fictício", "Centro Fictício Norte", "Total"]
-    assert (linhas[-1]["Pessoas"], linhas[-1]["Capacidade"]) == ("3", "100")
+    assert [x["Nome"] for x in linhas] == ["Abrigo Destino Fictício", "Abrigo Origem Fictício", "Centro Fictício Norte", "Total",
+                                           "Região: 1 de 2 abrigos com item Urgente. Pior item: Água: pedido aberto (Abrigo Destino Fictício)"]
+    assert (linhas[-2]["Pessoas"], linhas[-2]["Capacidade"]) == ("3", "100")
 
 
-def test_csv_traz_os_mesmos_numeros_do_json_e_deixa_vazio_o_que_o_centro_nao_tem(mundo):
+def test_csv_traz_o_mesmo_que_o_json_e_deixa_vazio_o_que_o_centro_nao_tem(mundo):
     c = mundo
     json = relatorio(c, c.reg)
     _, linhas = tabela(baixar(c, c.reg))
 
-    def numeros(x: dict) -> list[str]:
-        return [x["Pessoas"], x["Capacidade"]] + [x[f"{nome} {s}"] for g, nome in COLUNAS_DOS_GRUPOS.items()
-                                                  for s in ("urgente", "precisa")] + [x["Pedidos abertos"], x["Pedidos a caminho"], x["Pedidos recebidos"]]
-
-    def vazio(v) -> str:
-        return "" if v is None else str(v)
-
     def esperado(x: dict) -> list[str]:
-        return [vazio(x["pessoas"]), vazio(x["capacidade"])] + [str(x["grupos"][g][s]) for g in GRUPOS for s in ("urgente", "precisa")] + [
-            str(x["pedidos"]["abertos"]), str(x["pedidos"]["a_caminho"]), str(x["pedidos"]["recebidos"])]
+        numeros = ["" if x[k] is None else str(x[k]) for k in ("pessoas", "capacidade")]
+        piores = [x.get("grupos", {}).get(g) or {"status": None, "texto": ""} for g in GRUPOS]
+        return numeros + [v for p in piores for v in (STATUS[p["status"]], p["texto"])] + [str(x["pedidos"][e]) for e in ESTADOS]
 
-    assert [numeros(x) for x in linhas] == [esperado(x) for x in json["lugares"]] + [esperado(json["totais"])]
+    assert [[x[k] for k in CABECALHO[5:]] for x in linhas[:-1]] == [esperado(x) for x in json["lugares"]] + [esperado(json["totais"])]
     centro = linhas[2]
     assert (centro["Pessoas"], centro["Capacidade"]) == ("", "")
 
@@ -373,7 +423,8 @@ def test_csv_tem_as_mesmas_regras_de_quem_aparece_e_de_periodo_invalido_do_json(
     cobrir(c.cli, c.reg2, POA)
     assert assumir(c, c.reg2, c.b).status_code == 200  # do outro Regional agora
     _, linhas = tabela(baixar(c, c.reg))
-    assert [x["Nome"] for x in linhas] == ["Abrigo Origem Fictício", "Centro Fictício Norte", "Total"]
+    assert [x["Nome"] for x in linhas] == ["Abrigo Origem Fictício", "Centro Fictício Norte", "Total",
+                                           "Região: 0 de 1 abrigos com item Urgente. Pior item: nenhum em falta"]
     assert pedir(c, ROTA_CSV, c.reg, de="2026-12-10", ate="2026-12-09").status_code == 422
 
 

@@ -60,10 +60,19 @@ def test_a_pagina_e_uma_lista_fechada_e_nao_muda_com_a_saude_das_pessoas(c):
     assert set(antes["itens"][0]) == {"id", "nome", "grupo", "unidade", "tipo_item", "status", "contado_em", "precisa_contar",
                                       "pedida", "cobertura", "estoque"}
     assert set(antes) == {"id", "nome", "endereco", "lat", "lon", "municipio_ibge", "municipio", "uf", "ativo", "necessidades", "sobras",
-                          "visao", "capacidade", "presentes", "tipo", "sensivel", "verificado", "verificado_em", "itens"}
+                          "visao", "capacidade", "presentes", "tipo", "sensivel", "verificado", "verificado_em", "status", "itens"}
     pessoas(c, c.b, 1, '["saude"]')
     com_saude = pagina(c, c.b).json()
     assert com_saude["itens"] == antes["itens"] and com_saude["presentes"] == 11
+
+
+def test_o_status_do_abrigo_no_mapa_e_o_do_pior_item(c):
+    assert pagina(c, c.b).json()["status"] is None
+    pessoas(c, c.b, 10)
+    contar(c, c.gb, c.b, "agua", 5000)
+    assert pagina(c, c.b).json()["status"] == "sobrando"
+    contar(c, c.gb, c.b, "colchoes", 8)
+    assert pagina(c, c.b).json()["status"] == "precisa"
 
 
 def test_fora_da_visao_centro_e_inexistente_dao_o_mesmo_404(c):

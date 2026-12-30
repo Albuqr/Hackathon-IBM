@@ -22,6 +22,7 @@ O Regional via os pedidos por abrigo e procurava sozinho quem tinha sobra. Com m
 - **Sem contagem:** os abrigos ativos com contagem vencida, e todos os que ainda não têm gestor. Só nesses casos o Regional conta, e a contagem fica no nome dele. Abrigo inativo não entra.
 - **Pedir pelo abrigo:** o Regional pede onde não há gestor, ou o item que um Regional contou por último. Quando o gestor conta de novo ou marca "Não usamos", isso volta a ser só dele.
 - **Página do abrigo** em `GET /regional/abrigos/{id}`, só leitura: o status de cada item, o que foi pedido, a contagem e quanto cobre. Na água, onde o consumo muda com a saúde das pessoas, vão só dias inteiros, até "mais de 7 dias", e o estoque não vai. Nos outros itens vão o número exato e o estoque.
+- **Mapa e relatório.** No mapa, a cor e a letra do abrigo são do pior item dele, e a linha de um envio só aparece quando o Regional vê as duas pontas. No relatório e no CSV vai o pior item de cada grupo, com a mesma regra de escrita da página do abrigo. A linha da região é o pior item e quantos abrigos ativos têm item Urgente: uma média esconderia o abrigo sem água.
 
 ## Consequences
 - O corpo de `enviar` mudou: antes era um envio, agora é uma lista. A tela e a API sobem juntas.

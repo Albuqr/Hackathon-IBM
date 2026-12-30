@@ -230,7 +230,7 @@ def resumo(conn, a: dict, v: dict, rid: int, itens: list[dict]) -> dict:
     """Lista fechada de campos do abrigo para o Regional: contagem de pessoas, nunca nomes."""
     return {**resumo_centro(a, v, rid, itens), "capacidade": a["capacidade"], "presentes": contar_presentes(conn, a["id"]),
             "tipo": a["tipo"], "sensivel": bool(a["sensivel"]), "verificado": bool(a["verificado"]),
-            "verificado_em": a["verificado_em"]}
+            "verificado_em": a["verificado_em"], "status": cartoes.pior_status(itens)}
 
 
 def item_do_abrigo(c: dict) -> dict:
