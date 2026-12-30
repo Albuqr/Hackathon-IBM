@@ -18,6 +18,7 @@ import socket
 import ssl
 import threading
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from urllib.parse import quote, urljoin, urlsplit
@@ -113,14 +114,19 @@ def baixar(url: str) -> bytes:
             if r.status != 200:
                 raise FonteInvalida(explicar(f"{r.status} Error"))
             corpo = b""
+            grande = FonteInvalida("O arquivo é grande demais (mais de 5 MB).")
             while bloco := r.read1(65536):
                 corpo += bloco
                 if len(corpo) > MAXIMO_BYTES:
-                    raise FonteInvalida("O arquivo é grande demais (mais de 5 MB).")
+                    raise grande
             if time.monotonic() > fim:  # cortado no meio: o que chegou não serve
                 raise FonteInvalida(demorou)
+            if corpo.startswith(b"\x1f\x8b"):  # gzip mesmo sem ter sido pedido (o G1 às vezes manda); o limite vale depois de abrir
+                corpo = zlib.decompressobj(31).decompress(corpo, MAXIMO_BYTES + 1)
+                if len(corpo) > MAXIMO_BYTES:
+                    raise grande
             return corpo
-        except (TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
+        except (TimeoutError, OSError, http.client.HTTPException, ValueError, zlib.error) as e:
             if isinstance(e, FonteInvalida):
                 raise
             raise FonteInvalida(demorou if time.monotonic() > fim else explicar(str(e)))

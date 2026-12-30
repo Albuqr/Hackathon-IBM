@@ -1,5 +1,6 @@
 """Fontes de dados na tela do admin (ADR 0028): monitorar, testar, pausar, acrescentar e remover. Sem rede: `baixar` é trocado,
 e os testes dele trocam o DNS e a conexão."""
+import gzip
 import json
 import socket
 import threading
@@ -286,6 +287,14 @@ def test_redirecionamento_confere_o_destino_e_o_tamanho_tem_limite(monkeypatch):
         fontes.baixar("https://fora.exemplo.com/a")
     respostas[:] = [Resposta(302, local="/a") for _ in range(4)]
     with pytest.raises(fontes.FonteInvalida, match="redireciona"):
+        fontes.baixar("https://fora.exemplo.com/a")
+    respostas[:] = [Resposta(200, gzip.compress(b"<rss/>"))]
+    assert fontes.baixar("https://fora.exemplo.com/a") == b"<rss/>"
+    respostas[:] = [Resposta(200, b"\x1f\x8bquebrado")]
+    with pytest.raises(fontes.FonteInvalida, match="leitura falhou"):
+        fontes.baixar("https://fora.exemplo.com/a")
+    respostas[:] = [Resposta(200, gzip.compress(b"x" * (fontes.MAXIMO_BYTES + 1)))]
+    with pytest.raises(fontes.FonteInvalida, match="grande demais"):
         fontes.baixar("https://fora.exemplo.com/a")
     respostas[:] = [Resposta(200, b"x" * (fontes.MAXIMO_BYTES + 1))]
     with pytest.raises(fontes.FonteInvalida, match="grande demais"):
