@@ -22,6 +22,10 @@ def test_coleta_usgs_e_gdacs_rss_reais(app_db, rede_gravada):
     assert all(e["crisis_type"] in TIPOS_CRISE for e in ev)
 
 
+def test_coleta_so_traz_evento_de_fonte_real(app_db, rede_gravada):
+    assert {e["source"] for e in app_db._coletar_eventos()} == {"usgs", "gdacs"}  # EONET e GDELT falham sem rede
+
+
 def test_fallback_grava_sem_duplicar(app_db, rede_gravada):
     r = app_db._ingest_fallback()
     linhas = app_db.linhas()

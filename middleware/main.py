@@ -487,7 +487,7 @@ def _data_rfc822(texto) -> dict:
 
 
 def _coletar_eventos():
-    """Coleta direta (USGS, EONET, GDACS RSS, GDELT e conflitos fixos). Só busca e normaliza: não grava."""
+    """Coleta direta (USGS, EONET, GDACS RSS e GDELT). Só busca e normaliza: não grava."""
     import defusedxml.ElementTree as ET
     import re as _re
     events = []
@@ -687,29 +687,6 @@ def _coletar_eventos():
     except Exception as e:
         print(f"GDELT Events error: {e}")
 
-    # 5. Hardcoded fallback — major known active conflicts always present
-    _FALLBACK = [
-        ("fallback-gaza",    "Conflito armado ativo — Gaza/Israel",          "Palestina", 31.35, 34.30, 5),
-        ("fallback-ukraine", "Guerra Rússia-Ucrânia — frente leste",         "Ucrânia",   48.50, 37.50, 5),
-        ("fallback-sudan",   "Guerra civil — Sudão (RSF vs Exército)",        "Sudão",     15.55, 32.53, 5),
-        ("fallback-myanmar", "Conflito armado — Myanmar",                     "Myanmar",   21.00, 96.00, 4),
-        ("fallback-yemen",   "Guerra civil e ataques Houthi — Iêmen",         "Iêmen",     15.35, 44.20, 4),
-        ("fallback-drc",     "Conflito M23/FARDC — Leste do Congo",           "Congo",     -1.67, 29.22, 4),
-        ("fallback-haiti",   "Violência de gangues — Porto Príncipe",         "Haiti",     18.54,-72.34, 4),
-        ("fallback-lebanon", "Tensão militar — fronteira Líbano-Israel",      "Líbano",    33.30, 35.50, 4),
-        ("fallback-iran",    "Tensão regional e atividade militar — Irã",     "Irã",       32.00, 53.00, 3),
-    ]
-    existing_ids = {e["id"] for e in events}
-    for fid, ftitle, fcountry, flat, flon, fsev in _FALLBACK:
-        if fid not in existing_ids:
-            events.append({
-                "id": fid, "title": ftitle, "country": fcountry,
-                "country_iso3": "UNK", "lat": flat, "lon": flon,
-                "severity": fsev, "urgency": "immediate" if fsev >= 4 else "24h",
-                "crisis_type": "conflict", "source": "fallback",
-                "people_affected": 0,
-            })
-    print(f"Fallback conflicts: {len(_FALLBACK)} adicionados")
     return events
 
 

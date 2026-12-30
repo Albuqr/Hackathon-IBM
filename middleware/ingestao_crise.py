@@ -1,6 +1,6 @@
 """Ciclo de ingestão do /ingest sem watsonx: coleta -> classificação (LLM) -> gravação (Python).
 
-- A coleta é a mesma do _ingest_fallback (USGS, EONET, GDACS RSS, GDELT, conflitos fixos).
+- A coleta é a mesma do _ingest_fallback (USGS, EONET, GDACS RSS, GDELT).
 - O LLM só classifica (classificacao.classificar_evento); quem grava é gravacao.gravar_eventos.
 - Eventos repetidos na coleta (mesmo id) são classificados e gravados uma vez; eventos cujo id já existe
   no banco não são reclassificados nem sobrescritos (INSERT-only), o que também poupa o teto diário de LLM.

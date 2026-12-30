@@ -8,6 +8,8 @@ services:
     volumes:
       - ./data:/app/data
     env_file: .env
+    environment:
+      - BRASIL_INGESTAO_AUTO_MIN=30  # vale mais que o .env: em produção a coleta das fontes fica sempre ligada
     networks:
       - crisis-net
       - easypanel-hktn2k26
