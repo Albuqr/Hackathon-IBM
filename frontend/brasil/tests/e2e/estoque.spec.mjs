@@ -66,6 +66,19 @@ test("quatro cartões na entrada, sem busca, no celular e no computador, claro e
   }
 });
 
+test("o Voltar do topo sai do grupo para o estoque, e só do estoque para os abrigos", async () => {
+  const page = await entrar("gestor");
+  await abrirEstoque(page, "Ginásio da Escola Estadual Fictícia");
+  await page.click('.grupo-cartao[href="#sustento"]');
+  await page.locator(".voltar", { hasText: "‹ Estoque" }).click();
+  await page.waitForSelector(".grupo-cartao");
+  assert.match(page.url(), /\/estoque#?$/);
+  await page.locator(".voltar", { hasText: "‹ Meus abrigos" }).click();
+  await page.waitForURL(/\/brasil\/abrigo$/);
+  assert.deepEqual(page.erros, []);
+  await page.context().close();
+});
+
 test("contar a água calcula os dias, e o pedido sai em um toque", async () => {
   const page = await entrar("gestor");
   await abrirEstoque(page, "Ginásio da Escola Estadual Fictícia");
