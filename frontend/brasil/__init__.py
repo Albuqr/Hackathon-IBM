@@ -397,6 +397,15 @@ def regional():
     return render_template("brasil/regional_painel.html", eu=eu, painel=painel if st == 200 else None, erro=erro)
 
 
+@bp.route("/regional/necessidades")
+@exige_login("gestor_regional")
+def regional_necessidades():
+    """O que falta nos lugares que o Regional vê, com as origens sugeridas (ADR 0021). Pendente volta para o próprio status."""
+    if not _regional_confirmado():
+        return redirect(url_for("brasil.regional"))
+    return render_template("brasil/regional_necessidades.html")
+
+
 def _periodo_pedido() -> dict:
     return {k: v for k in ("de", "ate") if (v := request.args.get(k, "")[:10])}
 
