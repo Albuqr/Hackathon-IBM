@@ -18,3 +18,9 @@
 - **Abrigo criado / abrigo trazido**: `criado` nasceu pela ONG e não sai dela; `trazido` já existia e entrou com o aceite do gestor, que continua o gestor e pode sair da ONG; a gestão dele nunca passa à ONG.
 - **Sem gestor**: abrigo da ONG cujo `gestor_id` é a própria ONG. Aparece em destaque para ela e nenhuma conta de gestor chega a ele.
 - **Convite de gestão / convite de entrada**: código de uso único, guardado só em hash, que a ONG entrega ao gestor. Gestão passa o abrigo da ONG a um gestor; entrada traz um abrigo que o gestor já tem para a ONG.
+- **Item**: algo que um abrigo pode ter ou pedir. O tipo diz a conta: gasta por dia (água), um tanto por pessoa (colchão) ou só pedido (equipe, veículo).
+- **Status do item**: Urgente, Precisa, OK ou Sobrando. Vem do cálculo ou da marca do gestor (ADR 0019).
+- **Taxa**: quanto cada pessoa gasta por dia, ou precisa ter, de um item. Sem ela, o item fica "sem referência" e o gestor marca o status.
+- **Aguardando saída**: envio que a origem ainda não confirmou com "Saiu". Vence no prazo e volta a ser pedido (ADR 0020).
+- **Item novo**: criado por um gestor; vale só no abrigo dele até um Regional aprovar ou juntar (ADR 0022).
+- **Item juntado**: item que passou o estoque e os pedidos para outro. Fica guardado, apontando para o que ficou.
