@@ -102,16 +102,19 @@ def pedido(c, gestor, aid, nome_busca, estado) -> dict:
 
 def enviar(c, regional, pid, quantidade, fonte, sai=True):
     """O Regional manda. Quando a origem é um abrigo, o gestor dele já confirma "Saiu" (ADR 0020), e o envio fica a caminho;
-    com `sai=False`, ele ainda aguarda a saída."""
-    r = c.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"quantidade": quantidade, "fonte": fonte},
+    com `sai=False`, ele ainda aguarda a saída. A resposta certa vem com o envio no lugar da lista de um só."""
+    r = c.cli.post(f"/brasil/regional/pedidos/{pid}/enviar", json={"envios": [{"quantidade": quantidade, "fonte": fonte}]},
                    headers=como(regional))
-    if sai and r.status_code == 200 and fonte["tipo"] == "abrigo":
+    if r.status_code != 200:
+        return r
+    [envio] = r.json()
+    if sai and fonte["tipo"] == "abrigo":
         conn = db.conectar(c.rotas.CFG)
         dono = conn.execute("SELECT gestor_id FROM abrigos WHERE id=?", (fonte["abrigo_id"],)).fetchone()[0]
         conn.close()
-        saida = c.cli.post(f"/brasil/abrigos/{fonte['abrigo_id']}/saidas/{r.json()['id']}/saiu", headers=como(dono))
+        saida = c.cli.post(f"/brasil/abrigos/{fonte['abrigo_id']}/saidas/{envio['id']}/saiu", headers=como(dono))
         assert saida.status_code == 200, saida.text
-    return r
+    return SimpleNamespace(status_code=200, text=r.text, json=lambda: envio)
 
 
 def escalar(c, regional, pid):
@@ -480,7 +483,7 @@ def test_regional_fora_da_visao_recebe_404_igual_ao_de_pedido_inexistente(cena):
     cobrir(c.cli, c.reg2, CANOAS)
     agua_urgente_no_destino(c, 300)
     pid = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
-    for rota, corpo in (("enviar", {"quantidade": 100, "fonte": DOADOR}), ("escalar", None)):
+    for rota, corpo in (("enviar", {"envios": [{"quantidade": 100, "fonte": DOADOR}]}), ("escalar", None)):
         fora = c.cli.post(f"/brasil/regional/pedidos/{pid}/{rota}", json=corpo, headers=como(c.reg2))
         nada = c.cli.post(f"/brasil/regional/pedidos/999999/{rota}", json=corpo, headers=como(c.reg2))
         assert fora.status_code == 404, rota
@@ -515,7 +518,7 @@ def test_lista_do_regional_traz_aberto_escalado_e_a_caminho_mas_nao_recebido_nem
 
 
 ROTAS_DO_REGIONAL = [("GET", "/brasil/regional/pedidos", None),
-                     ("POST", "/brasil/regional/pedidos/{p}/enviar", {"quantidade": 100, "fonte": DOADOR}),
+                     ("POST", "/brasil/regional/pedidos/{p}/enviar", {"envios": [{"quantidade": 100, "fonte": DOADOR}]}),
                      ("POST", "/brasil/regional/pedidos/{p}/escalar", None)]
 
 
@@ -552,7 +555,7 @@ def test_dois_regionais_enviando_ao_mesmo_tempo_so_um_envio_vale(cena, nome_busc
             cliente = TestClient(c.cli.app)  # um cliente (e uma conexão com o banco por pedido) para cada thread
             barreira.wait(timeout=10)
             r = cliente.post(f"/brasil/regional/pedidos/{pid}/enviar",
-                             json={"quantidade": 200, "fonte": de_abrigo(c.a)}, headers=como(quem))
+                             json={"envios": [{"quantidade": 200, "fonte": de_abrigo(c.a)}]}, headers=como(quem))
             respostas[quem] = r.status_code
         except Exception as e:  # a thread não pode morrer calada: a causa vai para `erros`, conferido abaixo
             erros.append(repr(e))
