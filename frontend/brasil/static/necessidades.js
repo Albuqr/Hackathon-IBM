@@ -1,7 +1,7 @@
 // Dash Brasil — Necessidades do Regional (ADR 0021): o que falta, do pior para o menos grave, com a origem sugerida; os
 // envios em curso; e os abrigos sem contagem. A ordem e a sugestão vêm da API. Tocar numa linha abre a gaveta, com um envio
 // por origem e um só "Mandar"; com ela aberta, a atualização de cada minuto espera.
-import { el, acao, avisar, toast, data, icone, iconeEstado, comConfirmacao, comUnidade } from "./cliente.js";
+import { el, acao, avisar, toast, data, icone, iconeEstado, comConfirmacao, comUnidade, instante } from "./cliente.js";
 import { ESTADO, ate, textoPedido, avisoMudou, textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { nivel, soPedido } from "./itens.js";
 import { pictogramaDoItem, corDoItem } from "./pictogramas.js";
@@ -22,7 +22,7 @@ export function textoOrigens(n) {
 }
 
 export function textoEspera(criadoEm, agora = Date.now()) {
-  const min = Math.max(0, Math.floor((agora - new Date(criadoEm).getTime()) / 60_000));
+  const min = Math.max(0, Math.floor((agora - instante(criadoEm).getTime()) / 60_000));
   if (min < 60) return `${min} min`;
   if (min < 48 * 60) return `${Math.floor(min / 60)} h`;
   return `${Math.floor(min / 1440)} dias`;
@@ -131,7 +131,7 @@ function painelMandar(n, { aviso, fechar, feito, mudou }) {
     }
     const textoErro = linhas.length ? falta?.texto ?? "" : "";
     if (erro.textContent !== textoErro) erro.textContent = textoErro;
-    const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra < 0 ? ""
+    const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra !== 0 ? ""  // passou, ou o campo está vazio
       : `O pedido fica completo.${linhas.some((l) => l.fonte.tipo !== "doador") ? " Para usar um doador, diminua a quantidade." : ""}`;
     doador.hidden = sobra <= 0;  // sem o que falta mandar, não há o que pedir ao doador
     if (resta.textContent !== textoResta) resta.textContent = textoResta;

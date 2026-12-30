@@ -164,7 +164,8 @@ const etapaConvidar = {
     if (!O.convPronto) { O.conv = new Set(preSelecionar(O.ranking, O.meta)); O.extras.clear(); O.convPronto = true; }
     const resumo = el("div", { class: "cobertura" });
     const lista = el("ul", { class: "lista" });
-    const b = continuar("Continuar", () => O.conv.size > 0);
+    const podeSeguir = () => O.conv.size > 0 || !O.ranking.length;  // sem ninguém compatível, dá para publicar e convidar depois
+    const b = continuar("Continuar", podeSeguir);
     const pessoas = () => [...O.ranking, ...O.extras.values()].filter((p) => O.conv.has(p.volunteer_id));
     function pintarResumo() {
       const cob = cobertura(O.hab, pessoas());
@@ -175,7 +176,7 @@ const etapaConvidar = {
           el("div", { class: "barra" }, [el("i", { style: `width:${Math.min(100, (x.pessoas / Math.max(1, O.conv.size)) * 100)}%` })]),
           el("b", { texto: x.pessoas ? `${x.pessoas} ${x.pessoas === 1 ? "pessoa" : "pessoas"}` : "ninguém" })])),
         O.ranking.length < O.meta ? el("p", { class: "dica", texto: `Só ${O.ranking.length} voluntários compatíveis no raio da crise. Depois de publicar, a página da campanha avisa quando aparecer mais gente.` }) : null].filter(Boolean));
-      b.disabled = !O.conv.size;
+      b.disabled = !podeSeguir();
     }
     function linha(m) {
       return el("label", { class: "item" }, [

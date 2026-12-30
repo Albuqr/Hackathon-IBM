@@ -49,6 +49,10 @@
   {% elif br_role == 'org' %}
     <p class="dica">Anel verde: crise com campanha sua.</p>
     <a class="botao botao-primario" href="{{ url_for('brasil.ong') }}">O que precisa de você</a>
+  {% elif br_role == 'gestor_regional' %}
+    <a class="botao botao-primario" href="{{ url_for('brasil.regional') }}">Ver necessidades</a>
+  {% elif br_role == 'gestor_abrigo' %}
+    <a class="botao botao-primario" href="{{ url_for('brasil.abrigo') }}">Abrir meu abrigo</a>
   {% else %}
     <a class="botao botao-primario" href="{{ url_for('brasil.perfil') }}">Meu próximo passo</a>
   {% endif %}

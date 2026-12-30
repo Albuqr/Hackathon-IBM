@@ -14,7 +14,6 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 const ESCOLHER = PAPEL === "org" && new URLSearchParams(location.search).get("escolher") === "1";
 
 let CORES = {};
-const corSev = (s) => CORES.sev[nivel(s) - 1];
 const corTipo = (tipo) => CORES.tipo[grupoDe(tipo)];
 
 let estado = lerFiltros(location.search);
@@ -288,7 +287,7 @@ function conteudo(c) {
   const msg = el("p", { class: "aviso", role: "status", hidden: true });
   const caixa = el("div", { class: "pop", "data-crise": c.id }, [
     el("div", { class: "pop-topo" }, [
-      el("span", { class: `sev s${nivel(c.severity)}`, style: `background:${corSev(c.severity)}`, texto: String(nivel(c.severity)) }),
+      el("span", { class: `sev s${nivel(c.severity)}`, style: `background:var(--sev${nivel(c.severity)})`, texto: String(nivel(c.severity)) }),
       el("span", { class: "pop-titulo", texto: c.title }),
     ]),
     el("div", { class: "pop-meta" }, [

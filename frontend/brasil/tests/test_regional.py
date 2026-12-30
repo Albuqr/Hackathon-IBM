@@ -24,7 +24,8 @@ def test_regional_confirmado_ve_o_mapa_de_crises_so_para_ler(front, logar):
     logar(cli, "gestor_regional", uid=21)
     api.respostas[("GET", "/regional/eu")] = (200, {"status": "confirmado", "orgao": "Defesa Civil Fictícia"})
     assert URL_MAPA in cli.get("/brasil/regional/necessidades").get_data(as_text=True)  # o menu passa a ter o Mapa de crises
-    assert cli.get("/brasil/mapa").status_code == 200
+    mapa = cli.get("/brasil/mapa")
+    assert mapa.status_code == 200 and "/brasil/perfil" not in mapa.get_data(as_text=True)  # o perfil não abre para o Regional
     api.respostas[("GET", "/crises")] = (200, [])
     assert cli.post("/brasil/acao/crises", json={}).status_code == 200
     assert cli.get("/brasil/previsoes").status_code == 403

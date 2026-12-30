@@ -114,7 +114,7 @@ export function iniciarPessoas({ abrigo, msg }) {
   function fechar() { caixa.hidden = true; caixa.replaceChildren(); acoesTopo.hidden = false; abrir.focus(); }
 
   const etapaQuem = {
-    nome: "Quem chegou", pergunta: "Quem chegou?", ajuda: "Uma pessoa, ou todas as que chegaram juntas (família, grupo).",
+    nome: "Quem chegou", pergunta: "Quem chegou?", ajuda: "Uma pessoa, ou todas as que chegaram juntas (família, grupo). O nome e o nome da mãe são obrigatórios.",
     resumo: () => P.map(nomeDe).join(", "),
     corpo(c, ok) {
       const valida = (p) => p.nome.trim() && p.nome_mae.trim() && [0, 11].includes(digitos(p.cpf).length);
