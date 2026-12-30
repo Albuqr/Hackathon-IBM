@@ -48,11 +48,15 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   const linkTaxas = (texto, attrs = {}) => el("a", { class: "texto-link pequeno seta", href: `/brasil/abrigo/${abrigo.id}/taxas`, texto, ...attrs });
   const grupoAtual = () => grupos.find((g) => `#${g.id}` === location.hash);
 
+  const volta = document.querySelector(".voltar"), fora = { texto: volta.textContent, href: volta.getAttribute("href") };
   let mexeu = false;  // há algo digitado que um novo desenho apagaria
   raiz.addEventListener("input", () => { mexeu = true; });
   function desenhar() {
     mexeu = false;
     const g = grupoAtual();
+    // dentro do grupo, o Voltar do topo leva ao estoque, não para fora dele
+    volta.textContent = g ? "‹ Estoque" : fora.texto;
+    volta.setAttribute("href", g ? "#" : fora.href);
     raiz.replaceChildren(...(g ? telaDoGrupo(g) : [cartoesDosGrupos(), centro ? null : acoes(linkTaxas("Taxas e margem")), aCaminho(), oQueSaiu()].filter(Boolean)));
   }
   // O foco vai para o título da tela nova: o leitor de tela diz onde a pessoa está, e a página volta ao topo.
@@ -178,7 +182,6 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const novo = el("section", { class: "secao", hidden: true });
     const outro = botao("Outro item", "botao-secundario", { onclick: () => { outro.hidden = true; abrirNovo(novo, g, outro); } });
     return [
-      el("p", {}, [el("a", { class: "voltar", href: "#", texto: "‹ Todos os grupos" })]),
       el("h2", { tabindex: "-1", class: "grupo-titulo", texto: g.nome }),
       el("ul", { class: "itens" }, ordenarItens(itens.filter((x) => x.usa)).map(cartao)),
       acoes(outro), novo,

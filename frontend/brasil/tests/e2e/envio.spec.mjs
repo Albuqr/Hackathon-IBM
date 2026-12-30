@@ -93,7 +93,7 @@ test("a origem confirma \"Saiu\": a faixa some e o envio entra em \"O que saiu\"
   await toast(page, "Saída confirmada");
   assert.equal(await page.getByText(/^Confirme a saída/).count(), 0);
   assert.equal(await page.getByLabel("Quanto há agora?").inputValue(), "320", "o que se digitava continua lá");
-  await page.getByRole("link", { name: "Todos os grupos" }).click();
+  await page.getByRole("link", { name: "‹ Estoque" }).click();
   await page.locator("[aria-labelledby=saiu-t] li", { hasText: /^3 .*Colchões/ }).first().waitFor();
   await foto(page, "origem-depois-do-saiu");
   await conferirTela(page, "#estoque");
