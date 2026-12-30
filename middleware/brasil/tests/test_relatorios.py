@@ -5,18 +5,23 @@ cobre nada, e os abrigos `a` (origem) e `b` (destino) são de `gestor` e `gestor
 em que um pedido foi recebido e o nome que a API não deixa gravar (começando com tab ou quebra de linha)."""
 import csv
 import io
+import re
 from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
+
+from middleware.brasil import relatorios
 
 from . import test_pedidos
 from .test_centros import admin, assumir, executar, novo_centro
 from .test_cobertura import aprovar_sensivel
 from .test_pedidos import (
+    CANOAS,
     CPF,
     DOADOR,
     NOMES,
     POA,
+    PONTOS,
     cobrir,
     como,
     enviar,
@@ -42,10 +47,13 @@ CABECALHO = ["Tipo", "Nome", "Município", "UF", "Ativo", "Pessoas", "Capacidade
              "Sustento urgente", "Sustento precisa", "Profissionais urgente", "Profissionais precisa",
              "Energia e Mobilidade urgente", "Energia e Mobilidade precisa",
              "Estrutura e Ativos urgente", "Estrutura e Ativos precisa",
-             "Pedidos abertos", "Pedidos a caminho", "Pedidos recebidos"]
+             "Pedidos abertos agora", "Pedidos a caminho agora", "Pedidos recebidos no período"]
 COLUNAS_DOS_GRUPOS = {"sustento": "Sustento", "profissionais": "Profissionais",
                       "energia_mobilidade": "Energia e Mobilidade", "estrutura_ativos": "Estrutura e Ativos"}
 NOME_SIGILOSO = "Casa Abrigo Sigilosa Fictícia"
+# A última linha do CSV: o que a tela diz na nota, com a hora em que o arquivo foi gerado (R5-4).
+NOTA = re.compile(r"Gerado em (\d\d/\d\d/\d{4} \d\d:\d\d) \(horário de Brasília\)\. O período de (\d\d/\d\d/\d{4}) a "
+                  r"(\d\d/\d\d/\d{4}) vale só para os pedidos recebidos; o resto é de agora\.")
 
 
 # ── ajudantes ──────────────────────────────────────────────────────────
@@ -67,12 +75,25 @@ def baixar(c, quem, **params):
     return r
 
 
-def tabela(r) -> tuple[list[str], list[dict]]:
-    """Cabeçalho e linhas do CSV, lidos como uma planilha leria (BOM, ";" e aspas)."""
+def linhas_cruas(r) -> list[list[str]]:
+    """As linhas do CSV, lidas como uma planilha leria (BOM, ";" e aspas), todas com o mesmo número de colunas."""
     linhas = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"), newline=""), delimiter=";"))
-    cabecalho, *resto = linhas
-    assert {len(x) for x in resto} == {len(cabecalho)}
+    assert {len(x) for x in linhas} == {len(linhas[0])}
+    return linhas
+
+
+def tabela(r) -> tuple[list[str], list[dict]]:
+    """Cabeçalho e linhas de dados do CSV, sem a nota do fim (ver `nota`)."""
+    cabecalho, *resto, ultima = linhas_cruas(r)
+    assert NOTA.fullmatch(ultima[0]) and set(ultima[1:]) == {""}
     return cabecalho, [dict(zip(cabecalho, x)) for x in resto]
+
+
+def nota(r) -> str:
+    """O texto da última linha do CSV, a que explica o período e diz quando o arquivo foi gerado."""
+    ultima = linhas_cruas(r)[-1]
+    assert set(ultima[1:]) == {""}
+    return ultima[0]
 
 
 def por_nome(r: dict) -> dict:
@@ -126,9 +147,9 @@ def mundo(cena):
 
 
 # ── 1. o que o JSON devolve ────────────────────────────────────────────
-def test_resposta_tem_so_periodo_lugares_e_totais_com_a_lista_fechada_de_campos(mundo):
+def test_resposta_tem_so_periodo_lugares_totais_e_se_ha_municipios_com_a_lista_fechada_de_campos(mundo):
     r = relatorio(mundo, mundo.reg)
-    assert set(r) == {"periodo", "lugares", "totais"}
+    assert set(r) == {"periodo", "lugares", "totais", "tem_municipios"}
     assert set(r["periodo"]) == {"de", "ate"}
     assert [set(x) for x in r["lugares"]] == [CAMPOS_LUGAR] * 3
     assert {tuple(x["grupos"]) for x in r["lugares"]} == {GRUPOS}
@@ -190,8 +211,37 @@ def test_totais_somam_pessoas_e_capacidade_so_dos_abrigos_e_itens_e_pedidos_de_t
 
 def test_sem_municipio_coberto_a_lista_vem_vazia_e_os_totais_zerados(cena):
     r = relatorio(cena, cena.reg2)
-    assert r["lugares"] == []
+    assert r["lugares"] == [] and r["tem_municipios"] is False
     assert r["totais"] == {"pessoas": 0, "capacidade": 0, "grupos": NADA, "pedidos": SEM_PEDIDOS}
+
+
+def test_tem_municipios_diz_se_o_regional_cobre_algum_municipio_mesmo_sem_lugar_na_visao(cena):
+    """A tela só manda escolher municípios a quem não tem nenhum (R1-9): com municípios e sem lugares, a lista vem vazia."""
+    c = cena
+    assert relatorio(c, c.reg)["tem_municipios"] is True
+    cobrir(c.cli, c.reg2, CANOAS)  # nenhum abrigo lá
+    r = relatorio(c, c.reg2)
+    assert (r["lugares"], r["tem_municipios"]) == ([], True)
+
+
+def desativar(c, gestor, aid, nome):
+    """O gestor desliga o abrigo pela edição ("Ativo, recebendo pessoas"), com os mesmos dados de `novo_abrigo`."""
+    corpo = {"nome": nome, "endereco": "Rua de Teste, 1", **PONTOS["poa"], "capacidade": 50, "tipo": "temporario",
+             "ativo": False, "sensivel": False}
+    r = c.cli.put(f"/brasil/abrigos/{aid}", json=corpo, headers=como(gestor))
+    assert r.status_code == 200 and r.json()["ativo"] is False, r.text
+
+
+def test_total_de_vagas_nao_soma_abrigo_inativo(mundo):
+    """Abrigo inativo recusa chegadas: as vagas dele não entram no total. As pessoas continuam lá e continuam contando."""
+    c = mundo
+    desativar(c, c.ga, c.a, "Abrigo Origem Fictício")
+    r = relatorio(c, c.reg)
+    origem = por_nome(r)["Abrigo Origem Fictício"]
+    assert (origem["ativo"], origem["pessoas"], origem["capacidade"]) == (False, 2, 50)  # a linha do lugar não muda
+    assert (r["totais"]["pessoas"], r["totais"]["capacidade"]) == (3, 50)  # só as vagas do `b`
+    total = tabela(baixar(c, c.reg))[1][-1]
+    assert (total["Nome"], total["Pessoas"], total["Capacidade"]) == ("Total", "3", "50")
 
 
 # ── 2. quem aparece ────────────────────────────────────────────────────
@@ -352,7 +402,8 @@ def test_csv_traz_os_mesmos_numeros_do_json_e_deixa_vazio_o_que_o_centro_nao_tem
 
     def numeros(x: dict) -> list[str]:
         return [x["Pessoas"], x["Capacidade"]] + [x[f"{nome} {s}"] for g, nome in COLUNAS_DOS_GRUPOS.items()
-                                                  for s in ("urgente", "precisa")] + [x["Pedidos abertos"], x["Pedidos a caminho"], x["Pedidos recebidos"]]
+                                                  for s in ("urgente", "precisa")] + [x["Pedidos abertos agora"], x["Pedidos a caminho agora"],
+                                                                                    x["Pedidos recebidos no período"]]
 
     def vazio(v) -> str:
         return "" if v is None else str(v)
@@ -374,6 +425,27 @@ def test_csv_tem_as_mesmas_regras_de_quem_aparece_e_de_periodo_invalido_do_json(
     _, linhas = tabela(baixar(c, c.reg))
     assert [x["Nome"] for x in linhas] == ["Abrigo Origem Fictício", "Centro Fictício Norte", "Total"]
     assert pedir(c, ROTA_CSV, c.reg, de="2026-12-10", ate="2026-12-09").status_code == 422
+
+
+def test_csv_termina_com_a_nota_do_periodo_e_a_hora_em_que_foi_gerado(mundo):
+    """O arquivo circula fora do app: diz, como a tela, que o período vale só para os recebidos e quando foi gerado (R5-4)."""
+    antes = datetime.now(BRASILIA).replace(second=0, microsecond=0)
+    r = baixar(mundo, mundo.reg, de="2026-11-25", ate="2026-12-01")
+    depois = datetime.now(BRASILIA)
+    gerado, de, ate = NOTA.fullmatch(nota(r)).groups()
+    assert (de, ate) == ("25/11/2026", "01/12/2026")
+    assert antes <= datetime.strptime(gerado, "%d/%m/%Y %H:%M").replace(tzinfo=BRASILIA) <= depois
+    assert linhas_cruas(r)[-2][1] == "Total"  # a nota vem depois do total, com as mesmas colunas
+
+
+def test_em_csv_escreve_a_hora_de_geracao_em_brasilia_mesmo_se_vier_em_utc():
+    r = {"periodo": {"de": "2026-12-01", "ate": "2026-12-07"}, "lugares": [],
+         "totais": {"pessoas": 0, "capacidade": 0, "grupos": NADA, "pedidos": SEM_PEDIDOS}}
+    texto = relatorios.em_csv(r, datetime(2026, 12, 8, 2, 5, tzinfo=UTC)).decode("utf-8-sig")
+    *_, ultima = list(csv.reader(io.StringIO(texto, newline=""), delimiter=";"))
+    esperado = ("Gerado em 07/12/2026 23:05 (horário de Brasília). O período de 01/12/2026 a 07/12/2026 vale só para "
+                "os pedidos recebidos; o resto é de agora.")
+    assert ultima == [esperado] + [""] * (len(CABECALHO) - 1)
 
 
 @pytest.mark.parametrize("nome", ["=1+1", "+1+1", "-2+3", "@SOMA(A1)", '=HYPERLINK("http://exemplo.invalido";"a")',

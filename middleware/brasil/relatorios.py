@@ -2,8 +2,9 @@
 
 Só contagens, nunca nome nem dado de abrigado. Quem aparece é quem `cobertura.lugares_visiveis` devolve, a mesma visão do
 painel (sensível só com aprovação válida). O centro não tem pessoas nem capacidade, e nunca entra nessas somas (ADR 0013).
+No total, as pessoas são de todos os abrigos e as vagas só dos ativos: o inativo recusa chegadas, mas quem está lá continua.
 Necessidades são contadas por item, porque as unidades diferem. Abertos (com os escalados) e a caminho são os de agora;
-recebidos, os do período. Os dias são os de Brasília.
+recebidos, os do período. Os dias são os de Brasília. O CSV termina com a nota da tela e a hora em que foi gerado.
 """
 import csv
 import io
@@ -73,10 +74,13 @@ def relatorio(conn, regional_id: int, de: date, ate: date) -> dict:
                 "pedidos": pedidos.get(a["id"]) or dict.fromkeys(PEDIDOS, 0)}
                for a, _ in sorted(lugares_visiveis(conn, regional_id), key=lambda x: x[0]["centro"])]
     abrigos = [x for x in lugares if x["tipo"] == "abrigo"]
-    totais = {"pessoas": sum(x["pessoas"] for x in abrigos), "capacidade": sum(x["capacidade"] for x in abrigos),
+    totais = {"pessoas": sum(x["pessoas"] for x in abrigos), "capacidade": sum(x["capacidade"] for x in abrigos if x["ativo"]),
               "grupos": {g: {p: sum(x["grupos"][g][p] for x in lugares) for p in PRIORIDADES} for g in GRUPOS},
               "pedidos": {e: sum(x["pedidos"][e] for x in lugares) for e in PEDIDOS}}
-    return {"periodo": {"de": de.isoformat(), "ate": ate.isoformat()}, "lugares": lugares, "totais": totais}
+    # sem lugares, a tela só manda escolher municípios a quem não tem nenhum
+    tem_municipios = conn.execute("SELECT 1 FROM regional_municipios WHERE regional_id=? LIMIT 1", (regional_id,)).fetchone()
+    return {"periodo": {"de": de.isoformat(), "ate": ate.isoformat()}, "lugares": lugares, "totais": totais,
+            "tem_municipios": tem_municipios is not None}
 
 
 def _texto(valor: str | None) -> str:
@@ -85,13 +89,19 @@ def _texto(valor: str | None) -> str:
     return f"'{valor}" if valor.startswith(FORMULA) else valor
 
 
-def em_csv(r: dict) -> bytes:
-    """Uma linha por lugar e a de total. BOM e ";" para a planilha em português abrir direto."""
+def _dia(iso: str) -> str:
+    return date.fromisoformat(iso).strftime("%d/%m/%Y")
+
+
+def em_csv(r: dict, gerado: datetime) -> bytes:
+    """Uma linha por lugar, a de total e, no fim, a nota da tela com a hora de geração (`gerado`, escrita em Brasília),
+    no primeiro campo e com as outras colunas vazias. BOM e ";" para a planilha em português abrir direto."""
     saida = io.StringIO()
     linhas = csv.writer(saida, delimiter=";")
-    linhas.writerow(["Tipo", "Nome", "Município", "UF", "Ativo", "Pessoas", "Capacidade",
-                     *(f"{nome} {p}" for nome in GRUPOS.values() for p in PRIORIDADES),
-                     "Pedidos abertos", "Pedidos a caminho", "Pedidos recebidos"])
+    cabecalho = ["Tipo", "Nome", "Município", "UF", "Ativo", "Pessoas", "Capacidade",
+                 *(f"{nome} {p}" for nome in GRUPOS.values() for p in PRIORIDADES),
+                 "Pedidos abertos agora", "Pedidos a caminho agora", "Pedidos recebidos no período"]
+    linhas.writerow(cabecalho)
 
     def numeros(x: dict) -> list:
         return [x["pessoas"], x["capacidade"], *(x["grupos"][g][p] for g in GRUPOS for p in PRIORIDADES),
@@ -100,6 +110,9 @@ def em_csv(r: dict) -> bytes:
         linhas.writerow(["Centro" if x["tipo"] == "centro" else "Abrigo", _texto(x["nome"]), _texto(x["municipio"]),
                          x["uf"], "Sim" if x["ativo"] else "Não", *numeros(x)])
     linhas.writerow(["", "Total", "", "", "", *numeros(r["totais"])])
+    nota = (f"Gerado em {gerado.astimezone(BRASILIA):%d/%m/%Y %H:%M} (horário de Brasília). O período de "
+            f"{_dia(r['periodo']['de'])} a {_dia(r['periodo']['ate'])} vale só para os pedidos recebidos; o resto é de agora.")
+    linhas.writerow([nota, *[""] * (len(cabecalho) - 1)])
     return saida.getvalue().encode("utf-8-sig")
 
 
@@ -123,7 +136,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def arquivo(de: date | None = None, ate: date | None = None, u: dict = Depends(regional)):
         dados = montar(de, ate, u)
         nome = "relatorio-regional-{de}-{ate}.csv".format(**dados["periodo"])
-        return Response(em_csv(dados), media_type="text/csv; charset=utf-8",
+        return Response(em_csv(dados, datetime.now(BRASILIA)), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f"attachment; filename={nome}", "Cache-Control": "no-store"})
 
     return r

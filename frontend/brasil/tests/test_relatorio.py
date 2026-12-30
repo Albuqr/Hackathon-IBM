@@ -22,7 +22,8 @@ RELATORIO = {
         {"id": 9, "tipo": "centro", "nome": "Centro Fictício Norte", "municipio": "Porto Alegre", "uf": "RS", "ativo": True,
          "pessoas": None, "capacidade": None, "grupos": GRUPOS, "pedidos": {"abertos": 0, "a_caminho": 0, "recebidos": 0}}],
     "totais": {"pessoas": 5, "capacidade": 60, "grupos": {**GRUPOS, "sustento": {"urgente": 2, "precisa": 1}},
-               "pedidos": {"abertos": 3, "a_caminho": 1, "recebidos": 1}}}
+               "pedidos": {"abertos": 3, "a_caminho": 1, "recebidos": 1}},
+    "tem_municipios": True}
 CSV = "﻿Tipo;Nome\r\nabrigo;Ginásio Fictício\r\n".encode()
 CABECALHOS_DO_CSV = {"Content-Type": "text/csv; charset=utf-8",
                      "Content-Disposition": "attachment; filename=relatorio-regional-2026-12-01-2026-12-07.csv"}
@@ -133,6 +134,52 @@ def test_api_fora_do_ar_avisa_sem_mostrar_o_endereco_nem_o_erro_cru(front, logar
     html = cli.get(PAGINA).get_data(as_text=True)
     assert NAO_CARREGOU in html
     assert "api-interna-ficticia" not in html and "ConnectionError" not in html
+
+
+def pagina(cli, api, logar, relatorio) -> str:
+    confirmado(cli, api, logar)
+    api.respostas[("GET", API_PAGINA)] = (200, relatorio)
+    r = cli.get(PAGINA)
+    assert r.status_code == 200
+    return r.get_data(as_text=True)
+
+
+def texto(html: str) -> str:
+    """O texto visível, sem as tags e com os espaços juntos."""
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", html)))
+
+
+def test_numeros_grandes_tem_ponto_de_milhar_como_no_painel(front, logar):
+    cli, api = front
+    grande = {**RELATORIO["lugares"][0], "capacidade": 12000, "grupos": {**GRUPOS, "sustento": {"urgente": 1200, "precisa": 1}},
+              "pedidos": {"abertos": 1500, "a_caminho": 1, "recebidos": 1}}
+    totais = {**RELATORIO["totais"], "pessoas": 9, "capacidade": 12082, "pedidos": {"abertos": 1500, "a_caminho": 1, "recebidos": 1}}
+    visivel = texto(pagina(cli, api, logar, {**RELATORIO, "lugares": [grande], "totais": totais}))
+    assert "5 de 12.000 vagas" in visivel and "9 de 12.082 vagas" in visivel
+    assert "1.200 itens Urgente" in visivel and "1.500" in visivel
+    assert "12000" not in visivel and "12082" not in visivel
+
+
+def test_total_diz_que_as_vagas_sao_so_dos_abrigos_ativos(front, logar):
+    cli, api = front
+    assert "pessoas de todos os abrigos; vagas só dos ativos" in pagina(cli, api, logar, RELATORIO)
+
+
+def test_pagina_traz_o_aviso_de_sem_conexao_do_csv(front, logar):
+    """Sem rede, o clique em Baixar CSV não sai do relatório: o aviso fica junto do botão (PWA-7)."""
+    cli, api = front
+    html = pagina(cli, api, logar, RELATORIO)
+    assert "Sem conexão: o CSV não foi baixado. Tente de novo quando a internet voltar." in html
+    assert "navigator.onLine === false" in html and "erroPerto" in html
+
+
+@pytest.mark.parametrize("tem_municipios,manda_escolher", [(True, False), (False, True)])
+def test_sem_lugares_so_manda_escolher_municipios_quem_nao_tem_nenhum(front, logar, tem_municipios, manda_escolher):
+    cli, api = front
+    html = pagina(cli, api, logar, {**RELATORIO, "lugares": [], "tem_municipios": tem_municipios})
+    assert ("Escolha os municípios que você cobre" in html) is manda_escolher
+    assert ("Nenhum abrigo ou centro na sua visão agora." in html) is not manda_escolher
+    assert "Baixar CSV" not in html
 
 
 # ── o CSV ──────────────────────────────────────────────────────────────

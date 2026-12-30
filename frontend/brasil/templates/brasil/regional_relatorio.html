@@ -1,14 +1,14 @@
 {% extends "brasil/base.html" %}
 {% set grupos = [("sustento", "Sustento"), ("profissionais", "Profissionais"), ("energia_mobilidade", "Energia e Mobilidade"), ("estrutura_ativos", "Estrutura e Ativos")] %}
 {% set pedidos = [("abertos", "Pedidos abertos"), ("a_caminho", "Pedidos a caminho"), ("recebidos", "Pedidos recebidos no período")] %}
-{% macro itens(n, status) %}{{ n }} {{ "item" if n == 1 else "itens" }} {{ status }}{% endmacro %}
+{% macro itens(n, status) %}{{ n|milhar }} {{ "item" if n == 1 else "itens" }} {{ status }}{% endmacro %}
 {% macro sem_valor(leitura) %}<span class="vazio"><span aria-hidden="true">—</span><span class="so-leitor">{{ leitura }}</span></span>{% endmacro %}
 {% macro numeros(x) %}
-  <td role="cell" data-coluna="Pessoas">{% if x.capacidade is none %}{{ sem_valor("não se aplica") }}{% else %}{{ x.pessoas }} de {{ x.capacidade }} vagas{% endif %}</td>
+  <td role="cell" data-coluna="Pessoas">{% if x.capacidade is none %}{{ sem_valor("não se aplica") }}{% else %}{{ x.pessoas|milhar }} de {{ x.capacidade|milhar }} vagas{% endif %}</td>
   {% for g, nome in grupos %}{% set n = x.grupos[g] %}
   <td role="cell" data-coluna="{{ nome }}">{% if n.urgente or n.precisa %}<span>{% if n.urgente %}<span class="urgentes">{{ itens(n.urgente, "Urgente") }}</span>{% endif %}{% if n.precisa %}<span class="precisam">{{ itens(n.precisa, "Precisa") }}</span>{% endif %}</span>{% else %}{{ sem_valor("nenhum item em falta") }}{% endif %}</td>
   {% endfor %}
-  {% for p, nome in pedidos %}<td role="cell" data-coluna="{{ nome }}">{{ x.pedidos[p] }}</td>{% endfor %}
+  {% for p, nome in pedidos %}<td role="cell" data-coluna="{{ nome }}">{{ x.pedidos[p]|milhar }}</td>{% endfor %}
 {% endmacro %}
 {% macro dia(nome, rotulo) %}<label class="rotulo">{{ rotulo }} <input type="date" name="{{ nome }}" value="{{ periodo[nome] }}"{% if erro %} aria-invalid="true" aria-describedby="relatorio-erro"{% endif %}></label>{% endmacro %}
 {% block titulo %}Relatório · Crisis Monitor Brasil{% endblock %}
@@ -36,16 +36,25 @@
       <tr role="row"><th role="rowheader" scope="row">{{ x.nome }}<small>{{ "Centro de distribuição · " if x.tipo == "centro" }}{{ [x.municipio, x.uf]|select|join(" · ") }}{{ " · Inativo" if not x.ativo }}</small></th>{{ numeros(x) }}</tr>
       {% endfor %}
     </tbody>
-    <tfoot role="rowgroup"><tr role="row"><th role="rowheader" scope="row">Total<small>pessoas e vagas só dos abrigos</small></th>{{ numeros(relatorio.totais) }}</tr></tfoot>
+    <tfoot role="rowgroup"><tr role="row"><th role="rowheader" scope="row">Total<small>pessoas de todos os abrigos; vagas só dos ativos</small></th>{{ numeros(relatorio.totais) }}</tr></tfoot>
   </table></div>
+  {% elif relatorio and relatorio.tem_municipios %}<p class="dica">Nenhum abrigo ou centro na sua visão agora.</p>
   {% elif relatorio %}<p class="dica">Nenhum abrigo ou centro na sua visão. <a href="{{ url_for('brasil.regional_municipios') }}">Escolha os municípios que você cobre</a>.</p>{% endif %}
 </div></div>
 {% endblock %}
 {% block scripts %}
 <script type="module">
+import { erroPerto } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 // o CSV sai do período que está escrito nos campos, mesmo sem apertar "Mostrar"
 const periodo = document.getElementById("relatorio-periodo"), csv = document.getElementById("relatorio-csv");
 periodo.addEventListener("input", () => { if (csv) csv.search = new URLSearchParams(new FormData(periodo)); });
+// sem rede, o download não sai do relatório: o aviso fica logo abaixo do botão (com rede e servidor fora, o SW devolve
+// 204 e a tela também fica)
+csv?.addEventListener("click", (e) => {
+  const offline = navigator.onLine === false;
+  if (offline) e.preventDefault();
+  erroPerto(csv.closest("fieldset"), offline ? "Sem conexão: o CSV não foi baixado. Tente de novo quando a internet voltar." : "");
+});
 document.getElementById("relatorio-erro")?.focus();
 </script>
 {% endblock %}
