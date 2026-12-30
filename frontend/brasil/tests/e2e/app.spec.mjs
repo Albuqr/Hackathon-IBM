@@ -89,7 +89,11 @@ test("AC-006.2 admin vê Confirmar na notícia; ONG vê Criar campanha e não Co
   const ong = await entrar("ong");
   await ong.evaluate(() => window.__brasil.abrir("teste-noticia-recife"));
   assert.equal(await ong.locator(".pop").getByRole("button", { name: "Confirmar" }).count(), 0);
-  await ong.locator(".pop").getByRole("link", { name: "Criar campanha" }).click();
+  assert.equal(await ong.locator(".pop").getByRole("button", { name: /apoiar/i }).count(), 0);  // a ação da ONG é a campanha
+  const criar = ong.locator(".pop").getByRole("link", { name: "Criar campanha" });
+  assert.equal(await criar.evaluate((a) => getComputedStyle(a).color), "rgb(255, 255, 255)");  // não o azul dos links do Leaflet
+  if (process.env.FOTOS) await ong.screenshot({ path: `${process.env.FOTOS}/popup-ong.png` });
+  await criar.click();
   await ong.waitForURL(/\/brasil\/ong\/nova\?crise=/);
   const crise = ong.locator(".etapa.feita", { hasText: "Teste notícia alagamento Recife" });
   await crise.waitFor();  // a etapa da crise já vem respondida
@@ -197,7 +201,7 @@ test("AC-006.2 admin confirma a notícia pelo popup e o selo some", async () => 
   await page.locator(".pop").getByRole("button", { name: "Confirmar" }).click();
   await page.waitForFunction(() => document.getElementById("m-nv").textContent === "0");
   await page.evaluate(() => window.__brasil.abrir("teste-noticia-recife"));
-  await page.waitForSelector('.pop[data-crise="teste-noticia-recife"] .selo.verificada');
+  await page.waitForSelector('.pop[data-crise="teste-noticia-recife"] .icone-status.ok');
   // o popup anterior pode ainda estar sumindo (animação); espera ficar só o novo
   await page.waitForFunction(() => document.querySelectorAll(".pop").length === 1);
   assert.equal(await page.locator(".pop").getByRole("button", { name: "Confirmar" }).count(), 0);
@@ -222,7 +226,7 @@ test("AC-019.1 campanha: convidar e remover voluntário, editar e encerrar", asy
   await page.waitForFunction(() => document.getElementById("titulo").textContent === "Teste campanha editada");
   await page.locator("#encerrar").getByRole("button", { name: "Encerrar campanha" }).click();
   await page.locator("#encerrar").getByRole("button", { name: "Encerrar", exact: true }).click();
-  await page.waitForSelector(".selo.closed");
+  await page.waitForSelector(".icone-status.encerrado");
 });
 
 test("AC-015.1 perfil sem localização salva o resto (sem erro de local)", async () => {

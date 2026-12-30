@@ -1,5 +1,5 @@
 # 0023 — Status por grupo para a ONG
-status: accepted · date: 2026-12-30
+status: accepted (as bolinhas viraram ícones na 0024) · date: 2026-12-30
 
 ## Context
 A ONG não via nada do estoque dos abrigos dela (ADR 0018, Q43), então não sabia para qual pedir. Com dias de cobertura ou quantidade sugerida ela deduziria o estoque e, na água, quantas pessoas têm problema de saúde.

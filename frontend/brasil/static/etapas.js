@@ -6,9 +6,10 @@
 // Desktop: a abertura e as etapas resumidas ficam numa coluna; a etapa aberta ocupa o resto da tela.
 // Celular: as colunas somem (display: contents) e a ordem (order) volta a ser a das etapas.
 import { el } from "./cliente.js";
+import { desenho } from "./pictogramas.js";
 
-const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.4 5.8 10 11 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const CADEADO = '<svg width="13" height="13" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="6.2" width="9" height="6.3" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.6 6.2V4.6a2.4 2.4 0 0 1 4.8 0v1.6" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+const CHECK = "M5.5 12.5l4.5 4.5 8.5-10";
+const CADEADO = "M5.5 11h13v9h-13zM8.5 11V8a3.5 3.5 0 0 1 7 0v3";
 
 export function checklist(raiz, cfg) {
   const feitas = new Set(cfg.inicio?.feitas || []);
@@ -36,8 +37,7 @@ export function checklist(raiz, cfg) {
     );
     cfg.etapas.forEach((e, i) => {
       const atual = !st.fim && i === st.atual, feita = feitas.has(i) && !atual, travada = !feita && !atual;
-      const marcador = el("span", { class: "marcador" });
-      if (feita) marcador.innerHTML = CHECK; else if (travada) marcador.innerHTML = CADEADO; else marcador.textContent = String(i + 1);
+      const marcador = el("span", { class: "marcador" }, feita ? desenho(CHECK) : travada ? desenho(CADEADO) : String(i + 1));
       const li = el("li", { class: `etapa ${atual ? "atual" : feita ? "feita" : "travada"}`, "data-etapa": String(i), style: `order:${i}`, value: String(i + 1) }, [
         el("div", { class: "etapa-linha" }, [
           marcador,

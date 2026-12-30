@@ -222,7 +222,7 @@ Pedidos da semente, um em cada estado:
 
 ## Roteiro na tela
 Rode a semente antes de começar: os passos seguem em ordem e contam com os números dela. Os botões de cada perfil estão em
-`/brasil/entrar`. Faça também no celular (ou com a janela em 390 px) e no tema escuro (botão "Tema").
+`/brasil/entrar`. O status é um ícone (ADR 0024): passe o mouse ou toque nele para ler o texto. Faça também no celular (ou com a janela em 390 px) e no tema escuro (botão "Tema").
 
 ### O gestor conta e pede
 1. Entre como "Gestor de Abrigo". No topo está "Confirme a saída de 3 … Colchões até …", com "Saiu" e "Não vai sair". Não toque
@@ -249,12 +249,12 @@ Rode a semente antes de começar: os passos seguem em ordem e contam com os núm
 12. Abra um pedido com origem sugerida. Mude a quantidade, toque em "Doador", escreva um nome e uma quantidade, e toque em
     "Mandar". Confira o resumo e toque em "Confirmar envio". O que não foi coberto continua aberto.
 13. Em "Envios", cancele um deles com um motivo. A quantidade volta à origem e ao pedido.
-14. Em outro pedido, toque em "Escalar" e confirme. O selo vira "Escalado para a Área".
+14. Em outro pedido, toque em "Escalar" e confirme. Aparece um segundo ícone, a seta azul: "Escalado para a Área".
 15. Em "Contar e pedir", do abrigo sem gestor, salve uma contagem e faça um pedido. Ele entra na lista.
 16. Em Abrigos, abra a Escola. A página mostra o estoque só para ler, os pedidos e os envios. Ela não mostra o consumo por dia; a
     água aparece em dias inteiros, até 7. Toque em "Verificar" e confirme.
 17. Na aba "Centros de distribuição", abra o estoque do centro de teste. É a mesma tela do gestor, sem dias.
-18. No Mapa, cada marcador tem cor e letra: U, P, O, S ou "?". A borda tracejada é abrigo não verificado, e a linha é um envio.
+18. No Mapa, cada marcador tem o ícone do pior item. A borda tracejada é abrigo não verificado, e a linha é um envio.
     Tocar no marcador abre o abrigo.
 19. No Relatório, o topo resume a região, e cada grupo mostra o pior item. "Baixar CSV" traz as mesmas linhas.
 
@@ -269,7 +269,7 @@ Rode a semente antes de começar: os passos seguem em ordem e contam com os núm
     Escola passa a ter Cobertores no lugar de Mantaz, com 30 a mais. Não há como desfazer pela tela.
 
 ### A ONG
-24. Entre como "ONG" e abra "Abrigos". Cada cartão tem quatro bolinhas com o nome do status. Não há nome de item, dias nem
+24. Entre como "ONG" e abra "Abrigos". Cada cartão tem os quatro grupos, com o ícone do status de cada um. Não há nome de item, dias nem
     quantidade.
 25. Em "Pedir para todos", peça 30 Cobertores para o "Abrigo da ONG Sem Gestor de Teste". Como "Regional", o pedido está em
     Necessidades, igual a qualquer outro, sem dizer quem pediu.

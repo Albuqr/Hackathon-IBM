@@ -1,6 +1,6 @@
 // Dash Brasil — a ONG e os abrigos dela (ADR 0018): "Meus abrigos", pedido para todos e a gestão do abrigo que está numa ONG.
 // A parte de cima são funções puras (testadas em tests/ong.test.mjs); a de baixo desenha e fala só pelo encaminhador.
-import { el, acao, avisar, comConfirmacao, comUnidade, data, porNome, NOME_STATUS } from "./cliente.js";
+import { el, icone, iconeEstado, acao, avisar, comConfirmacao, comUnidade, data, porNome, NOME_STATUS } from "./cliente.js";
 
 export const CONVITE_ESTADO = { pendente: "Pendente", aceito: "Aceito", recusado: "Recusado", expirado: "Vencido", cancelado: "Cancelado",
   encerrado: "Encerrado" };
@@ -14,18 +14,17 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 // A contagem vem pronta do servidor ("0", "menos de 5", "12"): a tela nunca tenta adivinhar o número escondido.
 export const textoContagem = (c) => (c && typeof c.rotulo === "string" ? c.rotulo : "—");
 
-// Os quatro grupos do estoque, só com o status do pior item (ADR 0023): a cor da bolinha e o nome por escrito.
+// Os quatro grupos do estoque, só com o status do pior item (ADR 0023).
 const GRUPOS = { sustento: "Sustento", profissionais: "Profissionais", energia_mobilidade: "Energia e Mobilidade", estrutura_ativos: "Estrutura e Ativos" };
 export const gruposDoAbrigo = (a) => Object.entries(GRUPOS).map(([id, nome]) =>
-  ({ status: a.grupos[id], texto: `${nome}: ${NOME_STATUS[a.grupos[id]] ?? "sem status"}` }));
+  ({ nome, status: a.grupos[id] }));
 
 export function selosDoAbrigo(a) {
   const selos = [];
-  if (a.sem_gestor) selos.push({ texto: "Sem gestor", classe: "selo selo-alerta" });
-  selos.push(a.verificado ? { texto: "Verificado", classe: "selo verificada" } : { texto: "Não verificado", classe: "selo" });
-  if (a.sensivel) selos.push({ texto: "Proteção", classe: "selo" });
-  if (!a.ativo) selos.push({ texto: "Inativo", classe: "selo" });
-  selos.push({ texto: a.relacao === "trazido" ? "Entrou na ONG" : "Criado pela ONG", classe: "selo" });
+  if (a.sem_gestor) selos.push({ texto: "Sem gestor", tipo: "urgente" });
+  selos.push(a.verificado ? { texto: "Verificado", tipo: "ok" } : { texto: "Não verificado", tipo: "espera" });
+  if (a.sensivel) selos.push({ texto: "Proteção", tipo: "protegido" });
+  if (!a.ativo) selos.push({ texto: "Inativo", tipo: "encerrado" });
   return selos;
 }
 
@@ -92,13 +91,13 @@ function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, esconderCodigo, aoErro }
   const partes = [["idoso", "Idosos"], ["deficiencia", "Deficiência"], ["saude", "Saúde"], ["gestante", "Gestantes"]]
     .map(([k, nome]) => `${nome}: ${textoContagem(especiais[k])}`);
   const topo = el("div", { class: "abrigo-topo" }, [el("h3", { class: "item-titulo", texto: a.nome }),
-    ...selosDoAbrigo(a).map((s) => el("span", { class: s.classe, texto: s.texto }))]);
+    el("div", { class: "icones" }, selosDoAbrigo(a).map((s) => icone(s.tipo, s.texto, { tabindex: "0" })))]);
   const corpo = [topo,
-    el("p", { class: "item-meta", texto: [meta, a.endereco].filter(Boolean).join(" · ") }),  // sensível chega sem endereço
+    el("p", { class: "item-meta", texto: [a.relacao === "trazido" ? "Entrou na ONG" : "Criado pela ONG", meta, a.endereco].filter(Boolean).join(" · ") }),  // sensível chega sem endereço
     el("p", { class: "item-meta", texto: `Capacidade: ${a.capacidade} · Pessoas: ${textoContagem(a.presentes)}` }),
     el("p", { class: "item-meta", texto: partes.join(" · ") }),
     el("ul", { class: "ong-grupos", "aria-label": "O que falta, por grupo" }, gruposDoAbrigo(a).map((g) =>
-      el("li", {}, [el("i", { class: `bolinha ${g.status ?? "sem-status"}`, "aria-hidden": "true" }), g.texto])))];
+      el("li", {}, [iconeEstado(g.status, { tabindex: "0" }), g.nome])))];
   const acoes = [];
   if (a.sem_gestor && a.convite_pendente) {
     const cancelar = el("button", { type: "button", class: BTN.abrir, texto: "Cancelar convite" });
@@ -125,7 +124,7 @@ function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, esconderCodigo, aoErro }
     acoes.push(botao, caixa);
   }
   if (a.gestor_email && !a.sem_gestor) corpo.push(el("p", { class: "dica", texto: `Gestor convidado: ${a.gestor_email}` }));
-  return el("li", {}, [el("div", { class: "item-texto" }, [...corpo, ...(acoes.length ? [el("div", { class: "acoes" }, acoes)] : [])])]);
+  return el("li", { id: `abrigo-${a.id}`, tabindex: "-1" }, [el("div", { class: "item-texto" }, [...corpo, ...(acoes.length ? [el("div", { class: "acoes" }, acoes)] : [])])]);
 }
 
 // lista: os cartões · msg: .aviso · aviso: o aviso do topo · entrada: convites de entrada pendentes · codigo: onde aparece o código
@@ -142,12 +141,24 @@ export function iniciarAbrigos({ lista, msg, aviso, entrada, codigo }) {
     if (codigo.dataset.convite !== String(id)) return;
     codigo.replaceChildren(); codigo.hidden = true; delete codigo.dataset.convite;
   };
+  // Fechado, o aviso só volta quando os abrigos sem gestor mudam ou o navegador é aberto de novo.
+  function mostrarSemGestor(sem) {
+    const ids = sem.map((a) => a.id).join(","), chave = "br-aviso-sem-gestor";
+    let fechado = null;
+    try { fechado = sessionStorage.getItem(chave); } catch { /* sem armazenamento */ }
+    aviso.hidden = !ids || fechado === ids;
+    aviso.replaceChildren(
+      el("span", {}, [`${avisoSemGestor(sem)}: `, ...sem.flatMap((a, i) => [i ? ", " : "", el("a", { href: `#abrigo-${a.id}`, texto: a.nome })])]),
+      el("button", { type: "button", class: "aviso-fechar", "aria-label": "Fechar o aviso", texto: "×", onclick: () => {
+        aviso.hidden = true;
+        try { sessionStorage.setItem(chave, ids); } catch { /* sem armazenamento */ }
+      } }));
+  }
   async function carregar() {
     const [r, rc] = await Promise.all([acao("ong_abrigos"), acao("ong_convites")]);
     if (!r.ok) { lista.replaceChildren(el("li", { class: "vazio", texto: r.erro })); return; }
     const abrigos = ordenarAbrigos(r.dados);
-    const n = avisoSemGestor(abrigos);
-    aviso.textContent = n; aviso.hidden = !n;
+    mostrarSemGestor(abrigos.filter((a) => a.sem_gestor));
     lista.replaceChildren(...(abrigos.length ? abrigos.map((a) => cartaoDoAbrigo(a, { recarregar: carregar, mostrarCodigo, esconderCodigo, aoErro }))
       : [el("li", { class: "vazio", texto: "Você ainda não tem abrigos. Crie um ou traga um que já existe." })]));
     const pendentes = rc.ok ? rc.dados.filter((c) => c.tipo === "entrada" && c.estado === "pendente") : [];

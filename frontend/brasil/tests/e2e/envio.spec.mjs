@@ -76,9 +76,8 @@ test("o destino e o Regional leem que o envio aguarda a saída", async () => {
   await foto(destino, "destino-aguardando");
   await destino.context().close();
   const regional = await entrar("regional", "/brasil/regional");
-  const selo = regional.locator(".selo.pedido-aguardando_saida").first();
+  const selo = regional.getByRole("img", { name: "Aguardando saída" }).first();
   await selo.scrollIntoViewIfNeeded();
-  assert.equal(await selo.textContent(), "Aguardando saída");
   await foto(regional, "regional-aguardando");
   assert.deepEqual(regional.erros, []);
   await regional.context().close();

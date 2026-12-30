@@ -10,7 +10,7 @@
 {% endblock %}
 {% block scripts %}
 <script type="module">
-import { el, acao, avisar, rotulo, CONVITE, URGENCIA } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, icone, acao, avisar, rotulo, CONVITE, URGENCIA } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 const lista = document.getElementById("lista"), msg = document.getElementById("msg");
 async function carregar() {
   const r = await acao("meus_convites");
@@ -19,7 +19,8 @@ async function carregar() {
   if (badge) { badge.textContent = String(pend); badge.hidden = pend === 0; }
   lista.replaceChildren(...(r.dados.length ? r.dados.map((c) => el("li", {}, [
     el("div", { class: "item-texto" }, [
-      el("span", { class: "item-titulo" }, [c.title, el("span", { class: `selo ${c.status}`, texto: rotulo(CONVITE, c.status) })]),
+      el("span", { class: "item-titulo" }, [c.title,
+        icone({ selected: "espera", confirmed: "ok", declined: "encerrado" }[c.status], rotulo(CONVITE, c.status), { tabindex: "0" })]),
       el("span", { class: "item-meta", texto: `${c.org_name || "ONG"} · ${c.crisis_title || ""}${c.crisis_uf ? " · " + c.crisis_uf : ""} · urgência ${rotulo(URGENCIA, c.urgency)}` }),
       c.description ? el("span", { class: "item-meta", texto: c.description }) : null]),
     c.status === "selected" ? el("div", { class: "acoes" }, [

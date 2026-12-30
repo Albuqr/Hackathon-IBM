@@ -1,6 +1,6 @@
 // Dash Brasil — a página de um abrigo para o Regional (ADR 0021): o que falta (com "Mandar"), os envios em curso e os itens,
 // só leitura. O estoque e os dias da água não vêm da API por inteiro: com eles daria para calcular a saúde das pessoas.
-import { el, acao, avisar, toast, data, seloEstado, comConfirmacao, comUnidade } from "./cliente.js";
+import { el, acao, avisar, toast, data, iconeEstado, comConfirmacao, comUnidade } from "./cliente.js";
 import { textoPedido } from "./pedidos.js";
 import { ordenarItens, nivel } from "./itens.js";
 import { pictogramaDoItem, corDoItem } from "./pictogramas.js";
@@ -15,7 +15,7 @@ export const textosDoItem = (x) => [x.cobertura, x.estoque != null && `Tem ${com
 
 const cartaoItem = (x) => el("li", { class: `item-cartao ${corDoItem(x)}` }, [el("div", { class: "item-topo-botao so-leitura" }, [
   pictogramaDoItem(x, nivel(x)),
-  el("span", { class: "item-topo" }, [el("span", { class: "item-titulo", texto: x.nome }), x.status && seloEstado(x.status)]),
+  el("span", { class: "item-topo" }, [el("span", { class: "item-titulo", texto: x.nome }), (x.status || x.tipo_item !== "so_pedido") && iconeEstado(x.status, { tabindex: "0" })]),
   ...textosDoItem(x).map((t) => el("span", { class: "item-meta", texto: t }))])]);
 
 export function iniciarAbrigo(raiz, { id, grupos, msg }) {
@@ -41,7 +41,7 @@ export function iniciarAbrigo(raiz, { id, grupos, msg }) {
       confirmar: "Confirmar verificação", fazer: chamar("verificar_abrigo", `${a.nome}: verificado`),
       classes: { abrir: "botao botao-secundario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" } });
     raiz.replaceChildren(
-      el("div", { class: "cartao regional-abrigo" }, [selosDoAbrigo(a),
+      el("div", { class: "cartao regional-abrigo" }, [selosDoAbrigo(a, { tabindex: "0" }),
         el("p", { class: "item-meta", texto: [a.endereco, [a.municipio, a.uf].filter(Boolean).join(" · ")].filter(Boolean).join(", ") }),
         el("p", { class: "regional-motivo", texto: textoVisao(a.visao) }), lotacao(a),
         (podeAssumir(a) || verificar) && el("div", { class: "acoes" }, [
@@ -51,7 +51,7 @@ export function iniciarAbrigo(raiz, { id, grupos, msg }) {
         verificar && verificar.caixa]),
       secao("t-falta", `O que falta (${necessidades.length})`, [necessidades.length
         ? el("ul", { class: "sem-contagem" }, necessidades.map((n) => el("li", {}, [
-          el("div", {}, [el("p", { class: "item-titulo", texto: textoPedido(n) }), el("p", { class: "dica" }, [n.status && seloEstado(n.status), ` ${textoOrigens(n)}`])]),
+          el("div", {}, [el("p", { class: "item-titulo", texto: textoPedido(n) }), el("p", { class: "dica" }, [iconeEstado(n.status, { tabindex: "0" }), ` ${textoOrigens(n)}`])]),
           el("button", { type: "button", class: "botao botao-primario", id: `pedido-${n.pedido_id}`, "aria-haspopup": "dialog", texto: "Mandar",
             "aria-label": `Mandar ${n.item_nome}`, onclick: () => gaveta.mandar(n) })])))
         : el("p", { class: "dica", texto: "Nenhum pedido aberto." })]),

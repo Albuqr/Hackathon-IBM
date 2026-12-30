@@ -1,4 +1,4 @@
-// Contraste dos selos nos dois temas (WCAG AA: 4,5 para texto pequeno). Rodar: node --test frontend/brasil/tests/contraste.test.mjs
+// Contraste dos ícones e das cores sólidas nos dois temas (WCAG AA: 4,5 para texto pequeno). Rodar: node --test frontend/brasil/tests/contraste.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,15 +22,20 @@ function contraste(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-for (const [nome, tema] of [["claro", claro], ["escuro", escuro]]) {
-  test(`selo "Sem gestor" legível no tema ${nome}`, () => {
-    const regra = css.match(/\.selo\.selo-alerta \{([^}]*)\}/)[1];
-    const fundo = cor(regra.match(/background: ([^;]+);/)[1], tema), letra = cor(regra.match(/[^-]color: ([^;]+);/)[1], tema);
-    assert.ok(contraste(fundo, letra) >= 4.5, `contraste ${contraste(fundo, letra).toFixed(1)}`);
-  });
-}
+// Os ícones de status: cada classe do CSS tem o seu desenho, e o traço se destaca do cartão nos dois temas (3:1, WCAG 1.4.11).
+test("todo ícone de status tem desenho e se destaca do cartão, claro e escuro", () => {
+  const icones = [...css.matchAll(/--cor-icone: var\((--icone-\w+)\); --icone: url\("icones\/(\w+)\.svg"\)/g)].map((m) => [m[2], m[1]]);
+  assert.deepEqual(icones.map(([nome]) => nome).sort(), ["caminho", "encerrado", "escalado", "espera", "ok", "precisa", "protegido", "sobrando", "urgente"]);
+  for (const [nome, traco] of icones) {
+    assert.match(readFileSync(new URL(`../static/icones/${nome}.svg`, import.meta.url), "utf8"), /^<svg /);
+    for (const tema of [claro, escuro]) {
+      const c = contraste(variavel(tema, traco), variavel(tema, "--cartao"));
+      assert.ok(c >= 3, `${nome}: ${c.toFixed(1)}`);
+    }
+  }
+});
 
-// As cores sólidas são as mesmas nos dois temas; o selo sobre o cartão inverte o par, então vale para os dois.
+// As cores sólidas são as mesmas nos dois temas.
 for (const s of ["urgente", "precisa", "tranquilo", "sobrando"]) {
   test(`letra legível sobre a cor sólida "${s}", sem outro valor no tema escuro`, () => {
     assert.ok(contraste(variavel(claro, `--${s}`), variavel(claro, `--sobre-${s}`)) >= 4.5);

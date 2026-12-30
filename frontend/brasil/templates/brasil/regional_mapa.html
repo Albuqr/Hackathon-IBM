@@ -6,10 +6,10 @@
   <div class="pagina-cabeca"><h1>Mapa</h1></div>
   <p class="aviso" id="msg" role="alert" hidden></p>
   <ul class="mapa-legenda" aria-label="Legenda do mapa">
-    {% for status, letra, nome in [("urgente", "U", "Urgente"), ("precisa", "P", "Precisa"), ("ok", "O", "OK"), ("sobrando", "S", "Sobrando"), ("sem-status", "?", "Sem status")] %}
-    <li><i class="marca-abrigo marca-status {{ status }}" aria-hidden="true">{{ letra }}</i>{{ nome }}</li>
+    {% for status, nome in [("urgente", "Urgente"), ("precisa", "Precisa"), ("ok", "OK"), ("sobrando", "Sobrando"), ("espera", "Sem status")] %}
+    <li><i class="marca-abrigo marca-status {{ status }}" aria-hidden="true"></i>{{ nome }}</li>
     {% endfor %}
-    <li><i class="marca-abrigo marca-status sem-status nv" aria-hidden="true"></i>Borda tracejada: não verificado</li>
+    <li><i class="marca-abrigo marca-status espera nv" aria-hidden="true"></i>Borda tracejada: não verificado</li>
     <li><i class="marca-centro" aria-hidden="true"></i>Centro de distribuição</li>
     <li><svg viewBox="0 0 34 4" aria-hidden="true"><path class="linha-envio" d="M0 2h34" stroke-width="4"/></svg>Envio a caminho</li>
     <li><svg viewBox="0 0 34 4" aria-hidden="true"><path class="linha-envio aguardando" d="M0 2h34" stroke-width="4"/></svg>Envio aguardando saída</li>

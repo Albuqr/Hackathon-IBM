@@ -1,7 +1,7 @@
 // Dash Brasil — Gestor Regional (ADR 0011): as listas de abrigos e centros que ele vê, o mapa da cobertura e a escolha dos
 // municípios; e `telaViva`, a atualização a cada minuto que as telas dele dividem. A API decide quem vê o quê; aqui só se
 // desenha. Pessoas só em contagem, nunca nomes.
-import { el, acao, avisar, textoSeguro, toast, textoItem, seloEstado, porNome, comUnidade, NOME_STATUS } from "./cliente.js";
+import { el, acao, avisar, textoSeguro, toast, textoItem, icone, iconeEstado, porNome, comUnidade, NOME_STATUS } from "./cliente.js";
 import { ESTADO } from "./pedidos.js";
 import { criarAtualizador } from "./atualizacao.js";
 import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
@@ -38,11 +38,10 @@ export function juntarLugares(atuais, novos, ordenar = (lista) => [...lista].sor
 }
 
 const temLocal = (a) => a.lat != null && a.lon != null;
-const LETRA = { urgente: "U", precisa: "P", ok: "O", sobrando: "S" };
 
-// Pontos para o mapa, só dos abrigos com local: a cor e a letra são do pior item, e o rótulo diz os dois por escrito.
+// Pontos para o mapa, só dos abrigos com local: o ícone é o do pior item, e o rótulo o diz por escrito.
 export const marcasAbrigos = (abrigos) => abrigos.filter(temLocal).map((a) => ({ id: a.id, lat: a.lat, lon: a.lon, status: a.status,
-  letra: LETRA[a.status] ?? "?", verificado: a.verificado,
+  verificado: a.verificado,
   rotulo: [a.nome, NOME_STATUS[a.status] ?? "Sem status", !a.verificado && "não verificado"].filter(Boolean).join(" · ") }));
 
 // Uma linha por par de lugares que o Regional vê, com os envios dele; tracejada enquanto nenhum saiu. Sem uma das pontas, o
@@ -70,10 +69,10 @@ export const MAXIMO_MUNICIPIOS = 200;  // o mesmo limite da API (cobertura.MUNIC
 
 export const lotacao = (a) => el("p", { class: "regional-lotacao" }, [
   el("b", { texto: `${num.format(a.presentes)} / ${num.format(a.capacidade)}` }), " pessoas presentes"]);
-export const selosDoAbrigo = (a) => el("div", { class: "selos" }, [
-  a.verificado ? el("span", { class: "selo verificada", texto: "Verificado" }) : el("span", { class: "selo selo-nv", texto: "Não verificado" }),
-  a.sensivel && el("span", { class: "selo", texto: "Sensível" }),
-  !a.ativo && el("span", { class: "selo", texto: "Inativo" })]);
+export const selosDoAbrigo = (a, attrs) => el("div", { class: "icones" }, [
+  a.verificado ? icone("ok", "Verificado", attrs) : icone("espera", "Não verificado", attrs),
+  a.sensivel && icone("protegido", "Sensível", attrs),
+  !a.ativo && icone("encerrado", "Inativo", attrs)]);
 
 // "2 itens urgentes · 1 item que precisa · sobra de 3 itens"
 export function textoFaltas({ necessidades, sobras }) {
@@ -91,7 +90,7 @@ function cartaoAbrigo(a) {
     el("p", { class: "item-meta", texto: [a.municipio, a.uf].filter(Boolean).join(" · ") }),
     el("p", { class: "regional-motivo", texto: textoVisao(a.visao) }),
     lotacao(a),
-    el("p", { class: "regional-faltas" }, [pior && seloEstado(pior.status), textoFaltas(a)]),
+    el("p", { class: "regional-faltas" }, [pior && iconeEstado(pior.status), textoFaltas(a)]),
   ]);
 }
 
@@ -100,7 +99,7 @@ function cartaoAbrigo(a) {
 function itens(titulo, lista) {
   return lista.length > 0 && el("div", { class: "regional-itens" }, [
     el("h4", { texto: titulo }),
-    el("ul", {}, lista.map((x) => el("li", {}, [seloEstado(x.status), ` ${textoItem(x)}`]))),
+    el("ul", {}, lista.map((x) => el("li", {}, [iconeEstado(x.status, { tabindex: "0" }), textoItem(x)]))),
   ]);
 }
 
@@ -121,7 +120,7 @@ function cartaoCentro(c, { msg, trocar }) {
   }
   return el("article", { class: "cartao regional-abrigo", id: `centro-${c.id}`, tabindex: "-1" }, [
     el("div", { class: "abrigo-topo" }, [el("h3", { texto: c.nome }),
-      !c.ativo && el("div", { class: "selos" }, [el("span", { class: "selo", texto: "Inativo" })])]),
+      !c.ativo && icone("encerrado", "Inativo", { tabindex: "0" })]),
     el("p", { class: "item-meta", texto: [c.municipio, c.uf].filter(Boolean).join(" · ") }),
     c.visao && el("p", { class: "regional-motivo", texto: textoVisao(c.visao) }),
     itens("Falta", c.necessidades),
@@ -230,8 +229,8 @@ export async function iniciarMapa(caixa, { msg }) {
   if (painel.ok) marcar?.(painel.dados.abrigos, painel.dados.centros, envios.ok ? envios.dados : []);
 }
 
-const iconeAbrigo = (m) => L.divIcon({ className: `marca-abrigo marca-status ${m.status ?? "sem-status"}${m.verificado ? "" : " nv"}`,
-  html: m.letra, iconSize: [30, 30] });
+const iconeAbrigo = (m) => L.divIcon({ className: `marca-abrigo marca-status ${m.status ?? "espera"}${m.verificado ? "" : " nv"}`,
+  iconSize: [34, 34] });
 
 const iconeCentro = () => L.divIcon({ className: "marca-centro", iconSize: [22, 22] });
 

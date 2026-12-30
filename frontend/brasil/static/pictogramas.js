@@ -37,12 +37,19 @@ const no = (tag, attrs, filhos = []) => {
 };
 export const desenho = (tracos) => no("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: "pictograma" }, [no("path", { d: tracos })]);
 
-export function pictogramaDoItem(x, nivel) {
+function figura(x, nivel, corte, classe) {
   const { forma, tracos } = ITENS[x.nome] ?? CAIXA;
-  const corte = `nivel-${x.id}`;
-  return no("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: "pictograma pictograma-item" }, [
+  return no("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: `pictograma ${classe}` }, [
     no("clipPath", { id: corte, clipPathUnits: "objectBoundingBox" }, [no("rect", { x: 0, y: 1 - nivel, width: 1, height: nivel })]),
     no("path", { d: forma, class: "cheio", "clip-path": `url(#${corte})` }),
     no("path", { d: forma }),
     ...(tracos ? [no("path", { d: tracos })] : [])]);
 }
+export const pictogramaDoItem = (x, nivel) => figura(x, nivel, `nivel-${x.id}`, "pictograma-item");
+
+// Quanto há diante do alvo, em desenhos do próprio item: um por unidade até 10; acima disso, cada um vale um décimo do alvo.
+export const cheiosDaFileira = ({ estoque, alvo }) => {
+  const n = Math.min(10, Math.ceil(alvo));
+  return Array.from({ length: n }, (_, i) => Math.min(1, Math.max(0, (estoque / alvo) * n - i)));
+};
+export const fileiraDoItem = (x) => cheiosDaFileira(x).map((cheio, i) => figura(x, cheio, `fila-${x.id}-${i}`, "pictograma-fila"));

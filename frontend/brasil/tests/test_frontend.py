@@ -240,13 +240,13 @@ def test_abrigo_com_abrigos_mostra_o_painel_e_marca_nao_verificado(front, logar,
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
     # um abrigo por vez: o primeiro, até escolher outro no seletor
     assert 'id="etapas"' not in html and "Ginásio Fictício" in html and "Porto Alegre · RS" in html
-    assert html.count(">Não verificado<") == 1 and ">Verificado<" not in html
-    assert html.count("não verificado") + html.count("Não verificado") == 1  # um selo, sem repetir no texto
+    assert html.count('aria-label="Não verificado"') == 1 and 'aria-label="Verificado"' not in html
+    assert html.count("não verificado") + html.count("Não verificado") == 1  # um ícone, sem repetir no texto
     assert html.count("A busca de pessoas fica restrita a este abrigo até ele ser verificado.") == 1  # ADR 0009
     assert 'href="/brasil/abrigo/4/pessoas"' in html and 'href="/brasil/abrigo/4/estoque"' in html
     assert 'href="/brasil/abrigo/4/editar"' in html and "Novo abrigo" in html
     html = cli.get("/brasil/abrigo?abrigo=5").get_data(as_text=True)
-    assert html.count(">Verificado<") == 1 and "Não verificado" not in html and "restrita a este abrigo" not in html
+    assert html.count('aria-label="Verificado"') == 1 and "Não verificado" not in html and "restrita a este abrigo" not in html
     assert 'href="/brasil/abrigo/5/pessoas"' in html and 'href="/brasil/abrigo/4/pessoas"' not in html
     assert cli.get("/brasil/abrigo?abrigo=77").status_code == 404  # não é dele (a API não devolveu)
     assert 'id="etapas"' in cli.get("/brasil/abrigo?novo=1").get_data(as_text=True)
@@ -436,7 +436,7 @@ def test_abrigo_exige_login(front):
 
 def test_cadastro_de_gestor_entra_e_vai_para_o_abrigo(front):
     cli, api = front
-    assert "Cadastrar meu abrigo" in cli.get("/brasil/entrar").get_data(as_text=True)
+    assert "/brasil/cadastro" not in cli.get("/brasil/entrar").get_data(as_text=True)  # quem cadastra é o admin ou a Área
     assert cli.get("/brasil/cadastro").status_code == 200
     api.respostas[("POST", "/cadastro")] = (200, {"id": 12, "role": "gestor_abrigo", "name": "Maria Fictícia", "email": "m@teste.brasil"})
     r = cli.post("/brasil/cadastro", data={"nome": "Maria Fictícia", "email": "m@teste.brasil", "telefone": "", "senha": "senha-forte-1"})

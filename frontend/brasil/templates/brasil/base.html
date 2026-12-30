@@ -40,6 +40,7 @@
         <span class="marca-nome">Crisis Monitor</span> <span class="marca-selo">Brasil</span>
       </a>
       <nav class="menu" id="menu" aria-label="Navegação">
+        {% if do_regional %}<a class="menu-minha-regiao {{ 'botao botao-secundario' if atual == 'brasil.mapa' }}" href="{{ url_for('brasil.regional') }}" {{ 'aria-current=true' if atual != 'brasil.mapa' }}>{% if atual == 'brasil.mapa' %}<span aria-hidden="true">‹</span> {% endif %}Minha região</a>{% endif %}
         {% if br_ve_mapa %}<a href="{{ url_for('brasil.mapa') }}" {{ 'aria-current=page' if atual == 'brasil.mapa' }}>{{ "Mapa de crises" if do_regional else "Mapa" }}</a>{% endif %}
         {% if br_role == 'volunteer' %}
           <a href="{{ url_for('brasil.perfil') }}" {{ 'aria-current=page' if atual == 'brasil.perfil' }}>Começar</a>

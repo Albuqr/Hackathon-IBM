@@ -46,10 +46,10 @@ test("item com e sem quantidade", () => {
   assert.equal(textoItem({ nome: "Ambulância", quantidade: 2, unidade: "veículos" }), "Ambulância (2 veículos)");
 });
 
-test("o mapa só marca abrigo com local, com a letra e o nome do status", () => {
+test("o mapa só marca abrigo com local, com o nome do status", () => {
   assert.deepEqual(marcasAbrigos([abrigo(3, "Com", { verificado: true, status: "urgente" }), abrigo(4, "Sem", { lat: null, lon: null })]),
-    [{ id: 3, lat: -30, lon: -51, status: "urgente", letra: "U", rotulo: "Com · Urgente", verificado: true }]);
-  assert.deepEqual(marcasAbrigos([abrigo(5, "Novo", { status: null })]).map((m) => [m.letra, m.rotulo]), [["?", "Novo · Sem status · não verificado"]]);
+    [{ id: 3, lat: -30, lon: -51, status: "urgente", rotulo: "Com · Urgente", verificado: true }]);
+  assert.deepEqual(marcasAbrigos([abrigo(5, "Novo", { status: null })]).map((m) => m.rotulo), ["Novo · Sem status · não verificado"]);
 });
 
 test("a linha do envio só aparece com as duas pontas, e fica cheia quando algum saiu", () => {

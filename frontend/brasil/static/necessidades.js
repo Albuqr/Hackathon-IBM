@@ -1,7 +1,7 @@
 // Dash Brasil — Necessidades do Regional (ADR 0021): o que falta, do pior para o menos grave, com a origem sugerida; os
 // envios em curso; e os abrigos sem contagem. A ordem e a sugestão vêm da API. Tocar numa linha abre a gaveta, com um envio
 // por origem e um só "Mandar"; com ela aberta, a atualização de cada minuto espera.
-import { el, acao, avisar, toast, data, seloEstado, comConfirmacao, comUnidade } from "./cliente.js";
+import { el, acao, avisar, toast, data, icone, iconeEstado, comConfirmacao, comUnidade } from "./cliente.js";
 import { ESTADO, ate, textoPedido, avisoMudou, textoConfirmarCancelamento, faltaParaCancelar } from "./pedidos.js";
 import { nivel, soPedido } from "./itens.js";
 import { pictogramaDoItem, corDoItem } from "./pictogramas.js";
@@ -57,10 +57,11 @@ export function textoConfirmarEnvios(n, linhas) {
 
 const CLASSES = { abrir: "botao botao-primario", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" };
 
-function cabecaDaGaveta(titulo, meta, fechar) {
-  return el("div", { class: "gaveta-cabeca" }, [
+function cabecaDaGaveta(titulo, meta, fechar, item) {
+  return el("div", { class: `gaveta-cabeca ${item ? corDoItem(item) : ""}` }, [
+    item && pictogramaDoItem(item, nivel(item)),
     el("div", {}, [el("h2", { id: "gaveta-titulo", tabindex: "-1", texto: titulo }), el("p", { class: "dica", texto: meta })]),
-    el("button", { type: "button", class: "botao botao-secundario", texto: "Fechar", onclick: fechar })]);
+    el("button", { type: "button", class: "gaveta-fechar", "aria-label": "Fechar", texto: "×", onclick: fechar })]);
 }
 
 // Um envio por linha, começando pela sugestão. feito(aviso) depois que a API aceitou; mudou(erro) depois de um 409.
@@ -130,10 +131,12 @@ function painelMandar(n, { aviso, fechar, feito, mudou }) {
     }
     const textoErro = linhas.length ? falta?.texto ?? "" : "";
     if (erro.textContent !== textoErro) erro.textContent = textoErro;
-    const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra === 0 ? "O pedido fica completo." : "";
+    const textoResta = sobra > 0 ? `Ainda ${faltam(sobra, n.unidade)}.` : sobra < 0 ? ""
+      : `O pedido fica completo.${linhas.some((l) => l.fonte.tipo !== "doador") ? " Para usar um doador, diminua a quantidade." : ""}`;
+    doador.hidden = sobra <= 0;  // sem o que falta mandar, não há o que pedir ao doador
     if (resta.textContent !== textoResta) resta.textContent = textoResta;
     mandar.disabled = travado || Boolean(falta);
-    doador.disabled = travado || sobra <= 0 || linhas.length >= MAX_ENVIOS;
+    doador.disabled = travado || linhas.length >= MAX_ENVIOS;
     if (escalar) escalar.botao.disabled = travado;
   }
 
@@ -144,15 +147,13 @@ function painelMandar(n, { aviso, fechar, feito, mudou }) {
   }
   revalidar();
   return [
-    cabecaDaGaveta(textoPedido(n), `${n.abrigo_nome} · ${comUnidade(n.pessoas, "pessoas")}`, fechar),
+    cabecaDaGaveta(textoPedido(n), `${n.abrigo_nome} · ${comUnidade(n.pessoas, "pessoas")}`, fechar, { ...n, nome: n.item_nome }),
     aviso && el("p", { class: "aviso info", role: "alert", texto: aviso }),
     n.nao_saiu.length > 0 && el("p", { class: "dica", texto: `Não saiu de: ${n.nao_saiu.join(", ")}` }),
     !linhas.length && el("p", { class: "dica", texto: soPedido(n) ? "Profissionais e veículos vêm de um doador ou órgão."
       : "Nenhum abrigo ou centro que você vê tem sobra. Use um doador ou escale." }),
-    lista, resta,
-    el("div", { class: "acoes" }, [doador, escalar && escalar.botao]),
-    escalar && escalar.caixa,
-    erro, el("div", { class: "acoes" }, [mandar]), caixa];
+    lista, doador,
+    el("div", { class: "gaveta-pe" }, [resta, erro, el("div", { class: "acoes" }, [mandar, escalar && escalar.botao]), escalar && escalar.caixa, caixa])];
 }
 
 // Um item sem contagem: contar e, onde o Regional pode, pedir. O pedido é digitado: a API não sugere a quantidade (ADR 0021).
@@ -181,7 +182,8 @@ function linhaContar(abrigo, x) {
   };
   function desenhar(c, contou) {
     li.replaceChildren(...[
-      el("div", { class: "sem-contagem-nome" }, [el("span", { class: "item-titulo", texto: c.nome }), c.status && seloEstado(c.status)]),
+      el("div", { class: "sem-contagem-nome" }, [el("span", { class: "item-titulo", texto: c.nome }),
+        (c.status || !soPedido(c)) && iconeEstado(c.status, { tabindex: "0" })]),
       !soPedido(c) && el("p", { class: "dica", texto: c.contado_em ? `Última contagem: ${data(c.contado_em)}` : "Nunca contado" }),
       c.pedida > 0 && el("p", { class: "dica", texto: `Pedido: ${comUnidade(c.pedida, c.unidade)}` }),
       !soPedido(c) && formulario("Quanto tem no abrigo", "Salvar contagem", "regional_contar", false, `${c.nome}: contagem salva`),
@@ -259,8 +261,8 @@ function cancelarEnvio(p, { depois, mudou }) {
 export function linhaEnvio(p, { msg, tela, titulo }) {
   const focar = () => document.getElementById(titulo)?.focus();
   return el("li", { class: "regional-pedido", id: `envio-${p.id}`, tabindex: "-1" }, [
-    el("div", { class: "selos" }, [el("span", { class: `selo pedido-${p.estado}`, texto: ESTADO[p.estado] })]),
-    el("p", { texto: `${textoPedido(p)} · para ${p.abrigo_nome}` }),
+    el("p", { class: "com-icone" }, [icone(p.estado === "a_caminho" ? "caminho" : "espera", ESTADO[p.estado], { tabindex: "0" }),
+      `${textoPedido(p)} · para ${p.abrigo_nome}`]),
     p.prazo && el("p", { class: "dica", texto: `A origem confirma a saída até ${ate(p.prazo)}.` }),
     ...cancelarEnvio(p, { depois: async (texto) => { toast(texto); await tela().recarregar(); focar(); },
       mudou: async (erro) => { if (await tela().recarregar()) avisar(msg, avisoMudou(p, erro)); focar(); } })]);
@@ -278,8 +280,8 @@ function linhaNecessidade(n, abrir) {
   const x = { ...n, id: `necessidade-${n.pedido_id}`, nome: n.item_nome };
   const celula = (rotulo, filhos, classe) => el("td", { "data-rotulo": rotulo, class: classe }, filhos);
   return el("tr", { onclick: abrir }, [
-    celula("Status", [n.status ? seloEstado(n.status) : "Sem status",
-      n.estado === "escalado" && el("span", { class: "selo pedido-escalado", texto: ESTADO.escalado })], "necessidade-status"),
+    celula("Status", [iconeEstado(n.status, { tabindex: "0" }),
+      n.estado === "escalado" && icone("escalado", ESTADO.escalado, { tabindex: "0" })], "necessidade-status"),
     el("td", { class: `necessidade-item ${corDoItem(x)}` }, [el("div", {}, [pictogramaDoItem(x, nivel(x)),
       el("button", { type: "button", id: `pedido-${n.pedido_id}`, "aria-haspopup": "dialog", texto: textoPedido(n) })])]),
     celula("Onde", el("a", { id: `onde-${n.pedido_id}`, onclick: (e) => e.stopPropagation(), texto: n.abrigo_nome,
