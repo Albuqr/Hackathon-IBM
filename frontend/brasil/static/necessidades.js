@@ -276,6 +276,14 @@ export async function buscarJuntas(acoes, montar) {
 
 // ---------- tela ----------
 
+const enderecoDo = (x) => (x.centro ? `/brasil/centros/${x.abrigo_id}/estoque` : `/brasil/regional/abrigos/${x.abrigo_id}`);
+
+// Um lugar com falta que ninguém pediu: só o status de cada item, porque a API não diz a quantidade (ADR 0021).
+const linhaSemPedido = (s) => el("li", {}, [
+  el("div", {}, [el("p", { class: "item-titulo", texto: s.abrigo_nome }), el("p", { class: "dica", texto: comUnidade(s.pessoas, "pessoas") }),
+    el("ul", { class: "sem-pedido-itens" }, s.itens.map((x) => el("li", { class: "com-icone" }, [iconeEstado(x.status, { tabindex: "0" }), x.nome])))]),
+  el("a", { class: "botao botao-secundario", texto: s.centro ? "Ver centro" : "Ver abrigo", "aria-label": `Ver ${s.abrigo_nome}`, href: enderecoDo(s) })]);
+
 function linhaNecessidade(n, abrir) {
   const x = { ...n, id: `necessidade-${n.pedido_id}`, nome: n.item_nome };
   const celula = (rotulo, filhos, classe) => el("td", { "data-rotulo": rotulo, class: classe }, filhos);
@@ -285,7 +293,7 @@ function linhaNecessidade(n, abrir) {
     el("td", { class: `necessidade-item ${corDoItem(x)}` }, [el("div", {}, [pictogramaDoItem(x, nivel(x)),
       el("button", { type: "button", id: `pedido-${n.pedido_id}`, "aria-haspopup": "dialog", texto: textoPedido(n) })])]),
     celula("Onde", el("a", { id: `onde-${n.pedido_id}`, onclick: (e) => e.stopPropagation(), texto: n.abrigo_nome,
-      href: n.centro ? `/brasil/centros/${n.abrigo_id}/estoque` : `/brasil/regional/abrigos/${n.abrigo_id}` })),
+      href: enderecoDo(n) })),
     celula("Pessoas", String(n.pessoas), "num"),
     celula("Espera", textoEspera(n.criado_em)),
     celula("Origem sugerida", [textoOrigens(n),
@@ -302,13 +310,16 @@ export function iniciarNecessidades(raiz, { msg }) {
     ocupado: () => gaveta.aberta() || Boolean(raiz.querySelector(".regional-confirmar:not([hidden])")),
     buscar: () => buscarJuntas([acao("necessidades_regional"), acao("envios_regional")], (n, envios) => ({ ...n, envios })) });
 
-  function desenhar({ necessidades, envios, sem_contagem: semContagem }) {
+  function desenhar({ necessidades, envios, sem_pedido: semPedido, sem_contagem: semContagem }) {
     const colunas = ["Status", "O que falta", "Onde", "Pessoas", "Espera", "Origem sugerida"];
     raiz.replaceChildren(
       secao("t-necessidades", `O que falta (${necessidades.length})`, [necessidades.length
         ? el("table", { class: "tabela necessidades" }, [el("thead", {}, [el("tr", {}, colunas.map((c) => el("th", { scope: "col", texto: c })))]),
           el("tbody", {}, necessidades.map((n) => linhaNecessidade(n, () => gaveta.mandar(n))))])
         : el("p", { class: "dica", texto: "Nenhum pedido aberto nos abrigos que você vê." })]),
+      ...(semPedido.length ? [secao("t-sem-pedido", `Falta, mas ninguém pediu (${semPedido.length})`, [
+        el("p", { class: "dica", texto: "Fale com o gestor para ele pedir. Se o abrigo está sem gestor, peça por ele em \"Sem contagem\"." }),
+        el("ul", { class: "sem-contagem" }, semPedido.map(linhaSemPedido))])] : []),
       secao("t-envios", `Aguardando saída e a caminho (${envios.length})`, [envios.length
         ? el("ul", { class: "regional-pedidos" }, envios.map((p) => linhaEnvio(p, { msg, tela: () => tela, titulo: "t-envios" }))) : el("p", { class: "dica", texto: "Nenhum envio em curso." })]),
       secao("t-sem-contagem", `Sem contagem (${semContagem.length})`, [

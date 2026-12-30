@@ -152,6 +152,39 @@ def test_o_escalado_continua_na_lista_e_o_que_ja_vem_nao(c):
     assert [(n["item_nome"], n["estado"]) for n in lista(c)] == [("Água", "escalado")]
 
 
+# ── o que falta sem pedido ─────────────────────────────────────────────
+def contar(c, uid, aid, nome_busca, quantidade):
+    r = c.cli.put(f"/brasil/abrigos/{aid}/estoque/{item(c, nome_busca)}/contagem", json={"quantidade": quantidade}, headers=como(uid))
+    assert r.status_code == 200, r.text
+
+
+def sem_pedido(c, uid=None) -> list[tuple]:
+    return [(s["abrigo_id"], [(i["nome"], i["status"]) for i in s["itens"]]) for s in necessidades(c, uid)["sem_pedido"]]
+
+
+def test_falta_que_ninguem_pediu_aparece_a_parte_e_some_quando_alguem_pede(c):
+    pessoas(c, c.b, 10)
+    contar(c, c.gb, c.b, "colchoes", 2)
+    assert (lista(c), sem_pedido(c)) == ([], [(c.b, [("Colchões", "urgente")])])
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 8)
+    assert ([n["item_nome"] for n in lista(c)], sem_pedido(c)) == (["Colchões"], [])
+    # a caminho também já foi pedido
+    assert enviar_varios(c, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"], (8, DOADOR)).status_code == 200
+    assert (lista(c), sem_pedido(c)) == ([], [])
+
+
+def test_sem_pedido_vem_do_pior_e_com_mais_pessoas_e_so_do_que_o_regional_ve(c):
+    cheio = novo_abrigo(c.cli, c.gb, "poa", "Abrigo Cheio Fictício")
+    fechado = novo_abrigo(c.cli, c.gb, "poa", "Abrigo Fechado Fictício")
+    protegido = novo_abrigo(c.cli, c.ga, "poa", "Casa Protegida Fictícia", sensivel=True)
+    for uid, aid, quantas in ((c.gb, c.b, 5), (c.gb, cheio, 8), (c.gb, fechado, 9), (c.ga, protegido, 9)):
+        pessoas(c, aid, quantas)
+        contar(c, uid, aid, "colchoes", 0)
+    contar(c, c.gb, c.b, "cobertores", 5)
+    executar(c, "UPDATE abrigos SET ativo=0 WHERE id=?", fechado)
+    assert sem_pedido(c) == [(cheio, [("Colchões", "urgente")]), (c.b, [("Colchões", "urgente")])]
+
+
 # ── a origem que não confirmou ─────────────────────────────────────────
 @pytest.mark.parametrize("como_falha", ["venceu", "recusou"])
 def test_origem_que_nao_confirmou_sai_da_sugestao_por_24_horas(c, como_falha):
@@ -373,7 +406,7 @@ def test_so_o_regional_confirmado(c, perfil, status):
 def test_fora_da_visao_nada_aparece_e_gravar_e_404_igual_ao_inexistente(c):
     cobrir(c.cli, c.reg2, CANOAS)
     mandar(c)
-    assert necessidades(c, c.reg2) == {"necessidades": [], "sem_contagem": []}
+    assert necessidades(c, c.reg2) == {"necessidades": [], "sem_pedido": [], "sem_contagem": []}
     assert c.cli.get("/brasil/regional/envios", headers=como(c.reg2)).json() == []
     for acao in ("contagem", "pedido"):
         fora, nada = (do_regional(c, aid, "agua", acao, 5, c.reg2) for aid in (c.a, 999999))
@@ -403,6 +436,9 @@ def test_a_lista_nao_diz_quantos_tem_problema_de_saude(c):
     # consumo, taxa e sugestão deixariam calcular quantos são
     assert set(r.json()) == {"estoque", "id", "nome", "grupo", "unidade", "tipo_item", "status", "contado_em", "precisa_contar", "pedida"}
     novo_abrigo(c.cli, c.ga, "poa", "Abrigo Nunca Contado Fictício")
+    contar(c, c.gb, c.b, "colchoes", 0)
+    [s] = necessidades(c)["sem_pedido"]
+    assert set(s) == {"abrigo_id", "abrigo_nome", "centro", "pessoas", "itens"} and set(s["itens"][0]) == {"id", "nome", "status"}
     for a in necessidades(c)["sem_contagem"]:
         assert all(set(i) == set(r.json()) - {"estoque"} for i in a["itens"])
 
