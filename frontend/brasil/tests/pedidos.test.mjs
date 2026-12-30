@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ESTADO, textoPedido, ordenarPedidos, origensPossiveis, avisoPedidosIndisponiveis, avisoMudou,
   avisoJaRecebido, faltaParaMandar, textoConfirmarEnvio, fonteDe, textoSaida, avisoSaidasIndisponiveis, textoConfirmarCancelamento,
-  faltaParaCancelar } from "../static/pedidos.js";
+  faltaParaCancelar, situacaoDoEnvio, rotuloChegou, textoAConfirmar, textosDosAvisos } from "../static/pedidos.js";
 
 const pedido = (extra = {}) => ({ id: 1, abrigo_id: 10, abrigo_nome: "Ginásio Fictício", item_id: 3, item_nome: "Água", unidade: "litros",
   so_necessidade: false, prioridade: "urgente", quantidade: 200, estado: "aberto", fonte: null, ...extra });
@@ -11,8 +11,8 @@ const sobra = (id, quantidade) => ({ id, nome: "Água", status: "sobrando", quan
 const abrigo = (id, nome, sobras = []) => ({ id, nome, necessidades: [], sobras });
 
 test("o nome de cada estado do pedido na tela", () => {
-  assert.deepEqual(ESTADO, { aberto: "Aberto", escalado: "Escalado para a Área", a_caminho: "A caminho", recebido: "Recebido",
-    fechado: "Fechado" });
+  assert.deepEqual(ESTADO, { aberto: "Aberto", escalado: "Escalado para a Área", aguardando_saida: "Aguardando saída",
+    a_caminho: "A caminho", recebido: "Recebido", fechado: "Fechado" });
 });
 
 test("texto do pedido a caminho: quantidade com unidade, item e a fonte", () => {
@@ -105,7 +105,7 @@ test("aviso do 409 do Regional sem frase da API não deixa espaço sobrando", ()
 });
 
 test("aviso do abrigo quando outra tela já recebeu o pedido diz o item", () => {
-  assert.equal(avisoJaRecebido(pedido({ item_nome: "Cobertores" })), "Cobertores: esse pedido já foi recebido em outra tela.");
+  assert.equal(avisoJaRecebido(pedido({ item_nome: "Cobertores" }), "Passou o prazo para confirmar."), "Cobertores: Passou o prazo para confirmar.");
 });
 
 test("Mandar acima do limite diz o máximo, com a unidade, e aponta a quantidade", () => {
@@ -233,14 +233,14 @@ test("aviso de que o que saiu não carregou só quando a lista é null, não qua
 // ── cancelar o envio (Contrato A da sprint regional-lote-1) ──
 test("confirmar o cancelamento repete a quantidade com unidade, o item e o destino", () => {
   assert.equal(textoConfirmarCancelamento(pedido({ estado: "a_caminho", quantidade: 10, unidade: "peças", item_nome: "Roupas",
-    abrigo_nome: "Abrigo Eldorado Fictício" })), "Cancelar o envio de 10 peças de Roupas para Abrigo Eldorado Fictício?");
+    abrigo_nome: "Abrigo Eldorado Fictício" })), "Cancelar o envio de 10 peças de Roupas para Abrigo Eldorado Fictício? A quantidade volta para a origem. O que ainda falta volta a ser pedido.");
 });
 
 test("confirmar o cancelamento de 1 usa a unidade no singular, e de quantidade decimal o formato do Brasil", () => {
   assert.equal(textoConfirmarCancelamento(pedido({ quantidade: 1, unidade: "peças", item_nome: "Roupas", abrigo_nome: "Abrigo Eldorado Fictício" })),
-    "Cancelar o envio de 1 peça de Roupas para Abrigo Eldorado Fictício?");
+    "Cancelar o envio de 1 peça de Roupas para Abrigo Eldorado Fictício? A quantidade volta para a origem. O que ainda falta volta a ser pedido.");
   assert.equal(textoConfirmarCancelamento(pedido({ quantidade: 2.5, abrigo_nome: "Abrigo Eldorado Fictício" })),
-    "Cancelar o envio de 2,5 litros de Água para Abrigo Eldorado Fictício?");
+    "Cancelar o envio de 2,5 litros de Água para Abrigo Eldorado Fictício? A quantidade volta para a origem. O que ainda falta volta a ser pedido.");
 });
 
 test("motivo de 3 a 500 caracteres depois de tirar os espaços das pontas não falta nada", () => {
@@ -257,4 +257,32 @@ test("motivo vazio, só de espaços ou com menos de 3 caracteres diz que faltam 
 
 test("motivo com mais de 500 caracteres diz que o máximo é 500", () => {
   assert.match(faltaParaCancelar("x".repeat(501)), /500/);
+});
+
+// ---------- a saída que a origem confirma (ADR 0020) ----------
+const AGORA = new Date(2026, 11, 30, 14, 40);
+
+test("cancelar o que ainda não saiu não promete devolver nada à origem, e o de doador não fala dela", () => {
+  assert.match(textoConfirmarCancelamento(pedido({ estado: "aguardando_saida", fonte_tipo: "abrigo" })), /ainda não saiu: o estoque da origem não muda/);
+  assert.doesNotMatch(textoConfirmarCancelamento(pedido({ estado: "a_caminho", fonte_tipo: "doador" })), /origem/);
+});
+
+test("a faixa diz o que confirmar e até que horas; em outro dia, diz o dia", () => {
+  const s = { item_nome: "Água", unidade: "litros", quantidade: 200, prazo: new Date(2026, 11, 30, 16, 40).toISOString() };
+  assert.equal(textoAConfirmar(s, AGORA), "Confirme a saída de 200 litros de Água até 16:40");
+  assert.match(textoAConfirmar({ ...s, prazo: new Date(2026, 11, 31, 2, 40).toISOString() }, AGORA), /até .*31.*02:40/);
+});
+
+test("a faixa conta o que há para contar e pedir, no singular e no plural, e cala o zero", () => {
+  assert.deepEqual(textosDosAvisos({ contar: 3, pedir: 1 }), ["3 itens para contar", "1 pedido sugerido"]);
+  assert.deepEqual(textosDosAvisos({ contar: 1, pedir: 0 }), ["1 item para contar"]);
+  assert.deepEqual(textosDosAvisos({ contar: 0, pedir: 0 }), []);
+});
+
+test("o destino lê se o envio aguarda, está a caminho ou venceu, e o botão acompanha", () => {
+  assert.equal(situacaoDoEnvio(pedido({ estado: "aguardando_saida" }), AGORA), "Aguardando a origem confirmar a saída");
+  assert.equal(rotuloChegou(pedido({ estado: "a_caminho" })), "Chegou");
+  const vencido = pedido({ estado: "cancelado", chegou_ate: new Date(2026, 11, 30, 18, 5).toISOString() });
+  assert.equal(situacaoDoEnvio(vencido, AGORA), "Não confirmaram a saída. Se chegou mesmo assim, confirme até 18:05.");
+  assert.equal(rotuloChegou(vencido), "Chegou mesmo assim");
 });

@@ -253,7 +253,7 @@ def test_sensivel_aprovado_serve_de_origem_de_pedido(cena):
     pid = pedido_aberto(cli, ids["gestor"], destino, "agua")
     r = cli.post(f"/brasil/regional/pedidos/{pid}/enviar",
                  json={"quantidade": 300, "fonte": {"tipo": "abrigo", "abrigo_id": s}}, headers=como(ids["regional"]))
-    assert r.status_code == 200 and r.json()["estado"] == "a_caminho"
+    assert r.status_code == 200 and r.json()["estado"] == "aguardando_saida"
 
 
 # ── 3. dois Regionais cobrem o município, só um foi aprovado ─────────────────────────────────────

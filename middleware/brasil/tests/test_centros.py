@@ -706,6 +706,10 @@ SEM_CENTRO = {
     ("POST", "/brasil/ong/abrigos/{abrigo_id}/gestor/remover"): [("ong", "centro", None)],
     ("POST", "/brasil/abrigos/{abrigo_id}/gestor/sair"): [("gestor", "centro", None)],
     ("POST", "/brasil/abrigos/{abrigo_id}/ong/sair"): [("gestor", "centro", None)],
+    # a saída e os avisos (ADR 0020) são só do abrigo de origem: o centro pula o "Saiu"
+    ("GET", "/brasil/abrigos/{abrigo_id}/avisos"): [("gestor", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/saidas/{pedido_id}/saiu"): [("gestor", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/saidas/{pedido_id}/recusar"): [("gestor", "centro", None)],
 }
 # Rotas que podem mostrar um centro (cada uma tem teste próprio acima ou em "nenhuma resposta traz capacidade").
 MOSTRA_CENTRO = {
@@ -772,7 +776,7 @@ def test_centro_nunca_aparece_em_pessoas_busca_abrigos_de_protecao_nem_verificac
     falhas = []
     for (metodo, rota), chamadas in SEM_CENTRO.items():
         for quem, alvo, corpo_ in chamadas:
-            url = rota.format(abrigo_id=alvos[alvo], pessoa_id=c.pessoa, regional_id=c.reg)
+            url = rota.format(abrigo_id=alvos[alvo], pessoa_id=c.pessoa, regional_id=c.reg, pedido_id=1)
             r = c.cli.request(metodo, url, json=corpo_, headers=como(c.ids[quem]))
             esperado = 404 if alvo in ("centro", "pessoa") else 200
             if r.status_code != esperado or NOME in r.text or PESSOA_DO_CENTRO in r.text:

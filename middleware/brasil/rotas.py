@@ -20,21 +20,22 @@ noticias.carregar_fontes()  # CFG-008: lista de fontes de notícia inválida tam
 
 ACESSO = Acesso(CFG)
 router = APIRouter(prefix="/brasil", tags=["brasil"])
+EM_DIA = [Depends(pedidos.em_dia(CFG))]  # toda rota que lê ou grava pedido ou estoque vence antes os envios atrasados (ADR 0020)
 router.include_router(campanhas.criar_router(CFG, ACESSO))
 router.include_router(inteligencia.criar_router(CFG, ACESSO))
 router.include_router(abrigos.criar_router(CFG, ACESSO))
-router.include_router(centros.criar_router(CFG, ACESSO))  # ADR 0013
+router.include_router(centros.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0013
 router.include_router(estoque.criar_router(CFG, ACESSO))  # ADR 0007
-router.include_router(estoque_calculado.criar_router(CFG, ACESSO))  # ADR 0019
+router.include_router(estoque_calculado.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0019
 router.include_router(abrigados.criar_router(CFG, ACESSO))  # ADR 0006
 router.include_router(regionais.criar_router(CFG, ACESSO))  # ADR 0010
-router.include_router(cobertura.criar_router(CFG, ACESSO))  # ADR 0011
-router.include_router(pedidos.criar_router(CFG, ACESSO))  # ADR 0012
-router.include_router(relatorios.criar_router(CFG, ACESSO))
+router.include_router(cobertura.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0011
+router.include_router(pedidos.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0012
+router.include_router(relatorios.criar_router(CFG, ACESSO), dependencies=EM_DIA)
 router.include_router(busca_regional.criar_router(CFG, ACESSO))  # ADR 0017
 router.include_router(ong.criar_router(CFG, ACESSO))  # ADR 0018
-router.include_router(ong_visao.criar_router(CFG, ACESSO))
-router.include_router(ong_pedidos.criar_router(CFG, ACESSO))
+router.include_router(ong_visao.criar_router(CFG, ACESSO), dependencies=EM_DIA)
+router.include_router(ong_pedidos.criar_router(CFG, ACESSO), dependencies=EM_DIA)
 _PARAR_AUTO = ingestao.iniciar_automatico(CFG)  # FR-016; None quando BRASIL_INGESTAO_AUTO_MIN=0
 
 USUARIOS_TESTE = {

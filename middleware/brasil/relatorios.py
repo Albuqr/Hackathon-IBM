@@ -23,6 +23,7 @@ DIAS_PADRAO, DIAS_NO_MAXIMO = 7, 366
 PEDIDOS = ("abertos", "a_caminho", "recebidos")
 FORMULA = ("=", "+", "-", "@", "\t", "\r", "\n")  # começo que uma planilha leria como fórmula
 
+# lê a tabela, e não a vista, para usar o índice (ADR 0016): nela o que aguarda saída também é 'a_caminho' (ADR 0020)
 SQL_PEDIDOS = (
     "SELECT abrigo_id, SUM(estado IN ('aberto','escalado')), SUM(estado = 'a_caminho'), SUM(estado = 'recebido') FROM pedidos "
     "WHERE estado IN ('aberto','escalado','a_caminho') OR (estado = 'recebido' AND recebido_em >= ? AND recebido_em < ?) "

@@ -457,7 +457,7 @@ def centro_teste(cfg) -> int:
 
 
 def pedidos_teste(cfg, centro: int):
-    """ADR 0012: pedidos aberto, escalado, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
+    """ADR 0012 e 0020: pedidos aberto, escalado, aguardando saída, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
     INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, com o estoque."""
     from . import cartoes, rotas  # cria os usuários de teste como o dev-login faria
     regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
@@ -476,10 +476,13 @@ def pedidos_teste(cfg, centro: int):
         pedidos.enviar(conn, aberto(escola, "agua"), doador, regional)
         # escalado: os cobertores do Ginásio Municipal
         pedidos.escalar(conn, aberto(municipal, "cobertores"), regional)
-        # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola; 5 continuam abertos
+        # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola, que confirmou "Saiu"
         sobra = pedidos.Envio(quantidade=10, fonte={"tipo": "abrigo", "abrigo_id": escola})
         enviado = pedidos.enviar(conn, aberto(eldorado, "colchoes"), sobra, regional)
+        pedidos.saiu(conn, escola, enviado["id"], rotas.dev_usuario("gestor"))
         pedidos.receber(conn, eldorado, enviado["id"], gestor2)
+        # aguardando saída: mais 3 colchões da Escola, que ela ainda não confirmou; 2 continuam abertos
+        pedidos.enviar(conn, aberto(eldorado, "colchoes"), pedidos.Envio(quantidade=3, fonte=sobra.fonte), regional)
         # a caminho, do centro: 10 das 30 peças de roupa da Casa de Acolhimento; 20 continuam abertas
         roupas = pedidos.Envio(quantidade=10, fonte={"tipo": "centro", "centro_id": centro})
         pedidos.enviar(conn, aberto(casa, "roupas"), roupas, regional)
