@@ -1,5 +1,5 @@
 """Banco da demo publicada (contas_demo.py): contas de teste com senha própria, dados fictícios da semente, crises
-de verdade das fontes e duas campanhas. Recusa rodar em banco com gente de verdade. Nenhum teste usa a rede:
+de verdade das fontes e duas campanhas. Só roda em banco sem nenhuma conta. Nenhum teste usa a rede:
 as fontes são fictícias, como em `ingestao.executar`."""
 import importlib
 import logging
@@ -121,10 +121,10 @@ def foto(caminho):
 
 
 # ── recusas: sem gravar nada e dizendo o motivo ───────────────────────
-def conta_de_verdade(d):
+def conta(d, email):
     conn = db.conectar(d.cfg)
     conn.execute("INSERT INTO users (email, password_hash, role, name, lat, lon) VALUES (?,?,?,?,?,?)",
-                 ("maria@exemplo.org", "-", "gestor_abrigo", "Maria Fictícia", 0, 0))
+                 (email, "-", "gestor_abrigo", "Maria Fictícia", 0, 0))
     conn.commit()
     conn.close()
 
@@ -133,7 +133,8 @@ RECUSAS = [
     ("sem_banco", lambda mp, d: mp.delenv("BRASIL_DB_PATH"), "BRASIL_DB_PATH"),
     ("senha_com_11_caracteres", lambda mp, d: digitar(mp, SENHA[:-1]), "12 caracteres"),
     ("senhas_diferentes", lambda mp, d: digitar(mp, SENHA, SENHA + "x"), "não são iguais"),
-    ("banco_com_conta_de_verdade", lambda mp, d: conta_de_verdade(d), None),
+    ("banco_com_conta_de_verdade", lambda mp, d: conta(d, "maria@exemplo.org"), "já tem contas"),
+    ("banco_com_conta_de_teste", lambda mp, d: conta(d, "gestor@teste.brasil"), "já tem contas"),
 ]
 
 
@@ -146,9 +147,27 @@ def test_demo_recusa_sem_gravar_nada_e_diz_o_motivo(demo, monkeypatch, estraga, 
         modulo().main()
 
     assert isinstance(saida.value.code, str) and saida.value.code.strip()  # o motivo, não só um código de saída
-    assert motivo is None or motivo in saida.value.code
+    assert motivo in saida.value.code
     assert SENHA[:-1] not in saida.value.code  # nem a recusa mostra a senha
     assert foto(demo.banco) == antes
+
+
+def test_banco_com_contas_e_visto_mesmo_com_cerquilha_no_caminho(demo, tmp_path):
+    conta(demo, "maria@exemplo.org")
+    outro = tmp_path / "brasil#1.db"
+    demo.banco.rename(outro)
+
+    assert modulo()._tem_contas(str(outro)) is True
+
+
+def test_erro_ao_ler_o_banco_para_o_comando_sem_mudar_o_arquivo(demo):
+    demo.banco.write_bytes(b"isto nao e um banco sqlite" * 50)
+    antes = demo.banco.read_bytes()
+
+    with pytest.raises(sqlite3.DatabaseError):
+        modulo().main()
+
+    assert demo.banco.read_bytes() == antes
 
 
 # ── o que a demo entrega ──────────────────────────────────────────────
@@ -218,34 +237,6 @@ def test_duas_campanhas_da_ong_apontam_as_crises_ativas_mais_graves_comecando_pe
     assert {c for c, _ in campanhas} == {"demo-poa", "demo-pelotas"} and len(campanhas) == 2
     assert {s for _, s in campanhas} == {"active"}
     assert convidados == [("voluntario@teste.brasil", "selected")] * 2  # a voluntária de teste, convidada nas duas
-
-
-def test_rodar_de_novo_mantem_as_contagens_e_a_senha_nova_vale_no_lugar_da_antiga(demo):
-    preparar(demo)
-    primeira = contagens(demo)
-
-    preparar(demo, senha="Outra-senha-77")
-
-    assert contagens(demo) == primeira
-    assert entrar(demo, "gestor@teste.brasil", SENHA).status_code == 401
-    assert entrar(demo, "gestor@teste.brasil", "Outra-senha-77").status_code == 200
-
-
-def test_rodar_de_novo_nunca_apaga_campanha_de_outro_dono(demo):
-    preparar(demo)
-    admin, gestor = id_de(demo, "admin@teste.brasil"), id_de(demo, "gestor@teste.brasil")
-    conn = db.conectar(demo.cfg)
-    cid = conn.execute("INSERT INTO campaigns (org_id, title, crisis_id, status) VALUES (?,?,?,?)",
-                       (admin, "Campanha do admin de teste", "demo-poa", "active")).lastrowid
-    conn.execute("INSERT INTO campaign_volunteers (campaign_id, volunteer_id, status) VALUES (?,?,?)", (cid, gestor, "selected"))
-    conn.commit()
-    conn.close()
-
-    preparar(demo)
-
-    assert consultar(demo, "SELECT title FROM campaigns WHERE id=?", cid) == [("Campanha do admin de teste",)]
-    assert consultar(demo, "SELECT volunteer_id FROM campaign_volunteers WHERE campaign_id=?", cid) == [(gestor,)]
-    assert len(campanhas_da_ong(demo)) == 2  # as da ONG foram refeitas, não somadas
 
 
 def test_fonte_que_falha_e_dita_e_o_resto_e_criado(demo):

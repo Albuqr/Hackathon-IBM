@@ -2,39 +2,39 @@
 pessoas, estoque, Regionais, centro, pedidos e ONGs), as crises de verdade das fontes e duas campanhas da ONG de teste.
 
 Uso: BRASIL_DB_PATH=... python -m middleware.brasil.contas_demo  (a senha é pedida na tela e não aparece)
-Recusa rodar sem gravar nada se faltar o banco, se a senha for curta ou se o banco já tiver conta que não é de teste.
-Não liga o login de teste. Rodar de novo troca a senha e refaz os dados de teste, apagando o que a equipe mudou neles.
+Só roda em banco sem nenhuma conta, para nunca apagar nem trocar o que já existe. Se faltar o banco ou a senha for
+curta, também recusa sem gravar nada. Não liga o login de teste.
 """
 import getpass
 import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import db, ingestao
 from .config import ConfigInvalida, carregar
 from .semear_teste import abrigos_teste, centro_teste, ong_teste, pedidos_teste, regionais_teste, voluntarios
 
 SENHA_MINIMA = 12
-DOMINIO_TESTE = "@teste.brasil"
 CAMPANHAS = 2
 
 
-def _tem_conta_de_verdade(caminho: str) -> bool:
-    """Só leitura, e só se o arquivo existe; banco sem tabela de usuários conta como vazio."""
+def _tem_contas(caminho: str) -> bool:
+    """Só leitura, e só se o arquivo existe. Erro ao ler sobe e para o comando: nunca conta como banco vazio."""
     if not os.path.exists(caminho):
         return False
-    conn = sqlite3.connect(f"file:{os.path.abspath(caminho)}?mode=ro", uri=True)
+    conn = sqlite3.connect(Path(caminho).resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        return conn.execute("SELECT 1 FROM users WHERE email NOT LIKE ? LIMIT 1", ("%" + DOMINIO_TESTE,)).fetchone() is not None
-    except sqlite3.OperationalError:
-        return False
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+            return False
+        return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
     finally:
         conn.close()
 
 
 def preparar(cfg, senha: str, fontes: dict | None = None) -> dict:
-    """Pode repetir. Devolve só contagens e as fontes que falharam."""
+    """Devolve só contagens e as fontes que falharam."""
     from . import rotas
     agora = datetime.now(timezone.utc)
     ids = {perfil: rotas.usuario_teste(perfil)["id"] for perfil in rotas.USUARIOS_TESTE}
@@ -58,11 +58,9 @@ def preparar(cfg, senha: str, fontes: dict | None = None) -> dict:
 
 
 def _campanhas(cfg, ong: int, voluntaria: int, agora: datetime) -> int:
-    """Apaga só as campanhas da ONG de teste e cria as das crises ativas mais graves, as do RS primeiro."""
+    """Cria as campanhas da ONG de teste para as crises ativas mais graves, as do RS primeiro."""
     conn = db.conectar(cfg)
     try:
-        conn.execute("DELETE FROM campaign_volunteers WHERE campaign_id IN (SELECT id FROM campaigns WHERE org_id=?)", (ong,))
-        conn.execute("DELETE FROM campaigns WHERE org_id=?", (ong,))
         crises = conn.execute(
             """SELECT id, title FROM crises WHERE verificacao!='descartada' AND (expira_em IS NULL OR expira_em>?)
                ORDER BY (uf='RS') DESC, severity DESC, id LIMIT ?""", (ingestao.iso(agora), CAMPANHAS)).fetchall()
@@ -85,8 +83,8 @@ def main():
         cfg = carregar()
     except ConfigInvalida as e:
         sys.exit(str(e))
-    if _tem_conta_de_verdade(cfg.db_path):
-        sys.exit(f"{cfg.db_path} já tem usuários que não são {DOMINIO_TESTE}; use um banco novo")
+    if _tem_contas(cfg.db_path):
+        sys.exit(f"{cfg.db_path} já tem contas; aponte BRASIL_DB_PATH para um arquivo novo")
     senha = getpass.getpass(f"Senha das contas de teste ({SENHA_MINIMA}+ caracteres): ")
     if len(senha) < SENHA_MINIMA:
         sys.exit(f"a senha precisa de pelo menos {SENHA_MINIMA} caracteres")

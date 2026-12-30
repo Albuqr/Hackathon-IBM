@@ -85,8 +85,10 @@ Para a equipe testar a versão publicada. Tudo o que o comando cria é fictício
 | `ong@teste.brasil`, `ong2@teste.brasil` | ONG |
 | `voluntario@teste.brasil` | Voluntário |
 
-Rodar de novo troca a senha e refaz os dados de teste: **o que a equipe mudou neles se perde**. Se aparecer "já tem usuários
-que não são @teste.brasil", o banco tem outras contas e o comando não muda nada: use outro arquivo em `BRASIL_DB_PATH`.
+A senha é a mesma para as nove contas, inclusive a de admin: passe só para quem pode ter acesso a tudo.
+
+O comando só roda em banco sem nenhuma conta, para não apagar nada. Se aparecer "já tem contas", ou se ele parar no meio,
+aponte `BRASIL_DB_PATH` para um arquivo novo, suba a API de novo e repita.
 
 ## Configuração
 | Variável | Padrão | Valores |
