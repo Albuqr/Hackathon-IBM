@@ -26,8 +26,9 @@ class LocalProvedor(Provedor):
             return Resposta(assistentes.texto_plano(contexto["plano"]), contexto["plano"], self.nome)
         if agente == "prediction_agent":
             prev = contexto["previsoes"]
-            texto = (f"{len(prev)} municípios com risco de nova crise nos próximos 7–30 dias, pela recorrência dos últimos 30 dias."
-                     if prev else "Sem recorrência suficiente nos últimos 30 dias para prever riscos.")
+            n = len({p["municipio_ibge"] for p in prev})  # uma linha é município + tipo: conta os municípios
+            texto = (f"{n} {'município' if n == 1 else 'municípios'} com risco de nova crise nos próximos 7–30 dias, "
+                     "pela recorrência dos últimos 30 dias." if prev else "Sem recorrência suficiente nos últimos 30 dias para prever riscos.")
             return Resposta(texto, prev, self.nome)
         if agente == "itens_duplicados":  # ADR 0007: só sinaliza, nunca une nem renomeia
             from ..estoque import duplicados  # import tardio: estoque.py usa esta camada

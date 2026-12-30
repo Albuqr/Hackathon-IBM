@@ -24,6 +24,14 @@ NOMES_TIPO = {"wildfire": "queimada", "meteorological": "evento meteorológico",
               "hydrological": "evento hidrológico",
               "drought": "seca", "sanitary": "crise sanitária", "seismic": "sismo", "humanitarian": "crise humanitária",
               "conflict": "conflito"}
+# o tipo com o artigo já contraído, para "Campanha de apoio à queimada", "… ao evento meteorológico" (O1-15)
+APOIO = {"wildfire": "à queimada", "meteorological": "ao evento meteorológico", "geological": "ao evento geológico",
+         "hydrological": "ao evento hidrológico", "drought": "à seca", "sanitary": "à crise sanitária", "seismic": "ao sismo",
+         "humanitarian": "à crise humanitária", "conflict": "ao conflito"}
+# rótulo de tela, o mesmo de TIPOS em frontend/brasil/static/cliente.js (coluna Tipo das Previsões)
+ROTULO_TIPO = {"wildfire": "Queimada", "meteorological": "Meteorológico", "hydrological": "Hidrológico",
+               "geological": "Geológico", "seismic": "Sísmico", "drought": "Seca", "humanitarian": "Humanitário",
+               "conflict": "Conflito", "sanitary": "Sanitário"}
 URGENCIA_POR_SEV = {5: "crítica", 4: "alta", 3: "média", 2: "baixa", 1: "baixa"}
 VOLUNTARIOS_POR_SEV = {5: 40, 4: 20, 3: 10, 2: 5, 1: 3}
 
@@ -52,6 +60,8 @@ def _ativas(conn, agora):
 
 # ── FR-030: recomendações para o voluntário ───────────────────────────
 def recomendar(cfg: Config, user_id: int, limite: int = 10, agora=None) -> dict:
+    """Crises ativas no raio da voluntária (o mesmo da etapa "Escolha onde ajudar" do Começar), as mais perto primeiro.
+    Sem local (0,0, de quem ainda não preencheu), não calcula distância: `sem_local` pede o local."""
     agora = agora or datetime.now(timezone.utc)
     conn = db.conectar(cfg)
     try:
@@ -60,28 +70,41 @@ def recomendar(cfg: Config, user_id: int, limite: int = 10, agora=None) -> dict:
         crises = _ativas(conn, agora)
     finally:
         conn.close()
+    raio = u["radius_km"] or 500  # o mesmo padrão de perfil.html
+    usuario = {"nome": u["name"], "habilidades": skills, "lat": u["lat"], "lon": u["lon"], "raio_km": raio}
+    if not u["lat"] and not u["lon"]:
+        return {"usuario": usuario, "crises": [], "sem_local": True}
     cands = []
     for c in crises:
         uteis = compativel(skills, c["crisis_type"])
         if skills and not uteis:
             continue
         d = haversine_km(u["lat"], u["lon"], c["lat"], c["lon"])
+        if d > raio:
+            continue
         cands.append({"id": c["id"], "title": c["title"], "severity": c["severity"], "crisis_type": c["crisis_type"],
-                      "uf": c["uf"], "distancia_km": round(d, 1), "habilidades_uteis": sorted(uteis)})
+                      "uf": c["uf"], "distancia_km": round(d, 1), "habilidades_uteis": sorted(uteis),
+                      "verificacao": c["verificacao"]})
     cands.sort(key=lambda x: x["distancia_km"])
-    return {"usuario": {"nome": u["name"], "habilidades": skills, "lat": u["lat"], "lon": u["lon"],
-                        "raio_km": u["radius_km"]}, "crises": cands[:limite]}
+    return {"usuario": usuario, "crises": cands[:limite]}
 
 
 def texto_recomendacao(ctx: dict) -> str:
+    if ctx.get("sem_local"):
+        return "Preencha “Onde você está?” no Começar para eu indicar crises perto de você."
+    raio = round(ctx["usuario"]["raio_km"])
+    com_habilidades = bool(ctx["usuario"]["habilidades"])
     if not ctx["crises"]:
-        return ("Não encontrei crises ativas no Brasil compatíveis com suas habilidades agora. "
-                "Atualize suas habilidades no perfil ou volte mais tarde.")
-    linhas = [f"Encontrei {len(ctx['crises'])} crises ativas perto de você onde suas habilidades ajudam:"]
+        return (f"Nenhuma crise ativa a até {raio} km{' compatível com suas habilidades' if com_habilidades else ''} agora. "
+                "Aumente o raio no Começar ou volte mais tarde.")
+    n = len(ctx["crises"])
+    linhas = [f"Encontrei {_plural(n, 'crise ativa', 'crises ativas')} no seu raio (até {raio} km)"
+              f"{' onde suas habilidades ajudam' if com_habilidades else ''}:"]
     for c in ctx["crises"]:
+        nv = " — notícia não verificada" if c.get("verificacao") == "nao_verificada" else ""  # PRODUCT.md, princípio 3
         uteis = f" — útil: {', '.join(c['habilidades_uteis'])}" if c["habilidades_uteis"] else ""
-        linhas.append(f"• {c['title']} ({c['uf'] or 'BR'}, severidade {int(c['severity'])}, {c['distancia_km']:.0f} km){uteis}")
-    linhas.append("Abra a crise no mapa e clique em \"Quero ajudar\" para se inscrever.")
+        linhas.append(f"• {c['title']} ({c['uf'] or 'BR'}, severidade {int(c['severity'])}, {c['distancia_km']:.0f} km){nv}{uteis}")
+    linhas.append("Para se inscrever, toque em Inscrever-se no popup da crise no mapa ou na etapa “Escolha onde ajudar” do Começar.")
     return "\n".join(linhas)
 
 
@@ -105,7 +128,7 @@ def plano_campanha(cfg: Config, crisis_id: str) -> dict:
         "habilidades": sorted(HABILIDADES_POR_TIPO.get(c["crisis_type"], {"logística"})),
         "voluntarios": VOLUNTARIOS_POR_SEV.get(sev, 5),
         "urgencia": URGENCIA_POR_SEV.get(sev, "média"),
-        "descricao": (f"Campanha de apoio à {tipo} em {local}. Buscamos voluntários para atuar presencialmente "
+        "descricao": (f"Campanha de apoio {APOIO.get(c['crisis_type'], 'à ' + tipo)} em {local}. Buscamos voluntários para atuar presencialmente "
                       f"ou na retaguarda, em turnos combinados com a coordenação local e a Defesa Civil."),
     }
 
@@ -201,11 +224,11 @@ def proximo_passo(s: dict) -> dict:
         recs = s["recomendados"][:faltam]
         foco = f"Sem ninguém para {', '.join(s['descobertas'])}. " if s["descobertas"] else ""
         if recs:
-            return {"tipo": "faltam", "titulo": f"Faltam {_plural(faltam, 'pessoa', 'pessoas')}.",
+            return {"tipo": "faltam", "titulo": f"{'Falta' if faltam == 1 else 'Faltam'} {_plural(faltam, 'pessoa', 'pessoas')}.",
                     "texto": f"{foco}O assistente achou {_plural(len(recs), 'pessoa compatível', 'pessoas compatíveis')} "
                              f"que ainda não {'foi convidada' if len(recs) == 1 else 'foram convidadas'}.",
                     "acao": "convidar", "volunteer_ids": [r["volunteer_id"] for r in recs]}
-        return {"tipo": "faltam", "titulo": f"Faltam {_plural(faltam, 'pessoa', 'pessoas')}.",
+        return {"tipo": "faltam", "titulo": f"{'Falta' if faltam == 1 else 'Faltam'} {_plural(faltam, 'pessoa', 'pessoas')}.",
                 "texto": f"{foco}Não há mais voluntários compatíveis no raio da crise. Busque outra pessoa pelo nome ou habilidade.",
                 "acao": "buscar"}
     if s["sem_resposta"]:
@@ -323,7 +346,9 @@ def distribuicao(cfg: Config, agora=None) -> dict:
 
 # ── FR-034: previsões por recorrência ─────────────────────────────────
 def previsoes(cfg: Config, agora=None, minimo_dias: int = 3) -> list[dict]:
-    """Municípios com crises do mesmo tipo em pelo menos `minimo_dias` dias dos últimos 30."""
+    """Municípios com crises do mesmo tipo em pelo menos `minimo_dias` dias dos últimos 30. Só crises verificadas: a
+    notícia não verificada ou descartada fica de fora (PRODUCT.md, princípio 3), mesmo com o histórico congelado do
+    ADR 0004 ainda sendo gravado."""
     agora = agora or datetime.now(timezone.utc)
     desde = (agora - timedelta(days=30)).isoformat()
     conn = db.conectar(cfg)
@@ -332,7 +357,7 @@ def previsoes(cfg: Config, agora=None, minimo_dias: int = 3) -> list[dict]:
             """SELECT c.municipio_ibge, l.crisis_type, COUNT(DISTINCT substr(l.classified_at,1,10)) AS dias,
                       MAX(l.severity) AS sev_max
                FROM classifications_log l JOIN crises c ON c.id=l.crisis_id
-               WHERE l.classified_at >= ? AND c.municipio_ibge IS NOT NULL
+               WHERE l.classified_at >= ? AND c.municipio_ibge IS NOT NULL AND c.verificacao = 'verificada'
                GROUP BY c.municipio_ibge, l.crisis_type HAVING dias >= ? ORDER BY dias DESC, sev_max DESC LIMIT 30""",
             (desde, minimo_dias)).fetchall()
     finally:
@@ -343,7 +368,7 @@ def previsoes(cfg: Config, agora=None, minimo_dias: int = 3) -> list[dict]:
         info = m.info(cod) or {}
         prob = "alta" if dias >= 10 else "média" if dias >= 5 else "baixa"
         out.append({"municipio_ibge": cod, "municipio": info.get("nome"), "uf": info.get("uf"), "tipo": tipo,
-                    "dias_com_crise": dias, "severidade_max": sev, "probabilidade": prob,
+                    "tipo_nome": ROTULO_TIPO.get(tipo, tipo), "dias_com_crise": dias, "severidade_max": sev, "probabilidade": prob,
                     "horizonte": "7–30 dias",
-                    "acao": f"Preparar resposta a {NOMES_TIPO.get(tipo, tipo)}: pré-cadastrar voluntários e insumos na região."})
+                    "acao": f"Preparar resposta {APOIO.get(tipo, 'a ' + str(tipo))}: pré-cadastrar voluntários e insumos na região."})
     return out

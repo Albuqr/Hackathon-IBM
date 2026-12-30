@@ -1,5 +1,6 @@
 """Rotas de IA, notícias, matching e notificações do Dash Brasil (FR-024–FR-035)."""
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -12,6 +13,8 @@ from .config import Config
 class Verificacao(BaseModel):
     acao: str
     severity: float | None = Field(None, ge=1, le=5)
+    # o estado que a tela mostrava (Rotina e popup do mapa); sem ele vale "nao_verificada", o caso de sempre
+    de: Literal["nao_verificada", "verificada"] | None = None
 
 
 class Chat(BaseModel):
@@ -22,6 +25,11 @@ class Chat(BaseModel):
 class Notificar(BaseModel):
     limite: int = Field(10, ge=1, le=100)
 
+
+# Matching que sai para a ONG: o que a tela mostra. Contato (e-mail, telefone, Telegram), local exato e raio ficam
+# na API; o notificador usa assistentes.matching direto (O1-1).
+CAMPOS_DO_MATCHING = ("volunteer_id", "name", "distancia_km", "score", "skills", "habilidades_comuns", "historico",
+                      "avisado_24h")
 
 # sem o Gestor Regional, pendente ou confirmado (ADR 0010); a mesma lista de frontend/brasil PAPEIS_DAS_PREVISOES
 PAPEIS_DAS_PREVISOES = ("volunteer", "org", "admin", "gestor_abrigo")
@@ -64,13 +72,22 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.put("/crises/{crisis_id}/verificacao")
     def verificar(crisis_id: str, v: Verificacao, u: dict = Depends(admin)):
+        """Confirma ou descarta uma notícia, a partir do estado que a tela mostrava (`de`). Decisão já tomada em outra
+        tela (aba velha, toque duplo) dá 409 e não muda nada. Descartar a confirmada continua possível com
+        de='verificada' (ADR 0004). BEGIN IMMEDIATE: a leitura e a gravação ficam numa transação só."""
         if v.acao not in ("confirmar", "descartar"):
             raise HTTPException(422, "Ação inválida; use confirmar ou descartar")
         conn = db.conectar(cfg)
         try:
-            c = conn.execute("SELECT verificacao, visto_em FROM crises WHERE id=?", (crisis_id,)).fetchone()
+            conn.execute("BEGIN IMMEDIATE")
+            c = conn.execute("SELECT verificacao, visto_em, source FROM crises WHERE id=?", (crisis_id,)).fetchone()
             if not c:
                 raise HTTPException(404, "Crise não encontrada")
+            if c["source"] != "noticias":
+                raise HTTPException(409, "Só crise de notícia passa por confirmação.")
+            esperado = v.de or "nao_verificada"
+            if c["verificacao"] != esperado or (v.acao == "confirmar" and esperado != "nao_verificada"):
+                raise HTTPException(409, "Essa notícia já foi decidida em outra tela.")
             if v.acao == "confirmar":  # sai do mapa VALIDADE depois da última visita da fonte; cada visita renova (item 15)
                 agora = datetime.now(timezone.utc)
                 expira = ingestao.iso(ingestao.utc(c["visto_em"], agora) + noticias.VALIDADE)
@@ -102,7 +119,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def ver_matching(crisis_id: str, limite: int = 20, habilidades: str = "", u: dict = Depends(ong_ou_admin)):
         """`habilidades` (separadas por vírgula) troca as do tipo da crise pelas do plano da campanha."""
         habs = [h.strip() for h in habilidades.split(",") if h.strip()]
-        return assistentes.matching(cfg, crisis_id, min(limite, 100), habilidades=habs or None)
+        return [{k: m[k] for k in CAMPOS_DO_MATCHING}
+                for m in assistentes.matching(cfg, crisis_id, min(limite, 100), habilidades=habs or None)]
 
     @r.get("/crises/{crisis_id}/plano")
     def plano(crisis_id: str, u: dict = Depends(ong_ou_admin)):
