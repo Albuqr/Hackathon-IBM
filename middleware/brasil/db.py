@@ -179,6 +179,13 @@ CREATE TABLE IF NOT EXISTS abrigo_crises (
     crisis_id TEXT NOT NULL,
     PRIMARY KEY (abrigo_id, crisis_id)
 );
+-- ícone e cor que o gestor escolheu para o abrigo no mapa dele (ADR 0027); sem linha, casa verde
+CREATE TABLE IF NOT EXISTS abrigos_aparencia (
+    abrigo_id INTEGER PRIMARY KEY REFERENCES abrigos(id),
+    icone TEXT NOT NULL,
+    cor TEXT NOT NULL,
+    origem TEXT DEFAULT 'brasil'
+);
 -- estoque e necessidades dos abrigos (ADR 0007): lista de itens compartilhada, que cresce
 CREATE TABLE IF NOT EXISTS itens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

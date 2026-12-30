@@ -464,10 +464,30 @@ body.solta { min-height: 100dvh; display: grid; place-items: center; padding: 24
 /* mapa do abrigo: no celular em cima, com 220px; por cima só os botões de zoom e o modo, como no Mapa */
 .abrigo-moldura { position: relative; }
 .abrigo-moldura .modo { top: 10px; right: 10px; }
-.abrigo-mapa { height: 220px; border-radius: var(--r-medio); background: var(--mapa-fundo); overflow: hidden; display: grid; place-items: center; }
+.abrigo-mapa { height: 300px; border-radius: var(--r-medio); background: var(--mapa-fundo); overflow: hidden; display: grid; place-items: center; }
 .abrigo-mapa.leaflet-container { background: var(--mapa-fundo); font-family: var(--sans); }
 .abrigo-mapa .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; }
 .marca-abrigo { background: var(--verde); border: 3px solid var(--anel); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+/* o abrigo no mapa do gestor: o ícone branco na cor que ele escolheu (ADR 0027), com 4,5:1 ou mais */
+.tom-verde { --fundo: #2e7d32; }
+.tom-azul { --fundo: #0b6bcb; }
+.tom-roxo { --fundo: #6d28d9; }
+.tom-rosa { --fundo: #be185d; }
+.tom-vermelho { --fundo: #c62828; }
+.tom-laranja { --fundo: #b45309; }
+.tom-turquesa { --fundo: #0f766e; }
+.tom-grafite { --fundo: #3f3f46; }
+.marca-lugar { display: grid; place-items: center; background: var(--fundo); border-color: #ffffff; border-radius: 50%; color: #ffffff; }
+.marca-lugar .pictograma { width: 62%; height: 62%; }
+.escolha-icone { display: flex; flex-wrap: wrap; gap: 8px; }
+.escolha-icone button { width: 48px; height: 48px; padding: 0; display: grid; place-items: center; cursor: pointer; color: var(--tinta-2);
+  background: var(--cartao-2); border: 2px solid transparent; border-radius: 50%; }
+.escolha-icone button .pictograma { width: 26px; height: 26px; }
+.escolha-icone button[class] { background: var(--fundo); color: #ffffff; }
+.escolha-icone button[aria-pressed="true"] { border-color: var(--cartao); outline: 3px solid var(--tinta); color: var(--tinta); }
+.escolha-icone button[class][aria-pressed="true"] { color: #ffffff; }
+.escolha-previa { display: flex; align-items: center; gap: 12px; }
+.escolha-previa .marca-lugar { width: 48px; height: 48px; flex: none; }
 .abrigo-crises { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 15px; }
 .abrigo-lado { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .abrigo-perto { display: grid; gap: 8px; padding: 0 4px; overflow-wrap: anywhere; }

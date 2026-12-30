@@ -182,7 +182,7 @@ def _crise_em(rotas, id_, lat, lon, verificacao="verificada", expira_em=None, li
     conn.close()
 
 
-def test_mapa_do_abrigo_traz_so_o_proprio_abrigo_nunca_outro(gestores):
+def test_mapa_do_abrigo_traz_os_abrigos_do_gestor_nunca_os_de_outro(gestores):
     cli, rotas, g1, g2 = gestores
     meu = cli.post("/brasil/abrigos", json=novo(nome="Abrigo Atual Fictício"), headers=como(g1)).json()
     # outro abrigo do mesmo gestor, verificado e sensível, a poucos metros
@@ -196,13 +196,14 @@ def test_mapa_do_abrigo_traz_so_o_proprio_abrigo_nunca_outro(gestores):
     r = cli.get(f"/brasil/abrigos/{meu['id']}/mapa", headers=como(g1))
     assert r.status_code == 200
     d = r.json()
-    assert set(d) == {"abrigo", "limites", "crises", "municipios", "estados"}
+    assert set(d) == {"abrigo", "abrigos", "limites", "crises", "municipios", "estados"}
     assert d["abrigo"] == {"id": meu["id"], "nome": "Abrigo Atual Fictício", "lat": POA["lat"], "lon": POA["lon"]}
     assert [c["id"] for c in d["crises"]] == ["perto"]
     for c in d["crises"]:
         assert set(c) == {"id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao"}
-    for outro in (outro_meu, alheio):
-        assert outro["nome"] not in r.text
+    assert d["abrigos"] == [{**d["abrigo"], "icone": "casa", "cor": "verde"},
+                            {"id": outro_meu["id"], "nome": "Outro Abrigo Meu Fictício", "lat": -30.036, "lon": -51.215, "icone": "casa", "cor": "verde"}]
+    assert alheio["nome"] not in r.text
     assert 4314902 in [f["properties"]["id"] for f in d["municipios"]["features"]]  # Porto Alegre, para dar contexto
     # o mapa de cada abrigo é só do dono, sensível ou não
     assert cli.get(f"/brasil/abrigos/{meu['id']}/mapa", headers=como(g2)).status_code == 404
@@ -240,6 +241,33 @@ def test_mapa_do_abrigo_traz_municipios_e_ufs_de_uns_40_km_mas_crises_so_ate_10(
     assert 4309100 not in ids   # Gramado, ~70 km
     assert [f["properties"]["sigla"] for f in d["estados"]["features"]] == ["RS"]
     assert d["crises"] == []
+
+
+def test_mapa_com_abrigos_distantes_junta_os_limites_e_so_traz_os_municipios_em_volta_de_cada_um(gestores):
+    cli, rotas, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    cli.post("/brasil/abrigos", json=novo(nome="Abrigo em Manaus Fictício", lat=-3.10, lon=-60.02), headers=como(g1))
+    _crise_em(rotas, "em-manaus", -3.09, -60.0)
+    _crise_em(rotas, "no-meio", -15.78, -47.93)
+    d = cli.get(f"/brasil/abrigos/{a['id']}/mapa", headers=como(g1)).json()
+    (s, w), (n, e) = d["limites"]
+    assert s < POA["lat"] and n > -3.10 and w < -60.02 and e > POA["lon"]
+    assert [c["id"] for c in d["crises"]] == ["em-manaus"]
+    ids = [f["properties"]["id"] for f in d["municipios"]["features"]]
+    assert {4314902, 1302603} <= set(ids) and 5300108 not in ids and len(ids) == len(set(ids)) < 100
+
+
+def test_icone_e_cor_do_abrigo_ficam_guardados_e_a_edicao_sem_eles_nao_mexe(gestores):
+    cli, _, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(icone="tenda", cor="roxo"), headers=como(g1)).json()
+    assert (a["icone"], a["cor"]) == ("tenda", "roxo")
+    url = f"/brasil/abrigos/{a['id']}"
+    assert cli.put(url, json=novo(), headers=como(g1)).json()["icone"] == "tenda"
+    cli.put(url, json=novo(icone="escola", cor="azul"), headers=como(g1))
+    assert (cli.get(url, headers=como(g1)).json()["icone"], cli.get(url, headers=como(g1)).json()["cor"]) == ("escola", "azul")
+    assert cli.get(url + "/mapa", headers=como(g1)).json()["abrigos"][0]["cor"] == "azul"
+    assert cli.post("/brasil/abrigos", json=novo(icone="castelo", cor="roxo"), headers=como(g1)).status_code == 422
+    assert cli.post("/brasil/abrigos", json=novo(icone="casa", cor="url(x)"), headers=como(g1)).status_code == 422
 
 
 def test_mapa_do_abrigo_nao_vaza_campos_alem_dos_listados(gestores):

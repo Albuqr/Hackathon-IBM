@@ -5,7 +5,8 @@ import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
 import { criarEtapaLocal, lugarTexto } from "./local.js";
 import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
-import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPonto } from "./camadas.js";
+import { ICONES_ABRIGO, CORES_ABRIGO, desenho } from "./pictogramas.js";
+import { lerCoresAbrigos, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPonto } from "./camadas.js";
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
@@ -17,9 +18,9 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel, acoes = { mu
   const A = editar
     ? { nome: editar.nome, tipo: editar.tipo, endereco: editar.endereco || "", lat: editar.lat, lon: editar.lon,
         lugar: { municipio: editar.municipio, uf: editar.uf }, capacidade: editar.capacidade, ativo: editar.ativo,
-        sensivel: editar.sensivel, crises: new Map(editar.crises.map((c) => [c.id, c])) }
+        sensivel: editar.sensivel, icone: editar.icone, cor: editar.cor, crises: new Map(editar.crises.map((c) => [c.id, c])) }
     : { nome: "", tipo: "temporario", endereco: "", lat: null, lon: null, lugar: null, capacidade: 50, ativo: true,
-        sensivel: false, crises: new Map() };
+        sensivel: false, icone: "casa", cor: "verde", crises: new Map() };
 
   // ---------- 1. nome e tipo ----------
   const etapaNome = {
@@ -34,7 +35,8 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel, acoes = { mu
         Object.entries(TIPO).map(([k, v]) => el("button", { type: "button", "aria-pressed": String(A.tipo === k), texto: v,
           onclick: () => { A.tipo = k; for (const x of tipo.children) x.setAttribute("aria-pressed", String(x.textContent === v)); } })));
       c.append(el("label", { class: "rotulo" }, ["Nome do abrigo", nome]), el("div", { class: "rotulo" }, ["Tipo", tipo]),
-        el("p", { class: "dica", texto: "Temporário: montado para esta crise (escola, ginásio). Permanente: abrigo que já existia." }), linhaAcoes(b));
+        el("p", { class: "dica", texto: "Temporário: montado para esta crise (escola, ginásio). Permanente: abrigo que já existia." }),
+        ...escolhaDaMarca(A), linhaAcoes(b));
       b.addEventListener("click", () => { A.nome = A.nome.trim(); ok(); });
     },
   };
@@ -118,7 +120,7 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel, acoes = { mu
       b.addEventListener("click", async () => {
         b.disabled = true; b.textContent = editar ? "Salvando…" : "Criando…";
         const corpo = { nome: A.nome, endereco: A.endereco, lat: A.lat, lon: A.lon, capacidade: A.capacidade, tipo: A.tipo,
-          ativo: A.ativo, sensivel: A.sensivel, crises: [...A.crises.keys()] };
+          ativo: A.ativo, sensivel: A.sensivel, icone: A.icone, cor: A.cor, crises: [...A.crises.keys()] };
         const r = editar ? await acao("editar_abrigo", { p: { abrigo_id: editar.id }, corpo }) : await acao(acoes.criar, { corpo });
         if (!r.ok) { avisar(msg, r.erro); b.disabled = false; b.textContent = rotuloBotao; return; }
         location.href = depois ? `${painel}${depois}` : `${painel}?abrigo=${r.dados.id}&${editar ? "salvo" : "criado"}=1`;
@@ -135,10 +137,31 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel, acoes = { mu
   });
 }
 
+const classeMarca = (a) => `marca-abrigo marca-lugar tom-${a.cor}`;
+
+// Ícone e cor do abrigo no mapa do gestor (ADR 0027), com a prévia. Muda A.icone e A.cor.
+function escolhaDaMarca(A) {
+  const previa = el("div", { class: "escolha-previa" });
+  const pintar = () => previa.replaceChildren(el("span", { class: classeMarca(A) }, [desenho(ICONES_ABRIGO[A.icone].tracos)]),
+    el("span", { class: "dica", texto: `No mapa: ${ICONES_ABRIGO[A.icone].nome}, ${CORES_ABRIGO[A.cor].toLowerCase()}` }));
+  const grupo = (nome, campo, opcoes) => {
+    const caixa = el("div", { class: "escolha-icone", role: "group", "aria-label": nome }, opcoes.map(([valor, rotulo, attrs, filhos]) =>
+      el("button", { type: "button", "aria-pressed": String(A[campo] === valor), "aria-label": rotulo, title: rotulo, ...attrs,
+        onclick: (e) => {
+          A[campo] = valor; pintar();
+          for (const x of caixa.children) x.setAttribute("aria-pressed", String(x === e.currentTarget));
+        } }, filhos)));
+    return el("div", { class: "rotulo" }, [nome, caixa]);
+  };
+  pintar();
+  return [grupo("Ícone no mapa", "icone", Object.entries(ICONES_ABRIGO).map(([k, v]) => [k, v.nome, {}, [desenho(v.tracos)]])),
+    grupo("Cor no mapa", "cor", Object.entries(CORES_ABRIGO).map(([k, v]) => [k, v, { class: `tom-${k}` }, []])), previa];
+}
+
 // ---------- mapa do abrigo ----------
-// A API devolve só este abrigo, as crises ativas a até ~10 km (limites) e a malha de ~40 km em volta;
+// A API devolve os abrigos deste gestor, as crises ativas a até ~10 km de cada um e a malha de ~40 km em volta;
 // aqui nada é filtrado, só desenhado, com as mesmas camadas de fundo do Mapa.
-export const ZOOM = Object.freeze({ inicial: 11, minimo: 10, maximo: 12 });
+export const ZOOM = Object.freeze({ inicial: 11, minimo: 10, maximo: 14 });  // 14 separa abrigos vizinhos
 export const rotuloCrise = (c) => `Crise: ${c.title} (sev ${nivel(c.severity)})`;
 
 // Opções do Leaflet: centrado no abrigo e preso aos limites.
@@ -162,13 +185,14 @@ export function crisesPerto({ abrigo, crises }, km = 10) {
     .map(({ c, km: d }) => ({ id: c.id, texto: `${c.title} · sev ${nivel(c.severity)} · ${umaCasa.format(d)} km` }));
 }
 
-// O que desenhar, de baixo para cima: as crises (cor = tipo, tamanho = severidade, como no mapa) e o abrigo por cima,
-// num quadrado verde para não se confundir com as crises, que são círculos. No modo Pixels as crises viram pixels.
-export function marcas({ abrigo, crises }, { pixels = false } = {}) {
+// O que desenhar, de baixo para cima: as crises (cor = tipo, tamanho = severidade, menores que no Mapa para os abrigos se
+// destacarem), os outros abrigos do gestor e, por cima, o aberto. No modo Pixels as crises viram pixels.
+export function marcas({ abrigo, abrigos, crises }, { pixels = false } = {}) {
   return [
-    ...ordemDeDesenho(pixels ? [] : crises).map((c) => ({ lat: c.lat, lon: c.lon, raio: raioMarcador(c.severity), grupo: grupoDe(c.crisis_type),
+    ...ordemDeDesenho(pixels ? [] : crises).map((c) => ({ lat: c.lat, lon: c.lon, raio: 0.7 * raioMarcador(c.severity), grupo: grupoDe(c.crisis_type),
       tracejada: c.verificacao === "nao_verificada", rotulo: rotuloCrise(c) })),
-    { lat: abrigo.lat, lon: abrigo.lon, abrigo: true, rotulo: abrigo.nome },
+    ...[...abrigos].sort((a, b) => (a.id === abrigo.id) - (b.id === abrigo.id))
+      .map((a) => ({ lat: a.lat, lon: a.lon, abrigo: a, aberto: a.id === abrigo.id, rotulo: a.nome })),
   ];
 }
 
@@ -196,20 +220,34 @@ async function montarMapa(caixa) {
     ? perto.map((x) => el("li", { texto: x.texto }))
     : [el("li", { class: "dica", texto: "Nenhuma crise ativa a até 10 km" })]));
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  let cores = lerCores();
+  let cores = lerCoresAbrigos();
   const mapa = L.map(caixa, opcoesDoMapa(r.dados));
+  // vários abrigos: o mapa abre com todos à vista
+  if (r.dados.abrigos.length > 1) {
+    mapa.setMinZoom(0);  // o getBoundsZoom não passa do mínimo do mapa
+    mapa.setMinZoom(Math.min(ZOOM.minimo, mapa.getBoundsZoom(r.dados.limites)));
+    mapa.fitBounds(r.dados.abrigos.map((a) => [a.lat, a.lon]), { paddingTopLeft: [40, 70], paddingBottomRight: [40, 30], maxZoom: ZOOM.inicial, animate: false });
+  }
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE · INPE · CEMADEN · INMET");
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   const camada = L.layerGroup().addTo(mapa);
-  const icone = L.divIcon({ className: "marca-abrigo", iconSize: [22, 22] });
+  const icone = (m) => L.divIcon({ className: classeMarca(m.abrigo), html: desenho(ICONES_ABRIGO[m.abrigo.icone].tracos),
+    iconSize: m.aberto ? [48, 48] : [36, 36] });
+  const marcaDoAbrigo = (m) => {
+    const marca = L.marker([m.lat, m.lon], { icon: icone(m), title: m.rotulo, alt: m.rotulo, keyboard: !m.aberto, riseOnHover: true, zIndexOffset: m.aberto ? 1000 : 0 });
+    if (m.aberto) return marca.on("click", apontar);  // o marcador não repassa o click ao mapa
+    const abrir = () => { location.href = `${location.pathname}?abrigo=${m.abrigo.id}`; };
+    return marca.on("click", abrir).on("keydown", (e) => { if (e.originalEvent.key === "Enter") abrir(); });
+  };
   let modo = "municipios";
   // Modo Pixels: o mesmo motor do Mapa (camadas.js), com a malha que a API mandou como máscara (~500 m).
   const painelPixels = mapa.createPane("pixels");
   painelPixels.style.zIndex = 450;
   painelPixels.style.pointerEvents = "none";
+  const [[sul, oeste], [norte, leste]] = r.dados.limites;
   const pixels = motorPixels(mapa, painelPixels, el("canvas", { "aria-hidden": "true", class: "abrigo-pixels" }),
-    { feicoes: r.dados.municipios.features, passo: 0.005, crises: () => r.dados.crises, cores: () => cores, ativo: () => modo === "pixels" });
+    { feicoes: r.dados.municipios.features, passo: Math.max(0.005, (norte - sul) / 800, (leste - oeste) / 800), crises: () => r.dados.crises, cores: () => cores, ativo: () => modo === "pixels" });
   // por cima da grade e embaixo do abrigo; sem hover, para não esconder o nome da crise nas células acesas
   const painel = mapa.createPane("contornos");
   painel.style.zIndex = 460;
@@ -255,7 +293,7 @@ async function montarMapa(caixa) {
     if (modo === "pixels") pixels.desenhar(); else { pixels.limpar(); soltar(); }
     for (const m of marcas(r.dados, { pixels: modo === "pixels" })) {
       (m.abrigo
-        ? L.marker([m.lat, m.lon], { icon: icone, keyboard: false }).on("click", apontar)  // o marcador não repassa o click ao mapa
+        ? marcaDoAbrigo(m)
         : L.circleMarker([m.lat, m.lon], { radius: m.raio, fillColor: css(`--tipo-${m.grupo}`), fillOpacity: 0.9,
             color: m.tracejada ? css("--acento") : css("--anel"), weight: m.tracejada ? 1.5 : 1.2, dashArray: m.tracejada ? "3 2" : null }))
         .bindTooltip(textoSeguro(m.rotulo), { direction: "top", offset: [0, -8] })
@@ -271,7 +309,7 @@ async function montarMapa(caixa) {
   });
   botoes[0]?.parentElement.removeAttribute("hidden");
   document.addEventListener("br:tema", () => {
-    cores = lerCores();
+    cores = lerCoresAbrigos();
     mun.setStyle(() => estiloMun(cores)); ufs.setStyle({ color: cores.uf });
     realce = null; contorno.setStyle(oc.mun.style); ufsContorno.setStyle(oc.uf.style); desenhar();
   });

@@ -26,6 +26,7 @@ PAPEL = "gestor_abrigo"
 TIPOS = ("permanente", "temporario")
 KM_MAPA = 10  # o mapa da tela do abrigo mostra as crises a até ~10 km dele, para cada lado
 KM_MALHA = 40  # e o fundo (municípios e UFs) até ~40 km, para cobrir a tela no zoom inicial
+CAMPOS_ABRIGO_MAPA = ("id", "nome", "lat", "lon")
 CAMPOS_CRISE_MAPA = ("id", "title", "lat", "lon", "severity", "crisis_type", "source", "verificacao")
 
 SQL_ABRIGO = (
@@ -56,6 +57,9 @@ class DadosAbrigo(BaseModel):
     ativo: bool = True
     sensivel: bool = False
     crises: list[str] | None = None  # None na edição = mantém os vínculos
+    # o desenho no mapa do gestor (ADR 0027); sem os dois, fica como está. Os desenhos e as cores moram em pictogramas.js
+    icone: Literal["casa", "escola", "ginasio", "igreja", "hospital", "tenda", "predio", "coracao"] | None = None
+    cor: Literal["verde", "azul", "roxo", "rosa", "vermelho", "laranja", "turquesa", "grafite"] | None = None
 
 
 def abrigo_do_gestor(conn, abrigo_id: int, u: dict) -> dict:
@@ -90,6 +94,17 @@ def _vincular(conn, abrigo_id: int, ids: list[str]):
     conn.executemany("INSERT INTO abrigo_crises (abrigo_id, crisis_id) VALUES (?,?)", [(abrigo_id, i) for i in ids])
 
 
+def _aparencia(conn, abrigo_id: int, d: DadosAbrigo):
+    if d.icone and d.cor:
+        conn.execute("INSERT INTO abrigos_aparencia (abrigo_id, icone, cor) VALUES (?,?,?) "
+                     "ON CONFLICT(abrigo_id) DO UPDATE SET icone=excluded.icone, cor=excluded.cor", (abrigo_id, d.icone, d.cor))
+
+
+def aparencia(conn, abrigo_id: int) -> dict:
+    a = conn.execute("SELECT icone, cor FROM abrigos_aparencia WHERE abrigo_id=?", (abrigo_id,)).fetchone()
+    return dict(a) if a else {"icone": "casa", "cor": "verde"}
+
+
 def completo(conn, a: dict) -> dict:
     """Abrigo para a resposta: booleanos, nome do município e crises vinculadas."""
     a = dict(a)
@@ -97,6 +112,7 @@ def completo(conn, a: dict) -> dict:
         a[k] = bool(a[k])
     info = malha.carregar().info(a["municipio_ibge"]) if a.get("municipio_ibge") else None
     a["municipio"] = info.get("nome") if info else None
+    a.update(aparencia(conn, a["id"]))
     a["crises"] = [dict(r) for r in conn.execute(
         """SELECT c.id, c.title, c.uf, c.severity FROM abrigo_crises ac JOIN crises c ON c.id=ac.crisis_id
            WHERE ac.abrigo_id=? ORDER BY c.title""", (a["id"],))]
@@ -113,6 +129,11 @@ def caixa_em_volta(lat: float, lon: float, km: float = KM_MAPA) -> tuple[float, 
     dlat = km / 111.32
     dlon = km / (111.32 * math.cos(math.radians(lat)))
     return lat - dlat, lon - dlon, lat + dlat, lon + dlon
+
+
+def _juntar(caixas: list[tuple]) -> tuple[float, float, float, float]:
+    sul, oeste, norte, leste = zip(*caixas)
+    return min(sul), min(oeste), max(norte), max(leste)
 
 
 def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
@@ -147,6 +168,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                 (u["id"], d.nome.strip(), d.endereco.strip(), d.lat, d.lon, lugar["municipio_ibge"], lugar["uf"],
                  d.capacidade, d.tipo, int(d.ativo), int(d.sensivel)))
             _vincular(conn, cur.lastrowid, crises)
+            _aparencia(conn, cur.lastrowid, d)
             conn.commit()
             return completo(conn, abrigo_do_gestor(conn, cur.lastrowid, u))
         finally:
@@ -162,21 +184,25 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
 
     @r.get("/abrigos/{abrigo_id}/mapa")
     def mapa_do_abrigo(abrigo_id: int, u: dict = Depends(gestor)):
-        """Mapa da tela do abrigo: só este abrigo e as crises ativas na caixa de ~10 km em volta,
-        sobre a malha IBGE de ~40 km em volta. Nenhum outro abrigo (nem outro do mesmo gestor) e nenhuma pessoa, até existir a regra do mapa público."""
+        """Mapa da tela do abrigo: este abrigo, os outros do mesmo gestor (ADR 0027) e as crises ativas na caixa de ~10 km
+        em volta de cada um, sobre a malha IBGE de ~40 km em volta. Nenhum abrigo de outro gestor e nenhuma pessoa, até existir a regra do mapa público."""
         conn = conectar()
         try:
             a = abrigo_do_gestor(conn, abrigo_id, u)
+            meus = [{**{k: x[k] for k in CAMPOS_ABRIGO_MAPA}, **aparencia(conn, x["id"])} for x in conn.execute(SQL_MEUS, (u["id"],))]
         finally:
             conn.close()
-        sul, oeste, norte, leste = caixa_em_volta(a["lat"], a["lon"])
+        caixas = [caixa_em_volta(x["lat"], x["lon"]) for x in meus]
         crises = [{k: c.get(k) for k in CAMPOS_CRISE_MAPA} for c in ingestao.crises_ativas(cfg)
                   if c.get("lat") is not None and c.get("lon") is not None
-                  and sul <= c["lat"] <= norte and oeste <= c["lon"] <= leste]
-        fundo = caixa_em_volta(a["lat"], a["lon"], KM_MALHA)
-        return {"abrigo": {k: a[k] for k in ("id", "nome", "lat", "lon")}, "limites": [[sul, oeste], [norte, leste]],
-                "crises": crises, "municipios": malha.carregar().na_caixa(*fundo),
-                "estados": malha.carregar().na_caixa(*fundo, ufs=True)}
+                  and any(sul <= c["lat"] <= norte and oeste <= c["lon"] <= leste for sul, oeste, norte, leste in caixas)]
+        # municípios só em volta de cada abrigo: com abrigos distantes, a caixa que junta todos traria meio país
+        fundos = [caixa_em_volta(x["lat"], x["lon"], KM_MALHA) for x in meus]
+        municipios = {f["properties"]["id"]: f for fundo in fundos for f in malha.carregar().na_caixa(*fundo)["features"]}
+        sul, oeste, norte, leste = _juntar(caixas)
+        return {"abrigo": {k: a[k] for k in CAMPOS_ABRIGO_MAPA}, "abrigos": meus, "limites": [[sul, oeste], [norte, leste]],
+                "crises": crises, "municipios": {"type": "FeatureCollection", "features": list(municipios.values())},
+                "estados": malha.carregar().na_caixa(*_juntar(fundos), ufs=True)}
 
     @r.put("/abrigos/{abrigo_id}")
     def editar_abrigo(abrigo_id: int, d: DadosAbrigo, u: dict = Depends(gestor)):
@@ -196,6 +222,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                  d.tipo, int(d.ativo), int(d.sensivel), abrigo_id))
             if crises is not None:
                 _vincular(conn, abrigo_id, crises)
+            _aparencia(conn, abrigo_id, d)
             depois = abrigo_do_gestor(conn, abrigo_id, u)
             abrigo_editado(conn, antes, depois, u["id"])
             conn.commit()

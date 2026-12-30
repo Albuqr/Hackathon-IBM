@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ITENS, corDoItem } from "../static/pictogramas.js";
+import { ITENS, corDoItem, ICONES_ABRIGO, CORES_ABRIGO } from "../static/pictogramas.js";
 
 const css = readFileSync(new URL("../static/brasil.css", import.meta.url), "utf8");
 const claro = css.slice(0, css.indexOf('[data-theme="dark"]'));
@@ -51,4 +51,14 @@ test("letra branca legível em toda cor de tipo, e todo item e grupo tem a sua",
   const usadas = ["sustento", "profissionais", "energia_mobilidade", "estrutura_ativos"]
     .flatMap((grupo) => [...Object.keys(ITENS), "Item novo"].map((n) => corDoItem({ nome: n, grupo })));
   assert.deepEqual([...new Set(usadas)].sort(), Object.keys(tipos).sort());
+});
+
+test("ícone branco legível em toda cor de abrigo, e as opções da tela são as que a API aceita", () => {
+  const tons = Object.fromEntries([...css.matchAll(/^\.tom-(\w+) \{ --fundo: (#[0-9a-f]{6}); \}/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(Object.keys(tons), Object.keys(CORES_ABRIGO));
+  for (const [nome, hex] of Object.entries(tons)) assert.ok(contraste(hex, "#ffffff") >= 4.5, nome);
+  const api = readFileSync(new URL("../../../middleware/brasil/abrigos.py", import.meta.url), "utf8");
+  const aceitas = (campo) => [...api.match(new RegExp(`    ${campo}: Literal\\[(.*?)\\]`))[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(aceitas("icone"), Object.keys(ICONES_ABRIGO));
+  assert.deepEqual(aceitas("cor"), Object.keys(CORES_ABRIGO));
 });

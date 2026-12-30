@@ -4,7 +4,7 @@
 import { el, acao, avisar, textoSeguro, toast, textoItem, icone, iconeEstado, porNome, comUnidade, NOME_STATUS } from "./cliente.js";
 import { ESTADO } from "./pedidos.js";
 import { criarAtualizador } from "./atualizacao.js";
-import { css, lerCores, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
+import { lerCoresAbrigos, estiloMun, camadaMunicipios, camadaUfs } from "./camadas.js";
 
 const umaCasa = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const num = new Intl.NumberFormat("pt-BR");
@@ -242,15 +242,13 @@ async function montarMapa(caixa) {
     return;
   }
   caixa.replaceChildren();
-  // a cobertura no verde do tema (o laranja é das crises)
-  const ler = () => ({ ...lerCores(), mun: css("--verde-suave"), munTraco: css("--verde") });
-  let cores = ler();
+  let cores = lerCoresAbrigos();
   const mapa = L.map(caixa, { zoomSnap: 0.5 }).fitBounds(r.dados.limites);
   mapa.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>').addAttribution("IBGE");
   const mun = camadaMunicipios(r.dados.municipios, () => cores).addTo(mapa);
   const ufs = camadaUfs(r.dados.estados, () => cores).addTo(mapa);
   document.addEventListener("br:tema", () => {
-    cores = ler();
+    cores = lerCoresAbrigos();
     mun.setStyle(() => estiloMun(cores));
     ufs.setStyle({ color: cores.uf });
   });

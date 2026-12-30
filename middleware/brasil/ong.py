@@ -191,6 +191,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                     (u["id"], d.nome.strip(), d.endereco.strip(), d.lat, d.lon, lugar["municipio_ibge"], lugar["uf"],
                      d.capacidade, d.tipo, int(d.ativo), int(d.sensivel)))
                 abrigos._vincular(conn, cur.lastrowid, crises)
+                abrigos._aparencia(conn, cur.lastrowid, d)
                 conn.execute("INSERT INTO ong_abrigos (abrigo_id, ong_id, relacao, desde) VALUES (?,?,'criado',?)",
                              (cur.lastrowid, u["id"], _iso(agora())))
             return _item(abrigo_da_ong(conn, cur.lastrowid, u), u["id"])
