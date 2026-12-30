@@ -284,7 +284,7 @@ export function linhaContestacao(x, { msg, tela }) {
     aoAbrir: () => { outro().botao.hidden = true; }, aoFechar: () => { outro().botao.hidden = false; },
     classes: { abrir: `botao ${classe}`, confirmar: "botao botao-primario", cancelar: "botao botao-neutro" },
     nomes: { abrir: `${rotulo} ${oque}, ${x.abrigo_nome}` } });
-  const sim = responder(true, "Aceitar", `${x.abrigo_nome} ganha ${comUnidade(x.extra, x.unidade)}${x.fonte_tipo === "doador" ? "." : ", e a origem perde o mesmo. Quem já contou de novo fica como está."}`, "botao-primario", () => nao);
+  const sim = responder(true, "Aceitar", `${x.abrigo_nome} ganha ${comUnidade(x.extra, x.unidade)}${x.fonte_tipo === "doador" ? "." : ", e a origem perde o mesmo, sem passar de zero. Quem já contou de novo fica como está."}`, "botao-primario", () => nao);
   const nao = responder(false, "Recusar", "Nenhum estoque muda. O gestor vê a resposta.", "botao-secundario", () => sim);
   return el("li", { class: "regional-pedido" }, [
     el("p", { class: "item-titulo", texto: `${oque} · ${x.abrigo_nome}` }),

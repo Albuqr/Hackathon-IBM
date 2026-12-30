@@ -79,7 +79,8 @@ def test_a_origem_para_em_zero(c):
 
 
 def test_quem_contou_depois_ja_tem_o_numero_certo(c):
-    """A contagem depois da carga já inclui o que veio, ou não tem o que saiu: aceitar não soma nem tira outra vez."""
+    """A contagem depois da carga já inclui o que veio, ou não tem o que saiu: aceitar não soma nem tira outra vez, nem
+    mexe no pedido, que pode ter sido refeito com esse número."""
     pid = mandar(c, 200, precisa=300)
     assert saiu(c, pid).status_code == 200
     c.relogio.agora += MINUTO
@@ -89,7 +90,7 @@ def test_quem_contou_depois_ja_tem_o_numero_certo(c):
     contar(c, c.gb, c.b, 255)
     assert decidir(c, pid, True).status_code == 200
     assert os_dois(c) == (240, 255)
-    assert fila(c, c.gb, c.b, "agua") == [("aberto", 50), ("recebido", 200)]
+    assert fila(c, c.gb, c.b, "agua") == [("aberto", 100), ("recebido", 200)]
 
 
 def test_do_centro_tira_do_centro_e_do_doador_so_o_destino_muda(c):

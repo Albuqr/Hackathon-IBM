@@ -113,7 +113,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const confirmar = botao("Confirmar", "botao-primario", { type: "submit", "aria-label": `Confirmar a chegada: ${textoPedido(x)}` });
     // mais do que o enviado: o que passa vai para o Regional, com o motivo (ADR 0026)
     const motivo = el("textarea", { rows: "2", maxlength: "500" });
-    motivo.addEventListener("input", () => { erro.textContent = ""; });
+    motivo.addEventListener("input", () => { erro.textContent = ""; motivo.removeAttribute("aria-invalid"); });
     const textoMais = el("p", { class: "dica" });
     const chegouMais = el("div", { class: "item-form", hidden: true, "aria-live": "polite" }, [textoMais, el("label", { class: "rotulo" }, ["O que aconteceu?", motivo])]);
     const aMais = () => Math.max(0, Math.round(((lido(campo) ?? 0) - x.quantidade) * 1e6) / 1e6);
@@ -131,7 +131,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       campo.removeAttribute("aria-invalid");
       if (n == null || !(n >= 0)) { erro.textContent = "Informe quanto chegou. Pode ser zero."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
       const extra = aMais(), falta = extra ? faltaParaCancelar(motivo.value) : null;
-      if (falta) { erro.textContent = falta; motivo.focus(); return; }
+      if (falta) { erro.textContent = falta; motivo.setAttribute("aria-invalid", "true"); motivo.focus(); return; }
       confirmar.disabled = true; confirmar.textContent = "Registrando…"; erro.textContent = "";
       const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: x.id }, corpo: { quantidade: n, ...(extra ? { motivo: motivo.value } : {}) } });
       if (r.status === 409) { await jaRecebido(x, r.erro); return; }

@@ -309,9 +309,8 @@ def _sem_falta(c: dict, centro: bool) -> str | None:
     return "ok" if c["tipo_item"] != "so_pedido" and (centro or c["taxa"] is None) else None
 
 
-def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool, agora: datetime, ja_contado: bool = False):
+def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, centro: bool, agora: datetime):
     """O estoque sobe e o pedido cai no que chegou (nada chegou, nada muda); o que passa do pedido só sobe o estoque.
-    `ja_contado`: uma contagem depois da chegada já tem a quantidade, e só o pedido cai.
     O item sem conta que foi atendido
     deixa de ser Urgente ou Precisa, menos se foi o gestor que marcou: aí vale até ele desfazer (P7). No centro, que existe
     para redistribuir, vira Sobrando (ADR 0013)."""
@@ -319,7 +318,7 @@ def _receber_no_destino(conn, abrigo_id: int, item_id: int, quantidade: float, c
         return
     antes = cartoes.um(conn, abrigo_id, item_id, agora)
     so_pedido = antes["tipo_item"] == "so_pedido"
-    if not so_pedido and not ja_contado:
+    if not so_pedido:
         _somar(conn, abrigo_id, item_id, quantidade, agora)
     falta = round((antes["pedida"] or 0) - quantidade, 6)
     conn.execute("UPDATE abrigo_estoque SET pedida=? WHERE abrigo_id=? AND item_id=?",
@@ -610,7 +609,7 @@ def contestacoes(conn, u: dict) -> list[dict]:
 
 def decidir(conn, pedido_id: int, aceita: bool, u: dict) -> list[dict]:
     """O Regional aceita ou recusa o que chegou a mais. Aceito: o destino ganha e a origem perde, sem passar de zero. Quem
-    contou o item depois de a carga chegar (ou sair) já tem o número certo, e o estoque dele não muda. Devolve as que ficaram."""
+    contou o item depois de a carga chegar (ou sair) já tem o número certo, e nada muda para ele. Devolve as que ficaram."""
     agora = _comecar(conn)
     p = _pedido_do_regional(conn, pedido_id, u)
     x = conn.execute("SELECT c.extra, c.em, c.aceita, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
@@ -627,9 +626,9 @@ def decidir(conn, pedido_id: int, aceita: bool, u: dict) -> list[dict]:
             return (cartoes.um(conn, lugar, p["item_id"], agora)["contado_em"] or "") > em
         if p["fonte_abrigo_id"] and not contou_depois(p["fonte_abrigo_id"], x["saiu"]):
             _tirar_da_origem(conn, pedido_id, p["item_id"], x["extra"], agora)
-        centro = conn.execute("SELECT centro FROM vista_lugares WHERE id=?", (p["abrigo_id"],)).fetchone()["centro"]
-        _receber_no_destino(conn, p["abrigo_id"], p["item_id"], x["extra"], bool(centro), agora,
-                            ja_contado=contou_depois(p["abrigo_id"], x["em"]))
+        if not contou_depois(p["abrigo_id"], x["em"]):
+            centro = conn.execute("SELECT centro FROM vista_lugares WHERE id=?", (p["abrigo_id"],)).fetchone()["centro"]
+            _receber_no_destino(conn, p["abrigo_id"], p["item_id"], x["extra"], bool(centro), agora)
     conn.commit()
     return contestacoes(conn, u)
 
