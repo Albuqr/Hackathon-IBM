@@ -48,8 +48,8 @@ def recusar(c, pid, quem=None, aid=None):
     return c.cli.post(f"/brasil/abrigos/{aid or c.a}/saidas/{pid}/recusar", headers=como(quem or c.ga))
 
 
-def chegou(c, pid, quantidade=None):
-    corpo = None if quantidade is None else {"quantidade": quantidade}
+def chegou(c, pid, quantidade=None, motivo=None):
+    corpo = None if quantidade is None else {"quantidade": quantidade, **({"motivo": motivo} if motivo else {})}
     return c.cli.post(f"/brasil/abrigos/{c.b}/pedidos/{pid}/receber", json=corpo, headers=como(c.gb))
 
 
@@ -263,27 +263,11 @@ def test_nada_chegou_nao_inventa_estoque_e_reabre_tudo(c):
     assert os_dois(c) == (300, None)
 
 
-def test_chegou_mais_do_que_foi_enviado(c):
-    pid = mandar(c, 200, precisa=200)
-    saiu(c, pid)
-    assert chegou(c, pid, 250).status_code == 200
-    assert fila(c, c.gb, c.b, "agua") == [("recebido", 200)]
-    assert os_dois(c) == (300, 250)
-
-
 def test_a_origem_perde_o_que_chegou_quando_ninguem_tocou_saiu(c):
     pid = mandar(c, 200)
     assert chegou(c, pid, 160).status_code == 200
     assert os_dois(c) == (340, 160)
     assert [s["quantidade"] for s in saidas(c, c.ga, c.a)] == [160]
-
-
-def test_a_origem_nunca_perde_mais_do_que_foi_enviado(c):
-    """Um número errado no "Chegou" do destino não pode esvaziar o estoque de outro abrigo."""
-    pid = mandar(c, 200)
-    assert chegou(c, pid, 5000).status_code == 200
-    assert os_dois(c) == (300, 5000)
-    assert [s["quantidade"] for s in saidas(c, c.ga, c.a)] == [200]
 
 
 def test_profissional_so_diminui_o_que_foi_pedido(c):

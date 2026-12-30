@@ -1,8 +1,8 @@
 // Dash Brasil — a faixa do gestor do abrigo (ADR 0020): as saídas que ele precisa confirmar em todos os abrigos dele e,
-// no início, o que há para contar e pedir no abrigo aberto. Some quando não há nada. Atualiza a cada minuto com a aba visível, sem fechar uma caixa aberta.
+// no início, o que há para contar e pedir no abrigo aberto. Também diz o que ele contestou e a resposta (ADR 0026). Some quando não há nada. Atualiza a cada minuto com a aba visível, sem fechar uma caixa aberta.
 import { el, acao, toast, comConfirmacao } from "./cliente.js";
 import { criarAtualizador } from "./atualizacao.js";
-import { textoAConfirmar, textosDosAvisos } from "./pedidos.js";
+import { textoAConfirmar, textosDosAvisos, textoContestacao } from "./pedidos.js";
 
 // estoque: o endereço da tela do estoque, para o que há para contar e pedir; sem ele (a própria tela), só as saídas.
 // aoResponder(saida, saiu): depois de "Saiu" (true) ou "Não vai sair" (false).
@@ -51,10 +51,11 @@ export function iniciarAvisos(raiz, { abrigo_id, estoque = null, aoResponder = (
   function desenhar(falha = "") {
     avisouFalha = Boolean(falha);
     const contagens = estoque && dados ? textosDosAvisos(dados) : [];
-    const saidas = dados?.saidas ?? [];
-    if (!saidas.length && !contagens.length && !falha) { raiz.replaceChildren(); return; }
+    const saidas = dados?.saidas ?? [], contestacoes = dados?.contestacoes ?? [];
+    if (!saidas.length && !contestacoes.length && !contagens.length && !falha) { raiz.replaceChildren(); return; }
     raiz.replaceChildren(el("section", { class: "avisos-gestor", "aria-label": "Avisos" }, [
       saidas.length ? el("ul", {}, saidas.map(linha)) : null,
+      ...contestacoes.map((c) => el("p", { texto: textoContestacao(c) })),
       contagens.length ? el("a", { href: estoque, texto: contagens.join(" · ") }) : null,
       falha ? el("p", { class: "dica", texto: falha }) : null]));
   }

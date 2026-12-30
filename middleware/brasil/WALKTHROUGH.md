@@ -242,7 +242,8 @@ Rode a semente antes de começar: os passos seguem em ordem e contam com os núm
 9. Como "Gestor de Abrigo", toque em "Saiu" nos 3 Colchões. A faixa some e o envio aparece em "O que saiu", sem o nome do
    destino.
 10. Entre como "Gestor de Abrigo 2" e abra o estoque de Eldorado. Toque em "Chegou" nos 3 Colchões, escreva 2 e confirme. O
-    estoque sobe 2, e o que faltou volta a ser pedido.
+    estoque sobe 2, e o que faltou volta a ser pedido. Se você escrever mais do que o enviado, a tela pede o motivo, e só o
+    enviado entra. A diferença vai para o Regional, em Necessidades, "Chegou mais do que o enviado" (ADR 0026).
 
 ### O Regional
 11. Entre como "Regional". Abre em Necessidades: uma linha por pedido, do mais urgente para o menos, com a origem sugerida e a
@@ -290,7 +291,7 @@ Rode a semente antes de começar: os passos seguem em ordem e contam com os núm
 `/brasil/regional` leva a Necessidades. Todas se recarregam a cada minuto (`static/atualizacao.js`, ADR 0015).
 | Página | POLITICA | API |
 |---|---|---|
-| `/regional/necessidades` (`static/necessidades.js`) | `necessidades_regional`, `envios_regional`, `pedido_enviar`, `pedido_escalar`, `pedido_cancelar`, `regional_contar`, `regional_pedir` | `GET /regional/necessidades`, `GET /regional/envios`, `POST /regional/pedidos/{id}/enviar` (e `escalar`, `cancelar`), `PUT /regional/abrigos/{id}/estoque/{item}/contagem` (e `pedido`) |
+| `/regional/necessidades` (`static/necessidades.js`) | `necessidades_regional`, `envios_regional`, `contestacoes_regional`, `contestacao_decidir`, `pedido_enviar`, `pedido_escalar`, `pedido_cancelar`, `regional_contar`, `regional_pedir` | `GET /regional/necessidades`, `GET /regional/envios`, `GET /regional/contestacoes`, `POST /regional/pedidos/{id}/enviar` (e `escalar`, `cancelar`, `contestacao`), `PUT /regional/abrigos/{id}/estoque/{item}/contagem` (e `pedido`) |
 | `/regional/abrigos` e `/regional/centros` (`static/regional.js`) | `painel_regional`, `assumir_abrigo` | `GET /regional/painel`, `POST /regional/abrigos/{id}/assumir` |
 | `/regional/abrigos/<id>` (`static/abrigo_regional.js`) | `abrigo_regional`, `assumir_abrigo`, `verificar_abrigo` e as dos pedidos | `GET /regional/abrigos/{id}`, `POST /regional/abrigos/{id}/verificar` |
 | `/regional/mapa` (`static/regional.js`) | `mapa_regional`, `painel_regional`, `envios_regional` | `GET /regional/mapa` |

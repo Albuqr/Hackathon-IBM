@@ -7,7 +7,7 @@
 // A conta e os textos vêm da API e de itens.js; aqui só se desenha e grava.
 import { el, acao, avisar, toast, data, comUnidade, porNome, icone, iconeEstado, NOME_STATUS } from "./cliente.js";
 import { PRIORIDADE, textoPedido, situacaoDoEnvio, rotuloChegou, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida,
-  avisoSaidasIndisponiveis } from "./pedidos.js";
+  avisoSaidasIndisponiveis, textoChegouMais, faltaParaCancelar } from "./pedidos.js";
 import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus,
   textoPedidoDoItem, textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "./itens.js";
 import { corDoItem, desenho, pictogramaDoItem, fileiraDoItem } from "./pictogramas.js";
@@ -111,8 +111,18 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     // o que foi enviado já vem preenchido: chegou tudo, é só confirmar
     const { campo, caixa } = campoNumero(x.quantidade, x.unidade);
     const confirmar = botao("Confirmar", "botao-primario", { type: "submit", "aria-label": `Confirmar a chegada: ${textoPedido(x)}` });
+    // mais do que o enviado: o que passa vai para o Regional, com o motivo (ADR 0026)
+    const motivo = el("textarea", { rows: "2", maxlength: "500" });
+    motivo.addEventListener("input", () => { erro.textContent = ""; });
+    const textoMais = el("p", { class: "dica" });
+    const chegouMais = el("div", { class: "item-form", hidden: true, "aria-live": "polite" }, [textoMais, el("label", { class: "rotulo" }, ["O que aconteceu?", motivo])]);
+    const aMais = () => Math.max(0, Math.round(((lido(campo) ?? 0) - x.quantidade) * 1e6) / 1e6);
+    campo.addEventListener("input", () => {
+      chegouMais.hidden = !aMais();
+      textoMais.textContent = aMais() ? textoChegouMais(x, aMais()) : "";
+    });
     const form = el("form", { class: "item-form", novalidate: true, hidden: true }, [
-      el("label", { class: "rotulo" }, ["Quanto chegou?", caixa]), erro,
+      el("label", { class: "rotulo" }, ["Quanto chegou?", caixa]), chegouMais, erro,
       acoes(confirmar, link("Voltar", { onclick: () => { form.hidden = true; chegou.hidden = false; chegou.focus(); } }))]);
     chegou.addEventListener("click", () => { chegou.hidden = true; form.hidden = false; campo.focus(); campo.select(); });
     form.addEventListener("submit", async (e) => {
@@ -120,15 +130,17 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       const n = lido(campo);
       campo.removeAttribute("aria-invalid");
       if (n == null || !(n >= 0)) { erro.textContent = "Informe quanto chegou. Pode ser zero."; campo.setAttribute("aria-invalid", "true"); campo.focus(); return; }
+      const extra = aMais(), falta = extra ? faltaParaCancelar(motivo.value) : null;
+      if (falta) { erro.textContent = falta; motivo.focus(); return; }
       confirmar.disabled = true; confirmar.textContent = "Registrando…"; erro.textContent = "";
-      const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: x.id }, corpo: { quantidade: n } });
+      const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: x.id }, corpo: { quantidade: n, ...(extra ? { motivo: motivo.value } : {}) } });
       if (r.status === 409) { await jaRecebido(x, r.erro); return; }
       if (!r.ok) {
         erro.textContent = r.erro; confirmar.disabled = false; confirmar.textContent = "Confirmar";
         confirmar.focus(); erro.scrollIntoView({ block: "nearest" });
         return;
       }
-      chegada({ ...x, quantidade: n }, r.dados.item_agora);
+      chegada({ ...x, quantidade: n - extra }, r.dados.item_agora, extra);
     });
     return el("li", { class: "a-caminho" }, [
       el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: textoPedido(x) }),
@@ -149,10 +161,10 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     raiz.prepend(aviso);
     aviso.focus();
   }
-  function chegada(x, item) {
+  function chegada(x, item, extra) {
     S.pedidos = S.pedidos.filter((y) => y.id !== x.id);
     trocar(item);
-    toast(x.quantidade ? `Recebido: ${textoPedido(x)}` : `Registrado: não chegou nada de ${x.item_nome}`);
+    toast(x.quantidade ? `Recebido: ${textoPedido(x)}${extra ? `. Em análise: ${comUnidade(extra, x.unidade)}` : ""}` : `Registrado: não chegou nada de ${x.item_nome}`);
     const nota = x.quantidade ? avisoChegada(x, item) : null;
     if (nota) { abrir(item, nota); return; }
     desenhar();

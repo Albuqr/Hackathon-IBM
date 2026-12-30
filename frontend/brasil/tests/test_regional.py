@@ -70,6 +70,8 @@ def test_acoes_do_regional_na_politica():
                            "pedido_cancelar": ("POST", "/regional/pedidos/{pedido_id}/cancelar"),
                            "necessidades_regional": ("GET", "/regional/necessidades"),
                            "envios_regional": ("GET", "/regional/envios"),
+                           "contestacoes_regional": ("GET", "/regional/contestacoes"),
+                           "contestacao_decidir": ("POST", "/regional/pedidos/{pedido_id}/contestacao"),
                            "regional_contar": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem"),
                            "regional_pedir": ("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido"),
                            "buscar_pessoas_regional": ("POST", "/regional/busca"),
@@ -350,6 +352,7 @@ def test_municipios_salvos_volta_aos_abrigos_com_o_aviso(front, logar):
 PAPEIS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
 ACOES_DE_PEDIDOS = {  # ação: (método, caminho na API, papéis que a alcançam)
     "envios_regional": ("GET", "/regional/envios", ("gestor_regional",)),
+    "contestacao_decidir": ("POST", "/regional/pedidos/{pedido_id}/contestacao", ("gestor_regional",)),
     "pedido_enviar": ("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
     "pedido_escalar": ("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
     "pedido_cancelar": ("POST", "/regional/pedidos/{pedido_id}/cancelar", ("gestor_regional",)),
@@ -359,12 +362,12 @@ ACOES_DE_PEDIDOS = {  # ação: (método, caminho na API, papéis que a alcança
 }
 
 
-def test_politica_dos_pedidos_tem_as_quatro_acoes_e_nenhuma_do_pedidos_abrigo():
+def test_politica_dos_pedidos_tem_as_cinco_acoes_e_nenhuma_do_pedidos_abrigo():
     """O gestor do abrigo recebe os pedidos a caminho embutidos na página (Q20): `pedidos_abrigo` não existe aqui."""
     from brasil.encaminhador import POLITICA
     achadas = {n: (r.metodo, r.caminho, r.papeis) for n, r in POLITICA.items() if "pedidos" in r.caminho and not r.caminho.startswith("/ong")}
     esperadas = {n: (m, c, papeis) for n, (m, c, papeis) in ACOES_DE_PEDIDOS.items() if "pedidos" in c and not c.startswith("/ong")}
-    assert len(esperadas) == 4
+    assert len(esperadas) == 5
     assert achadas == esperadas
     assert POLITICA["painel_regional"][:3] == ("GET", "/regional/painel", ("gestor_regional",))
     assert "pedidos_abrigo" not in POLITICA

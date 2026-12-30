@@ -170,6 +170,8 @@ def test_o_estoque_por_cobertura_entra_no_merge_com_tudo_remapeado(bancos):
                        (agua,)).lastrowid
     b.execute("INSERT INTO pedido_saidas (pedido_id, urgente, prazo, saiu_em, saiu_por) VALUES (?, 1, ?, ?, 4)", (pedido, t, t))
     b.execute("INSERT INTO pedido_recebimentos (pedido_id, enviada, recebida, por, em) VALUES (?, 200, 160, 4, ?)", (pedido, t))
+    b.execute("INSERT INTO pedido_contestacoes (pedido_id, extra, motivo, por, em, aceita, decidido_por, decidido_em) "
+              "VALUES (?, 50, 'Fictício', 4, ?, 1, 4, ?)", (pedido, t, t))
     b.commit(); b.close()
     c = sqlite3.connect(crisis)  # o Crisis já tem abrigo, item e pedido com esses ids: os do Brasil ganham outros
     _preparar_crisis(c)
@@ -194,6 +196,7 @@ def test_o_estoque_por_cobertura_entra_no_merge_com_tudo_remapeado(bancos):
     assert um("SELECT abrigo_id, margem, por FROM abrigo_margem") == (aid, 0.3, g)
     assert um("SELECT pedido_id, urgente, saiu_por FROM pedido_saidas") == (ped2, 1, g)
     assert um("SELECT pedido_id, enviada, recebida, por FROM pedido_recebimentos") == (ped2, 200, 160, g)
+    assert um("SELECT pedido_id, extra, por, decidido_por FROM pedido_contestacoes") == (ped2, 50, g, g)
 
 
 def test_familias_e_abrigados_entram_no_merge_com_abrigo_e_familia_remapeados(bancos):

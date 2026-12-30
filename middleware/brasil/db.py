@@ -521,6 +521,19 @@ CREATE TABLE IF NOT EXISTS pedido_recebimentos (
     em TEXT NOT NULL,
     origem TEXT DEFAULT 'brasil'
 );
+-- chegou mais do que o enviado: o que passa espera a decisão de um Regional (ADR 0026)
+CREATE TABLE IF NOT EXISTS pedido_contestacoes (
+    pedido_id INTEGER PRIMARY KEY REFERENCES pedidos(id),
+    extra REAL NOT NULL CHECK(extra > 0),
+    motivo TEXT NOT NULL,
+    por INTEGER NOT NULL REFERENCES users(id),
+    em TEXT NOT NULL,
+    aceita INTEGER CHECK(aceita IN (0,1)),
+    decidido_por INTEGER REFERENCES users(id),
+    decidido_em TEXT,
+    origem TEXT DEFAULT 'brasil',
+    CHECK((aceita IS NULL) = (decidido_em IS NULL) AND (aceita IS NULL) = (decidido_por IS NULL))
+);
 -- `pedidos` com o estado de verdade: o CHECK de pedidos.estado não aceita 'aguardando_saida', e mudá-lo recriaria a tabela
 CREATE VIEW IF NOT EXISTS vista_pedidos AS
 SELECT p.id, p.abrigo_id, p.item_id, p.quantidade,
