@@ -397,7 +397,7 @@ def test_a_lista_nao_diz_quantos_tem_problema_de_saude(c):
     pessoas(c, c.b, 3, '["saude"]')
     marcar(c, c.gb, c.b, "agua", "urgente", 300)
     [n] = lista(c)
-    assert set(n) == {"pedido_id", "abrigo_id", "abrigo_nome", "item_id", "item_nome", "grupo", "unidade", "tipo_item", "status",
+    assert set(n) == {"pedido_id", "abrigo_id", "abrigo_nome", "centro", "item_id", "item_nome", "grupo", "unidade", "tipo_item", "status",
                       "quantidade", "estado", "pessoas", "criado_em", "nao_saiu", "origens", "em_aberto"}
     r = do_regional(c, c.b, "agua", "contagem", 5)
     # consumo, taxa e sugestão deixariam calcular quantos são

@@ -298,7 +298,7 @@ def abrigo_editar(aid):
     return render_template("brasil/abrigo.html", abrigos=[a], criar=True, editar=a, erro=None, dev_login=dev_login_ligado())
 
 
-VOLTAR = {"gestor_abrigo": ("brasil.abrigo", "Meus abrigos"), "gestor_regional": ("brasil.regional", "Minha região"),
+VOLTAR = {"gestor_abrigo": ("brasil.abrigo", "Meus abrigos"), "gestor_regional": ("brasil.regional_centros", "Centros de distribuição"),
           "admin": ("brasil.admin", "Rotina")}
 
 
@@ -387,22 +387,57 @@ def _regional_confirmado() -> bool:
 @bp.route("/regional")
 @exige_login("gestor_regional")
 def regional():
-    """Tela do Gestor Regional. Pendente: só o próprio status (ADR 0010). Confirmado: o painel com o mapa e os
-    abrigos que ele vê (ADR 0011)."""
+    """A entrada do Gestor Regional. Pendente: só o próprio status (ADR 0010). Confirmado: as Necessidades."""
     eu = _status_regional()
     if eu.get("status") != "confirmado":
         return render_template("brasil/regional.html", eu=eu)
-    st, painel = como_eu("GET", "/regional/painel")
-    erro = None if st == 200 else "Não foi possível carregar seus abrigos agora. Tente de novo."
-    return render_template("brasil/regional_painel.html", eu=eu, painel=painel if st == 200 else None, erro=erro)
+    return redirect(url_for("brasil.regional_necessidades"))
+
+
+def pagina_do_regional(f):
+    """Páginas que só o Regional confirmado abre. O pendente volta para o próprio status."""
+    @wraps(f)
+    @exige_login("gestor_regional")
+    def w(*a, **kw):
+        if not _regional_confirmado():
+            return redirect(url_for("brasil.regional"))
+        return f(*a, **kw)
+    return w
+
+
+@bp.route("/regional/abrigos")
+@pagina_do_regional
+def regional_abrigos():
+    return render_template("brasil/regional_lista.html", centros=False)
+
+
+@bp.route("/regional/centros")
+@pagina_do_regional
+def regional_centros():
+    return render_template("brasil/regional_lista.html", centros=True)
+
+
+@bp.route("/regional/abrigos/<int:aid>")
+@pagina_do_regional
+def regional_abrigo(aid: int):
+    """O abrigo só para ler, com "Mandar" (ADR 0021). O resto da página vem pelas ações, e se atualiza a cada minuto."""
+    st, a = como_eu("GET", f"/regional/abrigos/{aid}")
+    if st != 200:
+        nao_veio(st)
+    st_g, grupos = como_eu("GET", "/itens/grupos")
+    return render_template("brasil/regional_abrigo.html", abrigo={"id": a["id"], "nome": a["nome"]}, grupos=grupos if st_g == 200 else [])
+
+
+@bp.route("/regional/mapa")
+@pagina_do_regional
+def regional_mapa():
+    return render_template("brasil/regional_mapa.html")
 
 
 @bp.route("/regional/necessidades")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_necessidades():
     """O que falta nos lugares que o Regional vê, com as origens sugeridas (ADR 0021). Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     return render_template("brasil/regional_necessidades.html")
 
 
@@ -411,20 +446,16 @@ def _periodo_pedido() -> dict:
 
 
 @bp.route("/regional/busca")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_busca():
     """Busca de pessoas por nome nos abrigos que o Regional vê (ADR 0017). Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     return render_template("brasil/regional_busca.html")
 
 
 @bp.route("/regional/relatorio")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_relatorio():
     """Resumo por abrigo e centro da cobertura, só com contagens. Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     pedido = _periodo_pedido()
     st, dados = como_eu("GET", "/regional/relatorio", params=pedido)
     if st == 200:
@@ -436,11 +467,9 @@ def regional_relatorio():
 
 
 @bp.route("/regional/relatorio.csv")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_relatorio_csv():
     """O CSV que a API monta, com a identidade da sessão. Recusado, a página do relatório mostra o motivo."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     pedido = _periodo_pedido()
     st, corpo, cabecalhos = api().arquivo("/regional/relatorio.csv", usuario=session["br_user_id"], params=pedido)
     if st != 200:  # o período recusado a página explica sozinha; o resto ela só sabe por aqui
@@ -449,11 +478,9 @@ def regional_relatorio_csv():
 
 
 @bp.route("/regional/municipios")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_municipios():
     """Escolher os municípios que o Regional cobre (ADR 0011). Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     st, cobertos = como_eu("GET", "/regional/municipios")
     erro = None if st == 200 else "Não foi possível carregar seus municípios agora. Tente de novo."
     return render_template("brasil/regional_municipios.html", cobertos=cobertos if st == 200 else [], erro=erro)

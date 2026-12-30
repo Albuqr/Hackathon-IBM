@@ -15,7 +15,6 @@
 {% block leaflet %}{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina larga">
-  <p><a class="voltar" href="{{ url_for('brasil.regional') }}">‹ Minha região</a></p>
   <div class="pagina-cabeca"><h1>Relatório</h1><p>Seus abrigos e centros em números. Só contagens, sem nomes.</p></div>
   {% if erro %}<p class="aviso relatorio-erro" role="alert" tabindex="-1" id="relatorio-erro">{{ erro }}</p>
   {% elif request.args.get("csv") == "falhou" %}<p class="aviso relatorio-erro" role="alert" tabindex="-1" id="relatorio-erro">Não foi possível gerar o CSV agora. Tente de novo.</p>{% endif %}

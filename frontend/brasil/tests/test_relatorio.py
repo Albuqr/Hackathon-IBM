@@ -189,12 +189,11 @@ def test_pagina_e_csv_nao_levam_chave_endereco_da_api_nem_identidade_assinada_ao
     assert re.search(r"\b\d+\.\d{10}\.[0-9a-f]{64}\b", visto) is None  # a identidade assinada (X-Brasil-Usuario)
 
 
-# ── o link no painel ───────────────────────────────────────────────────
-def test_painel_do_regional_confirmado_tem_o_link_do_relatorio(front, logar):
+# ── o link no menu ───────────────────────────────────────────────────
+def test_menu_do_regional_confirmado_tem_o_link_do_relatorio(front, logar):
     cli, api = front
     confirmado(cli, api, logar)
-    api.respostas[("GET", "/regional/painel")] = (200, {"municipios": [], "abrigos": []})
-    assert f'href="{PAGINA}"' in cli.get("/brasil/regional").get_data(as_text=True)
+    assert f'href="{PAGINA}"' in cli.get("/brasil/regional/necessidades").get_data(as_text=True)
 
 
 def test_status_do_regional_pendente_nao_tem_o_link_do_relatorio(front, logar):

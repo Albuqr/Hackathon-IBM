@@ -4,6 +4,7 @@ Só leitura. A conta é de `necessidade`; quem grava é `pedidos` e `estoque_cal
 e ONG leem daqui, então o mesmo item tem o mesmo status em toda parte. A ONG só pode mostrar o status, nunca o resto.
 """
 import json
+import math
 from datetime import datetime, timedelta, timezone
 
 from .abrigados import _em_utc
@@ -126,6 +127,21 @@ def cartao(r, pessoas: list[Estadia], em: datetime, do_gestor: bool = False) -> 
         "taxa": r["taxa"], "extra_saude": r["extra_saude"], "margem": r["margem"], "fonte": r["fonte"],
         "taxa_propria": bool(r["taxa_propria"]), **na_conta,
     }
+
+
+def cobertura(c: dict) -> str | None:
+    """Quanto dura ou quanto cobre, por escrito, para o Regional; None sem conta. Onde o consumo muda com a saúde das pessoas
+    vão só dias inteiros, até 7: com o decimal e a quantidade pedida dá para calcular quantas têm problema de saúde."""
+    if c["parte"] is not None:
+        return f"{math.floor(round(c['parte'] * 100, 6))}%"
+    if c["dias"] is None:
+        return None
+    if not c["extra_saude"]:
+        return f"{c['dias']:g} {'dia' if c['dias'] < 2 else 'dias'}".replace(".", ",")
+    if c["status_calculado"] == "sobrando":
+        return "mais de 7 dias"
+    dias = math.floor(c["dias"])
+    return "menos de 1 dia" if not dias else f"{dias} {'dia' if dias == 1 else 'dias'}"
 
 
 def por_lugar(conn, lugares, em: datetime, usados: bool = True, quem: int | None = None,

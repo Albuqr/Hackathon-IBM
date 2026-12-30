@@ -233,6 +233,13 @@ def resumo(conn, a: dict, v: dict, rid: int, itens: list[dict]) -> dict:
             "verificado_em": a["verificado_em"]}
 
 
+def item_do_abrigo(c: dict) -> dict:
+    """Lista fechada do item na página do abrigo (ADR 0021): sem consumo nem sugestão e, onde o consumo muda com a saúde
+    das pessoas, sem o estoque. Com ele e o que foi pedido dá para calcular quantas têm problema de saúde."""
+    return {**{k: c[k] for k in ("id", "nome", "grupo", "unidade", "tipo_item", "status", "contado_em", "precisa_contar", "pedida")},
+            "cobertura": cartoes.cobertura(c), "estoque": None if c["extra_saude"] else c["estoque"]}
+
+
 def sensiveis_para_aprovar(conn) -> dict:
     """Para quem confirma Regional: cada par (Regional confirmado, abrigo sensível ativo ou inativo num município que
     ele cobre), em "pendentes" ou "aprovados". Com as necessidades (enquanto não há aprovação, só o admin as vê), sem
@@ -343,6 +350,17 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             return {"municipios": municipios_do_regional(conn, u["id"]),
                     "abrigos": [resumo(conn, a, v, u["id"], itens[a["id"]]) for a, v in lugares if not a["centro"]],
                     "centros": [resumo_centro(a, v, u["id"], itens[a["id"]]) for a, v in lugares if a["centro"]]}
+        finally:
+            conn.close()
+
+    @r.get("/regional/abrigos/{abrigo_id}")
+    def pagina_do_abrigo(abrigo_id: int, u: dict = Depends(regional)):
+        """O abrigo e os itens que ele usa, só leitura. Centro é 404: a página dele é o estoque."""
+        conn = db.conectar(cfg)
+        try:
+            a, v = abrigo_do_regional(conn, abrigo_id, u)
+            itens = cartoes_de(conn, [a])[abrigo_id]
+            return {**resumo(conn, a, v, u["id"], itens), "itens": [item_do_abrigo(c) for c in itens]}
         finally:
             conn.close()
 
