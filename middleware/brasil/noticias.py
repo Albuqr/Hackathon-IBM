@@ -156,11 +156,13 @@ def extrair(itens: list[dict], dominios: list[str] | None, agora: datetime | Non
 
 
 def ja_coberto_por_api(cfg: Config, eventos: list[dict], agora: datetime, fonte: str = "noticias") -> list[dict]:
-    """Remove notícias de `fonte` cujo município e tipo já têm crise ativa vinda de outra fonte."""
+    """Remove notícias de `fonte` cujo município e tipo já têm crise ativa vinda de outra fonte. Não cobre a descartada nem
+    a ainda não verificada de uma fonte acrescentada: uma fonte ruim esconderia a notícia verdadeira."""
     conn = db.conectar(cfg)
     try:
         cobertos = {(r[0], r[1]) for r in conn.execute(
             """SELECT municipio_ibge, crisis_type FROM vista_crises WHERE source != ?
+               AND (verificacao='verificada' OR (verificacao='nao_verificada' AND source='noticias'))
                AND (expira_em IS NULL OR expira_em > ?)""", (fonte, agora.isoformat(timespec="seconds"),))}
     finally:
         conn.close()

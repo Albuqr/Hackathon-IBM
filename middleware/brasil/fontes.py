@@ -11,17 +11,19 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import math
 import re
 import secrets
 import socket
 import ssl
+import threading
 import time
-from datetime import datetime, timezone
-from typing import Literal
-from urllib.parse import urljoin, urlsplit
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Literal
+from urllib.parse import quote, urljoin, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import db, ingestao, malha, noticias
 from .acesso import Acesso
@@ -47,7 +49,7 @@ class Endereco(BaseModel):
 
 
 class FonteNova(Endereco):
-    nome: str = Field(min_length=2, max_length=60)
+    nome: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
 
 
 class Estado(BaseModel):
@@ -74,11 +76,21 @@ class _Conexao(http.client.HTTPSConnection):
         self._ip = ip
 
     def connect(self):
-        self.sock = self._context.wrap_socket(socket.create_connection((self._ip, 443), self.timeout), server_hostname=self.host)
+        self.sock = socket.create_connection((self._ip, 443), self.timeout)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+
+    def cortar(self):
+        """Chamado de outra thread quando o prazo total acaba: quem está lendo recebe um erro."""
+        if self.sock:
+            try:
+                socket.socket.shutdown(self.sock, socket.SHUT_RDWR)
+            except OSError:  # já fechado
+                pass
 
 
 def baixar(url: str) -> bytes:
     fim = time.monotonic() + MAXIMO_SEGUNDOS
+    demorou = "O site demorou demais para responder."
     for _ in range(4):  # o endereço e até 3 redirecionamentos
         try:
             u = urlsplit(url)
@@ -88,8 +100,11 @@ def baixar(url: str) -> bytes:
         if u.scheme != "https" or not u.hostname or u.username or porta not in (None, 443):
             raise FonteInvalida("Use um endereço que comece com https://.")
         conexao = _Conexao(u.hostname, _ip_publico(u.hostname), timeout=10)
+        prazo = threading.Timer(max(fim - time.monotonic(), 0), conexao.cortar)  # o timeout do socket é por leitura, não do todo
+        prazo.daemon = True
+        prazo.start()
         try:
-            conexao.request("GET", (u.path or "/") + (f"?{u.query}" if u.query else ""),
+            conexao.request("GET", quote((u.path or "/") + (f"?{u.query}" if u.query else ""), safe="/?%:@!$&'()*+,;=~"),
                             headers={"User-Agent": "Mozilla/5.0 (crisis-monitor-brasil)", "Accept-Encoding": "identity"})
             r = conexao.getresponse()
             if r.status in (301, 302, 303, 307, 308) and r.getheader("Location"):
@@ -102,12 +117,15 @@ def baixar(url: str) -> bytes:
                 corpo += bloco
                 if len(corpo) > MAXIMO_BYTES:
                     raise FonteInvalida("O arquivo é grande demais (mais de 5 MB).")
-                if time.monotonic() > fim:
-                    raise FonteInvalida("O site demorou demais para responder.")
+            if time.monotonic() > fim:  # cortado no meio: o que chegou não serve
+                raise FonteInvalida(demorou)
             return corpo
         except (TimeoutError, OSError, http.client.HTTPException, ValueError) as e:
-            raise e if isinstance(e, FonteInvalida) else FonteInvalida(explicar(str(e)))
+            if isinstance(e, FonteInvalida):
+                raise
+            raise FonteInvalida(demorou if time.monotonic() > fim else explicar(str(e)))
         finally:
+            prazo.cancel()
             conexao.close()
     raise FonteInvalida("O endereço redireciona vezes demais.")
 
@@ -129,9 +147,18 @@ def explicar(erro: str) -> str:
 
 
 # ---------- ler ----------
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
 def _dominio(url: str) -> str:
-    """O site do feed sem "www." ou "feeds.": links dele e dos subdomínios são aceitos."""
-    return re.sub(r"^(www|feeds|rss)\.", "", (urlsplit(url).hostname or "").lower())
+    """O site do feed sem "www." ou "feeds.": links dele e dos subdomínios são aceitos. "rss.com.br" fica inteiro."""
+    host = _host(url)
+    resto = re.sub(r"^(www|feeds|rss)\.", "", host)
+    return resto if "." in resto and not re.fullmatch(r"(com?|org|net|gov|edu|ac)\.\w\w", resto) else host
 
 
 def ler_rss(cfg: Config, fonte: str, url: str, corpo: bytes, agora: datetime) -> list[dict]:
@@ -147,7 +174,7 @@ def ler_rss(cfg: Config, fonte: str, url: str, corpo: bytes, agora: datetime) ->
     except Exception:  # XML quebrado ou com construção proibida pelo defusedxml
         raise FonteInvalida("O endereço respondeu, mas não é um feed RSS.")
     site = _dominio(url)
-    itens = [i for i in itens if (h := (urlsplit(i["link"]).hostname or "").lower()) == site or h.endswith("." + site)]
+    itens = [i for i in itens if (h := _host(i["link"])) == site or h.endswith("." + site)]
     eventos = noticias.extrair(itens, None, agora)
     for e in eventos:
         e["id"], e["source"] = f"{fonte}-{e['id']}", fonte
@@ -160,7 +187,7 @@ def _ponto(geometria) -> tuple[float, float] | None:
         c = geometria["coordinates"]
         pontos = {"Point": lambda: [c], "Polygon": lambda: c[0], "MultiPolygon": lambda: c[0][0]}[geometria["type"]]()
         lat, lon = sum(float(p[1]) for p in pontos) / len(pontos), sum(float(p[0]) for p in pontos) / len(pontos)
-    except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError):
+    except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError, OverflowError):
         return None
     return (lat, lon) if -90 <= lat <= 90 and -180 <= lon <= 180 else None
 
@@ -174,23 +201,30 @@ def ler_geojson(fonte: str, tipo: str, corpo: bytes) -> list[dict]:
     """Cada feição com lugar e título vira uma crise não verificada; o teto de severidade é o da ingestão."""
     try:
         feicoes = json.loads(corpo)["features"]
-        assert isinstance(feicoes, list)
-    except (ValueError, KeyError, TypeError, AssertionError, RecursionError):
+        if not isinstance(feicoes, list):
+            raise TypeError("features não é lista")
+    except (ValueError, KeyError, TypeError, RecursionError):
         raise FonteInvalida("O endereço respondeu, mas não é um GeoJSON com pontos.")
     eventos = {}
-    for f in feicoes[:MAXIMO_PONTOS]:
+    lidos = 0
+    for f in feicoes:
         if not isinstance(f, dict):
             continue
         props = f.get("properties") if isinstance(f.get("properties"), dict) else {}
         ponto, titulo = _ponto(f.get("geometry")), _texto(props, TITULOS)
         if not ponto or not titulo:
             continue
+        lidos += 1
+        if not (-34 <= ponto[0] <= 6 and -74 <= ponto[1] <= -28):  # longe do Brasil; o município decide o resto
+            continue
+        if len(eventos) >= MAXIMO_PONTOS:
+            raise FonteInvalida(f"O arquivo tem mais de {MAXIMO_PONTOS} pontos na região do Brasil.")
         chave = hashlib.sha256(str(f.get("id") or f"{titulo}|{ponto}").encode()).hexdigest()[:16]
         sev = props.get("severity")
         eventos[chave] = {"id": f"{fonte}-{chave}", "source": fonte, "title": titulo[:200], "lat": ponto[0], "lon": ponto[1],
-                          "severity": min(max(sev, 1), 3) if isinstance(sev, (int, float)) else 2,
+                          "severity": min(max(sev, 1), 3) if isinstance(sev, (int, float)) and math.isfinite(sev) else 2,
                           "crisis_type": tipo, "link_fonte": _texto(props, LINKS) or None, "verificacao": "nao_verificada"}
-    if feicoes and not eventos:
+    if feicoes and not lidos:
         raise FonteInvalida("O arquivo tem pontos, mas nenhum com lugar e título.")
     return list(eventos.values())
 
@@ -229,7 +263,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             c, s = config.get(f, {}), status.get(f, {})
             saida.append({"fonte": f, "tipo": c.get("tipo", "padrao"), "nome": c.get("nome"), "url": c.get("url"),
                           "crisis_type": c.get("crisis_type"), "estado": c.get("estado", "ativa"), "no_mapa": no_mapa.get(f, 0),
-                          "ok": None if s.get("ok") is None else bool(s["ok"]), "eventos": s.get("eventos") or 0, "erro": s.get("erro"),
+                          "ok": None if s.get("ok") is None else bool(s["ok"]), "eventos": s.get("eventos") or 0,
                           "motivo": _motivo(f, s["erro"]) if s.get("erro") else None,
                           "tentativa_em": s.get("tentativa_em"), "ultimo_ok_em": s.get("ultimo_ok_em")})
         return saida
@@ -278,7 +312,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             if len(urls) >= MAXIMO_FONTES:
                 raise HTTPException(409, f"O limite é de {MAXIMO_FONTES} fontes acrescentadas. Remova uma antes.")
             conn.execute("INSERT INTO fontes_config (fonte, tipo, nome, url, crisis_type, estado, por, em) VALUES (?,?,?,?,?,'ativa',?,?)",
-                         (fonte, d.tipo, d.nome.strip(), d.url.strip(), d.crisis_type if d.tipo == "geojson" else None, u["id"],
+                         (fonte, d.tipo, d.nome, d.url.strip(), d.crisis_type if d.tipo == "geojson" else None, u["id"],
                           ingestao.iso(datetime.now(timezone.utc))))
             conn.commit()
         finally:
@@ -321,6 +355,9 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             elif not conn.execute("UPDATE fontes_config SET estado=?, por=?, em=? WHERE fonte=? AND estado != 'removida'",
                                   (estado, u["id"], em, fonte)).rowcount:
                 raise HTTPException(404, "Fonte não encontrada")
+            if estado == "ativa":  # sem data de fim e sem ser vista há um dia: só volta se a próxima coleta a trouxer
+                conn.execute("UPDATE crises SET expira_em=? WHERE source=? AND expira_em IS NULL AND visto_em < ?",
+                             (em, fonte, ingestao.iso(datetime.now(timezone.utc) - timedelta(days=1))))
             conn.commit()
             return listar(conn)
         finally:

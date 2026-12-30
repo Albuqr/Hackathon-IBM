@@ -28,8 +28,8 @@ const botao = (texto, tipo, attrs = {}) => el("button", { type: "button", class:
 // raiz: onde montar · msg: elemento .aviso da página
 // Devolve a função que busca a lista de novo (a etapa "Atualizar dados" a chama depois da coleta).
 export function iniciarFontes(raiz, { msg }) {
-  let fontes = [], aba = "monitorar";
-  const corpo = el("div");
+  let fontes = null, aba = "monitorar", nova = formNova();  // o formulário é um só: trocar de aba não apaga o que se digitou
+  const corpo = el("div", {}, [el("p", { class: "dica", texto: "Carregando…" })]);
   const abas = el("div", { class: "segmentado", role: "group", "aria-label": "Fontes de dados" },
     [["monitorar", "Monitorar"], ["gerenciar", "Gerenciar"]].map(([id, texto]) => el("button", { type: "button", "aria-pressed": String(id === aba), texto,
       onclick: (e) => {
@@ -45,9 +45,10 @@ export function iniciarFontes(raiz, { msg }) {
     desenhar();
   }
   function desenhar() {
+    if (!fontes) return;  // ainda carregando, ou falhou: o aviso continua
     corpo.replaceChildren(...(aba === "monitorar"
       ? [el("p", { class: "dica", texto: resumo(fontes) }), el("ul", { class: "lista" }, ordenar(fontes).map(linhaMonitorar))]
-      : [formNova(), el("ul", { class: "lista" }, ordenar(fontes).map(linhaGerenciar))]));
+      : [nova, el("ul", { class: "lista" }, ordenar(fontes).map(linhaGerenciar))]));
   }
   const cabeca = (f, metas) => {
     const s = situacao(f);
@@ -135,7 +136,7 @@ export function iniciarFontes(raiz, { msg }) {
       if (nome.value.trim().length < 2) return falha(nome, "Dê um nome para a fonte.");
       const dito = nome.value.trim();
       const r = await enviar(adicionar, "Adicionando…", "criar_fonte", { ...dados(), nome: dito });
-      if (r.ok) { receber(r.dados); toast(`${dito}: adicionada`); abas.querySelector('[aria-pressed="true"]').focus(); }
+      if (r.ok) { nova = formNova(); receber(r.dados); toast(`${dito}: adicionada`); abas.querySelector('[aria-pressed="true"]').focus(); }
     });
     ajustar();
     return el("details", { class: "recolhe" }, [el("summary", { texto: "Adicionar fonte" }),
@@ -159,6 +160,6 @@ export function iniciarFontes(raiz, { msg }) {
 
   return async function recarregar() {
     const r = await acao("fontes");
-    if (r.ok) receber(r.dados); else corpo.replaceChildren(el("p", { class: "aviso", texto: r.erro }));
+    if (r.ok) receber(r.dados); else if (!fontes) corpo.replaceChildren(el("p", { class: "aviso", texto: r.erro }), link("Tentar de novo", { onclick: recarregar }));
   };
 }

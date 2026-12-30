@@ -2,10 +2,13 @@
 e os testes dele trocam o DNS e a conexão."""
 import json
 import socket
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from middleware.brasil import db, fontes, ingestao
+from middleware.brasil import db, fontes, ingestao, noticias
 from token_api import identidade
 
 URL = "https://jornal.exemplo.com.br/rss.xml"
@@ -69,6 +72,16 @@ def test_pausar_tira_do_mapa_na_hora_e_da_coleta_e_reativar_traz_de_volta(cena):
     cli.put("/brasil/admin/fontes/usgs", json={"estado": "ativa"}, headers=adm)
     assert len(no_mapa(cli, adm, "usgs")) == 1
     assert cli.delete("/brasil/admin/fontes/usgs", headers=adm).status_code == 409
+    # pausada por muito tempo: a crise velha não volta sozinha, só se a coleta a trouxer de novo
+    conn = db.conectar(cfg)
+    conn.execute("UPDATE crises SET visto_em='2026-01-01T00:00:00+00:00'")
+    conn.commit()
+    conn.close()
+    for estado in ("pausada", "ativa"):
+        cli.put("/brasil/admin/fontes/usgs", json={"estado": estado}, headers=adm)
+    assert no_mapa(cli, adm, "usgs") == []
+    ingestao.executar(cfg, {"usgs": lambda: [dict(evento)]})
+    assert len(no_mapa(cli, adm, "usgs")) == 1
     assert cli.put("/brasil/admin/fontes/nao-existe", json={"estado": "pausada"}, headers=adm).status_code == 404
 
 
@@ -91,6 +104,77 @@ def test_rss_previa_nao_grava_e_adicionar_poe_no_mapa_como_nao_verificada(cena):
     assert c["verificacao"] == "nao_verificada" and c["severity"] == 3 and c["fonte_nome"] == "Jornal Fictício"
     assert [x["id"] for x in cli.get("/brasil/crises/nao-verificadas", headers=adm).json()] == [c["id"]]
     assert cli.post("/brasil/admin/fontes", json={"nome": "Outra", "tipo": "rss", "url": URL}, headers=adm).status_code == 409
+
+
+def test_fonte_acrescentada_nao_esconde_a_noticia_do_sistema(cena):
+    cli, cfg, adm, _ = cena
+    [c] = no_mapa(cli, adm, adicionar(cli, adm)["fonte"])
+    agora = datetime.now(timezone.utc)
+    noticia = [{"municipio_ibge": c["municipio_ibge"], "crisis_type": c["crisis_type"]}]
+    assert noticias.ja_coberto_por_api(cfg, noticia, agora) == noticia  # ainda não verificada
+    cli.put(f"/brasil/crises/{c['id']}/verificacao", json={"acao": "descartar"}, headers=adm)
+    assert noticias.ja_coberto_por_api(cfg, noticia, agora) == noticia
+    cli.put(f"/brasil/crises/{c['id']}/verificacao", json={"acao": "confirmar"}, headers=adm)
+    assert noticias.ja_coberto_por_api(cfg, noticia, agora) == []
+
+
+def test_noticia_de_fonte_acrescentada_sai_em_sete_dias(cena):
+    cli, cfg, adm, _ = cena
+    f = adicionar(cli, adm)["fonte"]
+    em = lambda dias: [c["source"] for c in ingestao.crises_ativas(cfg, datetime.now(timezone.utc) + timedelta(days=dias))]
+    assert em(6) == [f] and em(8) == []
+
+
+def test_item_ruim_do_feed_nao_derruba_os_outros(cena):
+    cli, _, adm, conteudo = cena
+    conteudo["corpo"] = RSS.replace(b"https://outro-site.exemplo.org/b", b"https://[x")
+    assert cli.post("/brasil/admin/fontes/previa", json={"tipo": "rss", "url": URL}, headers=adm).json()["crises"] == 1
+    assert cli.post("/brasil/admin/fontes", json={"nome": "   ", "tipo": "rss", "url": URL}, headers=adm).status_code == 422
+
+
+def test_dominio_do_feed():
+    casos = {"https://feeds.folha.uol.com.br/x": "folha.uol.com.br", "https://www.exemplo.com/x": "exemplo.com",
+             "https://rss.com.br/x": "rss.com.br", "https://rss.com/x": "rss.com"}
+    assert {u: fontes._dominio(u) for u in casos} == casos
+
+
+def test_geojson_mundial_le_os_do_brasil_ate_o_limite():
+    longe = [ponto("Longe", 100, 50)] * 5000
+    corpo = lambda feicoes: json.dumps({"features": feicoes}).encode()
+    assert len(fontes.ler_geojson("geo-1", "drought", corpo([*longe, ponto("Aqui", -51.2, -30, severity=float("nan"))]))) == 1
+    assert fontes.ler_geojson("geo-1", "drought", corpo(longe)) == []
+    with pytest.raises(fontes.FonteInvalida, match="mais de 1000"):
+        fontes.ler_geojson("geo-1", "drought", corpo([ponto(f"P{i}", -51.2, -30) for i in range(1001)]))
+    with pytest.raises(fontes.FonteInvalida, match="lugar e título"):
+        fontes.ler_geojson("geo-1", "drought", b'{"features": [{"properties": {"title": "x"}, "geometry": {"type": "Point", "coordinates": [1' + b"0" * 400 + b', 1]}}]}')
+
+
+def test_site_que_pinga_o_cabecalho_e_cortado_no_prazo_total(monkeypatch):
+    servidor = socket.create_server(("127.0.0.1", 0))
+
+    def pingar():
+        c, _ = servidor.accept()
+        try:
+            while True:
+                c.sendall(b"x")
+                time.sleep(0.05)
+        except OSError:
+            c.close()
+
+    threading.Thread(target=pingar, daemon=True).start()
+
+    class SemTls(fontes._Conexao):
+        def connect(self):
+            self.sock = socket.create_connection(servidor.getsockname(), self.timeout)
+
+    monkeypatch.setattr(fontes, "_ip_publico", lambda host: "93.184.215.14")
+    monkeypatch.setattr(fontes, "_Conexao", SemTls)
+    monkeypatch.setattr(fontes, "MAXIMO_SEGUNDOS", 0.5)
+    inicio = time.monotonic()
+    with pytest.raises(fontes.FonteInvalida, match="demorou demais"):
+        fontes.baixar("https://lento.exemplo.com/")
+    assert time.monotonic() - inicio < 5
+    servidor.close()
 
 
 def test_remover_tira_do_mapa_e_da_coleta_e_nao_volta(cena):
@@ -189,6 +273,9 @@ def test_redirecionamento_confere_o_destino_e_o_tamanho_tem_limite(monkeypatch):
             return respostas.pop(0)
 
         def close(self):
+            pass
+
+        def cortar(self):
             pass
 
     monkeypatch.setattr(fontes, "_Conexao", Conexao)
