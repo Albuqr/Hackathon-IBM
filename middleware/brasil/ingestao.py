@@ -255,7 +255,8 @@ def crises_ativas(cfg: Config, agora: datetime | None = None) -> list[dict]:
     try:
         linhas = conn.execute(
             """SELECT c.*, COUNT(a.id) AS inscritos,
-                      COALESCE(SUM(a.role='volunteer'), 0) AS voluntarios, COALESCE(SUM(a.role='org'), 0) AS ongs
+                      COALESCE(SUM(a.role='volunteer'), 0) AS voluntarios,
+                      (SELECT COUNT(DISTINCT org_id) FROM campaigns WHERE crisis_id=c.id AND status='active') AS ongs
                FROM crises c LEFT JOIN crisis_associations a ON a.crisis_id=c.id
                WHERE (c.expira_em IS NULL OR c.expira_em > ?) AND c.verificacao != 'descartada'
                GROUP BY c.id ORDER BY c.severity DESC""",
@@ -272,8 +273,9 @@ def crises_ativas(cfg: Config, agora: datetime | None = None) -> list[dict]:
 
 
 def associados(conn, crisis_id: str) -> dict:
-    r = conn.execute("""SELECT COUNT(*), COALESCE(SUM(role='volunteer'), 0), COALESCE(SUM(role='org'), 0)
-                        FROM crisis_associations WHERE crisis_id=?""", (crisis_id,)).fetchone()
+    r = conn.execute("""SELECT COUNT(*), COALESCE(SUM(role='volunteer'), 0),
+                               (SELECT COUNT(DISTINCT org_id) FROM campaigns WHERE crisis_id=? AND status='active')
+                        FROM crisis_associations WHERE crisis_id=?""", (crisis_id, crisis_id)).fetchone()
     return {"inscritos": r[0], "voluntarios": r[1], "ongs": r[2]}
 
 

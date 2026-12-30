@@ -39,9 +39,19 @@ def test_associados_separados_em_voluntarios_e_ongs(api):
     ong = cli.post("/brasil/dev/usuario/ong").json()["id"]
     cli.post("/brasil/crises/inpe-poa/inscrever", headers=como(vol))
     r = cli.post("/brasil/crises/inpe-poa/inscrever", headers=como(ong)).json()
-    assert (r["inscritos"], r["voluntarios"], r["ongs"]) == (2, 1, 1)
-    [c] = [x for x in cli.get("/brasil/crises").json() if x["id"] == "inpe-poa"]
-    assert (c["voluntarios"], c["ongs"]) == (1, 1)
+    assert (r["inscritos"], r["voluntarios"], r["ongs"]) == (2, 1, 0)  # conta como ONG quem tem campanha ativa aqui
+
+    def ongs():
+        [c] = [x for x in cli.get("/brasil/crises").json() if x["id"] == "inpe-poa"]
+        assert c["voluntarios"] == 1
+        return c["ongs"]
+    campanhas = [cli.post("/brasil/campanhas", json={"title": t, "crisis_id": "inpe-poa", "target_volunteers": 2},
+                          headers=como(ong)).json()["id"] for t in ("Apoio A", "Apoio B")]
+    assert ongs() == 1  # duas campanhas, uma ONG
+    assert cli.post("/brasil/crises/inpe-poa/inscrever", headers=como(vol)).json()["ongs"] == 1
+    for cid in campanhas:
+        assert cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong)).status_code == 200
+    assert ongs() == 0  # encerrada não conta
 
 
 # AC-024.1
