@@ -81,7 +81,7 @@ SQL_A_CONFIRMAR = (
     "WHERE a.gestor_id = (SELECT gestor_id FROM vista_abrigos WHERE id=?) AND p.estado = 'aguardando_saida' ORDER BY p.saida_prazo, p.id"
 )
 
-SQL_CONTESTADOS = ("SELECT c.pedido_id, c.extra, c.motivo, c.em FROM pedido_contestacoes c JOIN pedidos p ON p.id = c.pedido_id "
+SQL_CONTESTADOS = ("SELECT c.pedido_id, c.extra, c.motivo, c.em, c.por FROM pedido_contestacoes c JOIN pedidos p ON p.id = c.pedido_id "
                    "WHERE c.aceita IS NULL AND p.abrigo_id IN (SELECT value FROM json_each(?)) ORDER BY c.em, c.pedido_id")
 # o que este lugar contestou: o que espera resposta e o que foi decidido há pouco
 SQL_CONTESTACOES_DO_LUGAR = (
@@ -603,22 +603,26 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict, quantidade: float | N
 def contestacoes(conn, u: dict) -> list[dict]:
     """As chegadas maiores que o envio que esperam resposta, nos lugares que este Regional vê, da mais antiga à mais nova."""
     ids = {a["id"] for a, _ in lugares_visiveis(conn, u["id"])}
-    return [{**_para_regional(_um(conn, x["pedido_id"]), ids), "extra": x["extra"], "motivo": x["motivo"], "contestado_em": x["em"]}
+    return [{**_para_regional(_um(conn, x["pedido_id"]), ids), "extra": x["extra"], "motivo": x["motivo"], "contestado_em": x["em"],
+             "propria": x["por"] == u["id"]}
             for x in conn.execute(SQL_CONTESTADOS, (json.dumps(list(ids)),)).fetchall()]
 
 
 def decidir(conn, pedido_id: int, aceita: bool, u: dict) -> list[dict]:
     """O Regional aceita ou recusa o que chegou a mais. Aceito: o destino ganha e a origem perde, sem passar de zero. Quem
-    contou o item depois de a carga chegar (ou sair) já tem o número certo, e nada muda para ele. Devolve as que ficaram."""
+    contou o item depois de a carga chegar (ou sair) já tem o número certo, e nada muda para ele. Ninguém
+    aceita a própria contestação, só recusa. Devolve as que ficaram."""
     agora = _comecar(conn)
     p = _pedido_do_regional(conn, pedido_id, u)
-    x = conn.execute("SELECT c.extra, c.em, c.aceita, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
+    x = conn.execute("SELECT c.extra, c.em, c.por, c.aceita, CASE WHEN p.saida_prazo IS NULL THEN p.enviado_em "
                      "ELSE COALESCE(p.saiu_em, p.recebido_em) END AS saiu FROM pedido_contestacoes c "
                      "JOIN vista_pedidos p ON p.id = c.pedido_id WHERE c.pedido_id=?", (pedido_id,)).fetchone()
     if not x:
         raise HTTPException(404, NAO_ENCONTRADO)
     if x["aceita"] is not None:
         raise HTTPException(409, "Outra pessoa já respondeu a esta contestação")
+    if aceita and x["por"] == u["id"]:  # no centro, quem recebe é um Regional
+        raise HTTPException(403, "Foi você quem registrou esta chegada, então não pode aceitar. Ela espera outro Regional ou o Gestor de Área")
     conn.execute("UPDATE pedido_contestacoes SET aceita=?, decidido_por=?, decidido_em=? WHERE pedido_id=?",
                  (int(aceita), u["id"], agora.isoformat(), pedido_id))
     if aceita:

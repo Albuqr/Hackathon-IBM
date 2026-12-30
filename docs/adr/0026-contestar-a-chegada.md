@@ -15,6 +15,7 @@ No "Chegou", o destino podia digitar qualquer número. Num envio de 200, quem di
 - **Só o enviado entra na hora**, no estoque dos dois lados. O que passa não muda nada até a decisão.
 - **Contestar** é digitar mais do que o enviado no "Chegou", com o motivo, de 3 a 500 caracteres. Sem motivo, 422.
 - **Quem decide** é qualquer Regional confirmado que vê o destino, em `POST /regional/pedidos/{id}/contestacao`. A lista fica em `GET /regional/contestacoes` e na tela Necessidades. Vale uma resposta só.
+- **Ninguém aceita a própria contestação** (João, 30 de dezembro de 2026). No centro de distribuição, quem recebe é um Regional: ele pode recusar a sua, mas outro Regional precisa aceitar. Quando o Gestor de Área existir, esse caso fica com ele.
 - **Aceitar:** o destino ganha, o pedido dele diminui e a origem perde, sem passar de zero. Do doador, só o destino muda.
 - **Quem contou depois** já tem o número certo: nada muda num lugar (nem o estoque, nem o pedido) se ele contou o item depois de a carga chegar (destino) ou sair (origem).
 - **Recusar** não muda nenhum estoque.
@@ -23,6 +24,6 @@ No "Chegou", o destino podia digitar qualquer número. Num envio de 200, quem di
 
 ## Consequences
 - A contestação não vence: fica na lista até um Regional responder.
-- No centro de distribuição, o Regional que recebe pode ser o mesmo que decide. O registro guarda os dois.
+- O centro criado por um Regional é só dele: a contestação ali fica parada até existir o Gestor de Área. Enquanto isso, contar o item no centro acerta o estoque do centro, mas não o da origem.
 - `pedido_recebimentos.recebida` guarda só o que entrou na hora. O relatório não soma o que foi aceito depois.
 - Ao juntar um item, a contestação sem resposta passa para o item que fica, com a quantidade convertida. A contagem feita no item antigo, entre a chegada e a junção, não conta como "contou depois".

@@ -290,7 +290,8 @@ export function linhaContestacao(x, { msg, tela }) {
     el("p", { class: "item-titulo", texto: `${oque} · ${x.abrigo_nome}` }),
     el("p", { class: "dica", texto: `Enviado: ${comUnidade(x.quantidade, x.unidade)} · ${x.fonte}. Chegou, segundo o gestor: ${comUnidade(x.quantidade + x.extra, x.unidade)}.` }),
     el("p", { texto: `Motivo: ${x.motivo}` }),
-    el("div", { class: "acoes" }, [sim.botao, nao.botao]), sim.caixa, nao.caixa]);
+    x.propria && el("p", { class: "dica", texto: "Foi você quem registrou esta chegada, então não pode aceitar. Ela espera outro Regional ou o Gestor de Área." }),
+    el("div", { class: "acoes" }, [!x.propria && sim.botao, nao.botao]), sim.caixa, nao.caixa]);
 }
 
 // Várias ações de leitura como uma só: a primeira que falhar é a resposta. montar(...dados) → os dados da tela.

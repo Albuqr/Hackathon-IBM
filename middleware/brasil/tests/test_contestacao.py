@@ -6,9 +6,9 @@ import pytest
 
 from . import test_envio_com_saida, test_pedidos
 from .test_centros import admin, consultar, de_centro, novo_centro
-from .test_envio_com_saida import MINUTO, avisos, chegou, mandar, os_dois, saiu, saidas
+from .test_envio_com_saida import MINUTO, avisos, chegou, litros, mandar, os_dois, saiu, saidas
 from .test_itens_novos import criar, juntar, pedir
-from .test_pedidos import DOADOR, como, enviar, fila, item, marcar, pedido
+from .test_pedidos import DOADOR, POA, cobrir, como, de_abrigo, enviar, fila, item, marcar, pedido
 
 cena, c = test_pedidos.cena, test_envio_com_saida.c
 MOTIVO = "Vieram duas caixas a mais"
@@ -117,6 +117,40 @@ def test_so_vale_uma_resposta_e_so_do_regional_que_ve_o_destino(c):
     assert decidir(c, pid, False).status_code == 200
     assert decidir(c, pid, True).status_code == 409
     assert os_dois(c) == (300, 200)
+
+
+def test_no_centro_quem_contestou_pode_recusar_mas_nao_aceitar(c):
+    cobrir(c.cli, c.reg2, POA)
+    cid = novo_centro(c, admin(c))  # o do admin é visto por todos os Regionais do município
+    marcar(c, c.ga, c.a, "agua", "sobrando", 500)
+
+    def contestado(quantidade) -> int:
+        marcar(c, c.reg, cid, "agua", "urgente", 100)
+        pid = enviar(c, c.reg, pedido(c, c.reg, cid, "agua", "aberto")["id"], 100, de_abrigo(c.a)).json()["id"]
+        r = c.cli.post(f"/brasil/abrigos/{cid}/pedidos/{pid}/receber", json={"quantidade": quantidade, "motivo": MOTIVO}, headers=como(c.reg))
+        assert r.status_code == 200, r.text
+        return pid
+
+    pid = contestado(150)
+    assert ([x["propria"] for x in contestados(c)], [x["propria"] for x in contestados(c, c.reg2)]) == ([True], [False])
+    assert decidir(c, pid, True).status_code == 403
+    assert (litros(c, c.ga, c.a), len(contestados(c))) == (400, 1)
+    assert decidir(c, pid, True, c.reg2).status_code == 200
+    assert litros(c, c.ga, c.a) == 350
+    assert decidir(c, contestado(120), False).status_code == 200
+    assert litros(c, c.ga, c.a) == 250
+
+
+def test_no_centro_que_e_so_de_um_regional_a_contestacao_espera(c):
+    """O centro criado por um Regional é só dele: ninguém mais aceita até existir o Gestor de Área."""
+    cobrir(c.cli, c.reg2, POA)
+    cid = novo_centro(c, c.reg)
+    marcar(c, c.reg, cid, "agua", "urgente", 100)
+    pid = enviar(c, c.reg, pedido(c, c.reg, cid, "agua", "aberto")["id"], 100, DOADOR).json()["id"]
+    r = c.cli.post(f"/brasil/abrigos/{cid}/pedidos/{pid}/receber", json={"quantidade": 150, "motivo": MOTIVO}, headers=como(c.reg))
+    assert r.status_code == 200, r.text
+    assert (decidir(c, pid, True).status_code, decidir(c, pid, True, c.reg2).status_code) == (403, 404)
+    assert [x["propria"] for x in contestados(c)] == [True]
 
 
 def test_juntar_o_item_leva_a_contestacao_sem_resposta(c):
