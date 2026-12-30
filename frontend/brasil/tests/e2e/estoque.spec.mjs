@@ -84,8 +84,14 @@ test("contar a água calcula os dias, e o pedido sai em um toque", async () => {
   await agua.getByRole("button", { name: "Salvar" }).click();
   await agua.getByText(/^Dá para 0(,\d)? dia$/).waitFor();
   assert.equal(await agua.locator(".estado").textContent(), "Urgente");
-  await agua.getByRole("button", { name: /^Pedir [\d.]+ litros de Água$/ }).click();
-  await agua.getByText(/^Pedido: [\d.]+ litros em aberto/).waitFor();
+  const quanto = agua.getByLabel("Quanto pedir?");
+  assert.ok(Number(await quanto.inputValue()) > 50, "a sugestão já vem escrita");
+  await quanto.fill("50"); // só uma parte
+  await agua.getByRole("button", { name: "Pedir: Água" }).click();
+  await agua.getByText(/^Pedido: 50 litros em aberto/).waitFor();
+  await agua.getByLabel("Quanto pedir a mais?").fill("30");
+  await agua.getByRole("button", { name: "Pedir mais: Água" }).click();
+  await agua.getByText(/^Pedido: 80 litros em aberto/).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id.startsWith("item-")), true);
   await agua.getByText("Como calculamos").click();
   await agua.getByText(/^\d+ pessoas? com saúde ou gestante × 5 litros = /).waitFor();

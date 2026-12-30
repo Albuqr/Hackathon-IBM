@@ -7,7 +7,8 @@ const css = readFileSync(new URL("../static/brasil.css", import.meta.url), "utf8
 const claro = css.slice(0, css.indexOf('[data-theme="dark"]'));
 const escuro = css.slice(css.indexOf('[data-theme="dark"]'));
 const variavel = (tema, nome) => tema.match(new RegExp(`${nome}:\\s*(#[0-9a-f]{3,6})\\s*;`))?.[1];
-const cor = (valor, tema) => (valor.startsWith("var(") ? variavel(tema, valor.slice(4, -1)) : valor);
+// o que o tema escuro não redefine vale como no claro
+const cor = (valor, tema) => (valor.startsWith("var(") ? variavel(tema, valor.slice(4, -1)) ?? variavel(claro, valor.slice(4, -1)) : valor);
 
 function luminancia(hex) {
   const h = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join("") : hex.slice(1);
@@ -25,5 +26,13 @@ for (const [nome, tema] of [["claro", claro], ["escuro", escuro]]) {
     const regra = css.match(/\.selo\.selo-alerta \{([^}]*)\}/)[1];
     const fundo = cor(regra.match(/background: ([^;]+);/)[1], tema), letra = cor(regra.match(/[^-]color: ([^;]+);/)[1], tema);
     assert.ok(contraste(fundo, letra) >= 4.5, `contraste ${contraste(fundo, letra).toFixed(1)}`);
+  });
+}
+
+// As cores sólidas são as mesmas nos dois temas; o selo sobre o cartão inverte o par, então vale para os dois.
+for (const s of ["urgente", "precisa", "tranquilo", "sobrando"]) {
+  test(`letra legível sobre a cor sólida "${s}", sem outro valor no tema escuro`, () => {
+    assert.ok(contraste(variavel(claro, `--${s}`), variavel(claro, `--sobre-${s}`)) >= 4.5);
+    assert.equal(variavel(escuro, `--${s}`), undefined);
   });
 }

@@ -1,12 +1,14 @@
 // Dash Brasil — estoque do abrigo e do centro (ADR 0019).
 // Na entrada, um cartão por grupo com a cor do pior item, "A caminho" (com "Chegou") e "O que saiu" (ADR 0012 e 0013).
-// Dentro do grupo (#sustento na URL, para o Voltar do celular funcionar), um cartão por item: pedir em um toque e, ao abrir,
+// Dentro do grupo (#sustento na URL, para o Voltar do celular funcionar), um cartão por item, com o pictograma que
+// enche conforme o estoque: pedir (a sugestão já vem escrita) e, ao abrir,
 // contar, mudar o pedido e dizer que está mais urgente. "Outro item" cria um item, que vale aqui na hora.
 // A conta e os textos vêm da API e de itens.js; aqui só se desenha e grava.
 import { el, acao, avisar, toast, data, comUnidade, porNome, seloEstado, NOME_STATUS } from "./cliente.js";
 import { PRIORIDADE, textoPedido, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida, avisoSaidasIndisponiveis } from "./pedidos.js";
-import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, opcoesDeStatus,
+import { ordenarItens, resumoDoGrupo, soPedido, textoEstoque, textoCobertura, textoContar, pedidoSugerido, textoSugestao, nivel, opcoesDeStatus,
   textoPedidoDoItem, textoPedidoTotal, pedeQuantidade, contaPorExtenso, avisoChegada } from "./itens.js";
+import { desenho, pictogramaDoItem } from "./pictogramas.js";
 
 const NOTA_PEDIDO = "Profissionais e veículos são só pedidos, sem estoque.";
 const UNIDADES = ["litros", "kg", "unidades", "peças", "cestas", "pessoas", "veículos"];
@@ -22,15 +24,6 @@ const DESENHOS = {
   estrutura_ativos: ["M14.5 6.5a4 4 0 0 1 5-3.8l-2.3 2.3.3 1.5 1.5.3 2.3-2.3a4 4 0 0 1-5.3 4.8l-8.7 8.7a1.9 1.9 0 0 1-2.7-2.7l8.7-8.7a4 4 0 0 1 1.2-.1zM4 4l5.5 5.5M14.5 14.5l5.5 5.5",
     "M3 6v13M3 16h18M21 19v-5a3 3 0 0 0-3-3h-8v5M6.5 9.5a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z"],
 };
-const SVG = "http://www.w3.org/2000/svg";
-function desenho(tracos) {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", "aria-hidden": "true", class: "pictograma" })) svg.setAttribute(k, v);
-  const path = document.createElementNS(SVG, "path");
-  path.setAttribute("d", tracos);
-  svg.append(path);
-  return svg;
-}
 const acoes = (...f) => el("div", { class: "acoes" }, f);
 const botao = (texto, tipo = "botao-primario", attrs = {}) => el("button", { type: "button", class: `botao ${tipo}`, texto, ...attrs });
 const link = (texto, attrs = {}) => el("button", { type: "button", class: "texto-link pequeno", texto, ...attrs });
@@ -199,24 +192,19 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
 
     const topo = el("button", { type: "button", class: "item-topo-botao", id: `item-${x.id}`, "aria-expanded": String(aberto),
       onclick: () => { S.aberto = aberto ? null : x.id; S.nota = null; desenhar(); focarItem(x.id); } }, [
+      pictogramaDoItem(x, nivel(x)),
       el("span", { class: "item-topo" }, [el("span", { class: "item-titulo", texto: x.nome }), x.status ? seloEstado(x.status) : null]),
       ...[textoEstoque(x), textoCobertura(x), textoContar(x), x.pendente ? "Item novo: espera a aprovação de um Regional" : ""]
         .filter(Boolean).map((t) => el("span", { class: "item-meta", texto: t })),
       barra(x)]);
-    const partes = [topo];
+    const partes = [];
     const pedido = textoPedidoDoItem(x) || (soPedido(x) && !x.status ? "Não precisa" : "");
     if (pedido) partes.push(el("p", { class: "item-meta", texto: pedido }));
     if (x.falta_para_calcular === "sem_consumo") {
       partes.push(acoes(linkTaxas("Informar o gasto por dia", { "aria-label": `Informar o gasto por dia: ${x.nome}` })));
     }
-    const sugerido = pedidoSugerido(x);
-    if (sugerido) {
-      const b = botao(sugerido.texto, "botao-primario", { "aria-label": `${sugerido.texto} de ${x.nome}` });
-      b.addEventListener("click", () => gravar(b, "pedido feito", ["pedir_item", { quantidade: sugerido.quantidade }]));
-      partes.push(acoes(b));
-    }
     // o item só pedido, aberto, já tem o próprio formulário
-    if (pedeQuantidade(x) && !(aberto && soPedido(x))) partes.push(pedirAgora(x, gravar, falha));
+    if (pedidoSugerido(x) || (pedeQuantidade(x) && !(aberto && soPedido(x)))) partes.push(pedirAgora(x, gravar, falha));
     if (x.status_manual_em && !centro) { // no centro o status é sempre à mão: quem muda é o seletor "Como está?"
       const desfazer = link("Desfazer", { "aria-label": `Desfazer a marca de ${x.nome}` });
       desfazer.addEventListener("click", () => gravar(desfazer, "marca desfeita", ["marcar_item", { status: null }]));
@@ -224,7 +212,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     }
     if (aberto) partes.push(corpo(x, gravar, falha));
     partes.push(erro);
-    return el("li", { class: `item-cartao ${x.status || "neutro"}` }, partes);
+    return el("li", { class: `item-cartao ${x.status || "neutro"}` }, [topo, el("div", { class: "item-abaixo" }, partes)]);
   }
 
   function barra(x) {
@@ -247,7 +235,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     const conta = contaPorExtenso(x);
     return el("div", { class: "item-corpo" }, [
       nota,
-      ...(soPedido(x) ? [precisa(x, gravar, falha)] : [contagem(x, gravar, falha), pedeQuantidade(x) ? null : pedir(x, gravar, falha), urgencia(x, gravar)]),
+      ...(soPedido(x) ? [precisa(x, gravar, falha)] : [contagem(x, gravar, falha), x.pedida == null && (pedeQuantidade(x) || pedidoSugerido(x)) ? null : pedir(x, gravar, falha), urgencia(x, gravar)]),
       conta.length ? recolhido("Como calculamos", conta.map((t) => el("p", { class: "dica", texto: t }))) : null,
       acoes(naoUsa)]);
   }
@@ -263,26 +251,27 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     } }, [el("label", { class: "rotulo" }, ["Quanto há agora?", caixa]), salvar]);
   }
 
-  function formPedido(x, { valor, rotulo, texto, tipo, jaVem = 0, cancelar = null }, gravar, falha) {
+  function formPedido(x, { valor, rotulo, texto, tipo, dica = "", jaPedido = 0, cancelar = null }, gravar, falha) {
     const { campo, caixa } = campoNumero(valor, x.unidade);
     const enviar = botao(texto, tipo, { type: "submit", "aria-label": `${texto}: ${x.nome}` });
     return el("form", { class: "item-form", novalidate: true, onsubmit: (e) => {
       e.preventDefault();
       const n = lido(campo);
       if (!(n > 0)) { falha(campo, "Informe quanto pedir."); return; }
-      gravar(enviar, "pedido feito", ["pedir_item", { quantidade: n + jaVem }]);
-    } }, [el("label", { class: "rotulo" }, [rotulo, caixa]), enviar, cancelar]);
+      gravar(enviar, "pedido feito", ["pedir_item", { quantidade: n + jaPedido }]);
+    } }, [el("label", { class: "rotulo" }, [rotulo, caixa]), dica ? el("p", { class: "dica", texto: dica }) : null, enviar, cancelar]);
   }
-  // No cartão fechado: o que já vem não entra no número digitado, então soma aqui.
-  const pedirAgora = (x, gravar, falha) =>
-    formPedido(x, { rotulo: "Quanto pedir?", texto: "Pedir", tipo: "botao-primario", jaVem: x.vindo }, gravar, falha);
+  // No cartão fechado, com a sugestão já escrita, para pedir tudo ou só uma parte. O que já foi pedido ou já vem não entra
+  // no número digitado, então soma aqui.
+  const pedirAgora = (x, gravar, falha) => formPedido(x, { valor: pedidoSugerido(x) || null, dica: textoSugestao(x),
+    rotulo: x.pedida == null ? "Quanto pedir?" : "Quanto pedir a mais?", texto: x.pedida == null ? "Pedir" : "Pedir mais",
+    tipo: "botao-primario", jaPedido: x.aberto + x.vindo }, gravar, falha);
 
   function pedir(x, gravar, falha) {
-    const sugerido = pedidoSugerido(x);
     const cancelar = x.aberto > 0 ? link("Cancelar pedido") : null;
     cancelar?.addEventListener("click", () => gravar(cancelar, "pedido cancelado", ["cancelar_pedido_item"]));
-    return recolhido(x.pedida != null ? "Mudar pedido" : sugerido ? "Pedir outra quantidade" : "Fazer um pedido", [formPedido(x, {
-      valor: x.pedida ?? sugerido?.quantidade, rotulo: textoPedidoTotal(x) || "Quanto pedir?",
+    return recolhido(x.pedida != null ? "Mudar pedido" : "Fazer um pedido", [formPedido(x, {
+      valor: x.pedida, rotulo: textoPedidoTotal(x) || "Quanto pedir?",
       texto: x.pedida == null ? "Pedir" : "Salvar pedido", tipo: "botao-secundario", cancelar }, gravar, falha)]);
   }
 

@@ -118,7 +118,7 @@ function cartaoDoAbrigo(a, { recarregar, mostrarCodigo, esconderCodigo, aoErro }
     acoes.push(botao, caixa);
   }
   if (a.gestor_email && !a.sem_gestor) corpo.push(el("p", { class: "dica", texto: `Gestor convidado: ${a.gestor_email}` }));
-  return el("li", { class: a.sem_gestor ? "abrigo-sem-gestor" : null }, [el("div", { class: "item-texto" }, [...corpo, ...(acoes.length ? [el("div", { class: "acoes" }, acoes)] : [])])]);
+  return el("li", {}, [el("div", { class: "item-texto" }, [...corpo, ...(acoes.length ? [el("div", { class: "acoes" }, acoes)] : [])])]);
 }
 
 // lista: os cartões · msg: .aviso · aviso: o aviso do topo · entrada: convites de entrada pendentes · codigo: onde aparece o código

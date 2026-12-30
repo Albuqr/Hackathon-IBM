@@ -46,11 +46,17 @@ export function textoCobertura(x) {
 export const textoContar = (x) =>
   (x.precisa_contar && x.contado_em ? `Conte de novo: a última contagem foi em ${data(x.contado_em)}` : "");
 
-// O pedido em um toque. `quantidade` é tudo o que falta chegar, com o que já vem, como a API espera.
-export function pedidoSugerido(x) {
-  const resto = (x.sugestao || 0) - x.aberto;
-  if (resto <= 0) return null;
-  return { texto: `${x.pedida == null ? "Pedir" : "Pedir mais"} ${comUnidade(resto, x.unidade)}`, quantidade: x.sugestao + x.vindo };
+// Quanto ainda vale pedir, fora o que já foi pedido; 0 quando não falta nada.
+export const pedidoSugerido = (x) => Math.max(0, (x.sugestao || 0) - x.aberto);
+export function textoSugestao(x) {
+  const n = pedidoSugerido(x);
+  return n ? `Sugestão: ${comUnidade(n, x.unidade)}, para ${x.tipo_item === "por_pessoa" ? "todas as pessoas" : "7 dias"}. Você pode pedir menos.` : "";
+}
+
+// Quanto do pictograma enche, de 0 a 1: o estoque diante do alvo; sem conta, um degrau por status.
+export function nivel(x) {
+  if (x.alvo) return Math.min(1, Math.max(0, x.estoque / x.alvo));
+  return { urgente: 0.1, precisa: 0.4, ok: 0.75, sobrando: 1 }[x.status] ?? 0;
 }
 
 // Sem conta não há sugestão: o cartão fechado pede a quantidade, até haver um pedido.
