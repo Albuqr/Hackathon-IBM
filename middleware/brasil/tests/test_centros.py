@@ -559,7 +559,9 @@ def test_o_que_chega_no_centro_segue_a_regra_do_centro(cena, antes, x, depois):
     r = chegar(c, cid, admin(c), antes, x)
     assert r.status_code == 200, r.text
     assert estoque(c, admin(c), cid)["Água"] == depois
-    assert r.json()["item_agora"] == {"status": depois[0], "quantidade": depois[1]}
+    agora = r.json()["item_agora"]
+    assert {k: agora[k] for k in ("status", "quantidade")} == {"status": depois[0], "quantidade": depois[1]}
+    assert agora["atualizado_em"]  # G1-9: a hora volta junto
 
 
 def test_ambulancia_que_chega_no_centro_com_a_linha_tirada_nao_entra_na_lista(cena):
@@ -1308,3 +1310,32 @@ def test_banco_de_antes_ganha_as_duas_vistas_ao_abrir_com_o_abrigo_e_o_centro_no
     cfg, abrigo, centro = banco_de_antes
     assert consultar_banco(cfg, "SELECT id FROM vista_abrigos") == [(abrigo,)]
     assert consultar_banco(cfg, "SELECT id, centro FROM vista_lugares ORDER BY id") == [(abrigo, 0), (centro, 1)]
+
+
+# ── nome só de espaços (R6-4) e cidade do litoral (G1-1) ───────────────
+NOME_CURTO = {"detail": "Informe o nome do centro (2 letras ou mais)."}
+
+
+@pytest.mark.parametrize("nome", ["   ", "\t\t", " a"])
+def test_nome_do_centro_so_de_espacos_ou_de_uma_letra_422_ao_criar_e_ao_editar(cena, nome):
+    c = cena
+    r = criar(c, admin(c), nome=nome)
+    assert (r.status_code, r.json()) == (422, NOME_CURTO)
+    assert listar(c, admin(c)) == []
+    cid = novo_centro(c, admin(c))
+    r = editar(c, admin(c), cid, nome=nome)
+    assert (r.status_code, r.json()) == (422, NOME_CURTO)
+    assert ler(c, admin(c), cid).json()["nome"] == NOME
+
+
+def test_nome_do_centro_grava_com_os_espacos_juntos(cena):
+    c = cena
+    cid = novo_centro(c, admin(c), nome="  Galpão   Fictício ")
+    assert ler(c, admin(c), cid).json()["nome"] == "Galpão Fictício"
+
+
+def test_municipio_do_centro_no_centro_de_rio_grande(cena):
+    c = cena
+    r = c.cli.get("/brasil/centros/municipio", params={"lat": -32.035, "lon": -52.099}, headers=como(admin(c)))
+    assert r.status_code == 200, r.text
+    assert r.json()["municipio_ibge"] == 4315602

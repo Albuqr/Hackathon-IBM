@@ -51,8 +51,8 @@ export const avisoPedidosIndisponiveis = (lista) =>
 // 409 no Regional: qual pedido mudou em outra tela, seguido da frase da API.
 export const avisoMudou = (p, erro) => [`${p.item_nome} de ${p.abrigo_nome}: o pedido mudou em outra tela.`, erro].filter(Boolean).join(" ");
 
-// 409 no abrigo: outra tela já recebeu este pedido.
-export const avisoJaRecebido = (p) => `${p.item_nome}: esse pedido já foi recebido em outra tela.`;
+// 409 no "Chegou": a frase da API diz se o pedido já foi recebido ou se o envio foi cancelado; sem ela, o texto antigo.
+export const avisoJaRecebido = (p, erro) => (erro ? `${p.item_nome}: ${erro}` : `${p.item_nome}: esse pedido já foi recebido em outra tela.`);
 
 // Confirmação do "Mandar" (a sobra da origem cai na hora): repete o envio inteiro.
 export const textoConfirmarEnvio = (p, quantidade, origemNome) =>

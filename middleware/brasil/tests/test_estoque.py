@@ -262,3 +262,25 @@ def test_item_normal_sem_quantidade_continua_permitido(abrigo, status):
     r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": status, "quantidade": None}, headers=como(g1))
     assert r.status_code == 200
     assert linha_de_agua(cli, g1, aid) == (status, None)
+
+
+@pytest.mark.parametrize("nome", ["Equipe de saúde", "Ambulância"])
+def test_fracao_de_profissional_ou_veiculo_422_e_nada_e_gravado(abrigo, nome):
+    """G1-8: 0,5 bombeiro não existe; nada entra na lista e nenhum pedido abre."""
+    cli, _, g1, _, aid = abrigo
+    it = item(cli, g1, nome)
+    url = f"/brasil/abrigos/{aid}/estoque/{it['id']}"
+    r = cli.put(url, json={"status": "urgente", "quantidade": 0.5}, headers=como(g1))
+    assert (r.status_code, r.json()) == (422, {"detail": "Profissionais e veículos se contam em números inteiros."})
+    assert cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(g1)).json() == []
+    assert cli.get(f"/brasil/abrigos/{aid}/pedidos", headers=como(g1)).json() == []
+    r = cli.put(url, json={"status": "urgente", "quantidade": 2}, headers=como(g1))
+    assert r.status_code == 200, r.text
+    assert [p["quantidade"] for p in cli.get(f"/brasil/abrigos/{aid}/pedidos", headers=como(g1)).json()] == [2]
+
+
+def test_item_comum_continua_aceitando_fracao(abrigo):
+    cli, _, g1, _, aid = abrigo
+    agua = item(cli, g1, "Água")
+    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{agua['id']}", json={"status": "sobrando", "quantidade": 2.5}, headers=como(g1))
+    assert r.status_code == 200 and r.json()["quantidade"] == 2.5

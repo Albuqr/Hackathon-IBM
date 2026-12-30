@@ -415,7 +415,9 @@ def test_receber_um_envio_cancelado_da_409_e_o_estoque_nao_muda(cena):
     agua_sobrando_na_origem(c, 300)
     pid = a_caminho(c, 300, de_abrigo(c.a))
     assert cancelar(c, c.reg, pid).status_code == 200
-    assert receber(c, c.gb, c.b, pid).status_code == 409
+    r = receber(c, c.gb, c.b, pid)
+    # R3-3: diz que foi cancelado, e não que alguém recebeu
+    assert (r.status_code, r.json()) == (409, {"detail": "Este envio foi cancelado pela região; o que falta voltou a ser pedido."})
     assert situacao(c) == ([("aberto", 300), ("cancelado", 300)], {"Água": ("sobrando", 300)}, {"Água": ("urgente", 300)})
 
 
@@ -455,3 +457,20 @@ def test_cancelar_e_receber_ao_mesmo_tempo_so_um_vale_e_o_estoque_fica_de_um_lad
                 "receber": ([("recebido", 300)], ("ok", None), ("ok", None))}
     vencedor = next(quem for quem, status in respostas.items() if status == 200)
     assert (fila(c, c.gb, c.b, nome_busca), estoque(c, c.ga, c.a)[nome], estoque(c, c.gb, c.b)[nome]) == esperado[vencedor]
+
+
+# ── 8. o Salvar de uma tela velha não desfaz o cancelamento (X1-1) ─────
+def test_salvar_com_versao_velha_depois_de_cancelar_da_409_e_a_origem_fica_com_o_que_voltou(cena):
+    c = cena
+    agua_sobrando_na_origem(c, 500)
+    pid = a_caminho(c, 300, de_abrigo(c.a))
+    velho = next(x for x in c.cli.get(f"/brasil/abrigos/{c.a}/estoque", headers=como(c.ga)).json()
+                 if x["nome"] == "Água")["atualizado_em"]
+    assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 200)
+    assert cancelar(c, c.reg, pid).status_code == 200
+    assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 500)
+    agua = test_pedidos.item(c, "agua")
+    r = c.cli.put(f"/brasil/abrigos/{c.a}/estoque/{agua}", json={"status": "sobrando", "quantidade": 200, "antes": velho},
+                  headers=como(c.ga))
+    assert (r.status_code, r.json()) == (409, {"detail": "Este item mudou em outra tela."})
+    assert estoque(c, c.ga, c.a)["Água"] == ("sobrando", 500)

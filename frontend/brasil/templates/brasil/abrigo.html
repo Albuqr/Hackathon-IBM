@@ -48,9 +48,9 @@
       <p class="item-meta">{{ [endereco, a.municipio, a.uf]|select|join(' · ') }}</p>
       <div class="numeros">
         {% if a.presentes is defined %}
-        <div><b>{{ a.presentes }}<small> / {{ a.capacidade }}</small></b><span>pessoas presentes</span></div>
+        <div><b>{{ a.presentes|milhar }}<small> / {{ a.capacidade|milhar }}</small></b><span>pessoas presentes</span></div>
         {% else %}
-        <div><b>{{ a.capacidade }}</b><span>vagas de capacidade</span></div>
+        <div><b>{{ a.capacidade|milhar }}</b><span>vagas de capacidade</span></div>
         {% endif %}
       </div>
       <p class="item-meta">{{ 'Permanente' if a.tipo == 'permanente' else 'Temporário' }} · {{ 'Ativo' if a.ativo else 'Inativo' }}{% if a.sensivel %} · Sensível{% endif %}</p>

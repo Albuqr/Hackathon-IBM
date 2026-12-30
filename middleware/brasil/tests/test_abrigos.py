@@ -248,3 +248,118 @@ def test_mapa_do_abrigo_nao_vaza_campos_alem_dos_listados(gestores):
     assert d["crises"]
     for c in d["crises"]:
         assert set(c) == set(CAMPOS_CRISE_MAPA)
+
+
+# ── cidades do litoral cortadas pela malha mínima (G1-1) ───────────────
+COSTA = [
+    pytest.param(-32.035, -52.099, 4315602, id="Rio Grande"),
+    pytest.param(-23.006, -44.318, 3300100, id="Angra dos Reis"),
+    pytest.param(-23.778, -45.358, 3520400, id="Ilhabela"),
+]
+SEM_MUNICIPIO = {"detail": "Não achamos o município deste ponto. Confira o local."}
+
+
+@pytest.mark.parametrize("lat,lon,ibge", COSTA)
+def test_centro_de_cidade_costeira_acha_o_municipio_e_cria_o_abrigo(gestores, lat, lon, ibge):
+    cli, _, g1, _ = gestores
+    r = cli.get("/brasil/abrigos/municipio", params={"lat": lat, "lon": lon}, headers=como(g1))
+    assert r.status_code == 200, r.text
+    assert r.json()["municipio_ibge"] == ibge
+    a = cli.post("/brasil/abrigos", json=novo(lat=lat, lon=lon), headers=como(g1))
+    assert a.status_code == 200, a.text
+    assert a.json()["municipio_ibge"] == ibge
+
+
+def test_ponto_no_mar_longe_da_costa_422_com_a_mensagem_do_local(gestores):
+    cli, _, g1, _ = gestores
+    mar = {"lat": -32.4, "lon": -51.6}  # ~50 km da costa de Rio Grande
+    r = cli.get("/brasil/abrigos/municipio", params=mar, headers=como(g1))
+    assert (r.status_code, r.json()) == (422, SEM_MUNICIPIO)
+    r = cli.post("/brasil/abrigos", json=novo(**mar), headers=como(g1))
+    assert (r.status_code, r.json()) == (422, SEM_MUNICIPIO)
+
+
+# ── nome só de espaços (R6-4) ──────────────────────────────────────────
+NOME_CURTO = {"detail": "Informe o nome do abrigo (2 letras ou mais)."}
+
+
+@pytest.mark.parametrize("nome", ["   ", "\t\t", " a"])
+def test_nome_so_de_espacos_ou_de_uma_letra_422_ao_criar_e_ao_editar(gestores, nome):
+    cli, _, g1, _ = gestores
+    r = cli.post("/brasil/abrigos", json=novo(nome=nome), headers=como(g1))
+    assert (r.status_code, r.json()) == (422, NOME_CURTO)
+    assert cli.get("/brasil/abrigos", headers=como(g1)).json() == []
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    r = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(nome=nome), headers=como(g1))
+    assert (r.status_code, r.json()) == (422, NOME_CURTO)
+    assert cli.get(f"/brasil/abrigos/{a['id']}", headers=como(g1)).json()["nome"] == "Abrigo Ginásio Fictício"
+
+
+def test_nome_grava_com_os_espacos_juntos(gestores):
+    cli, _, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(nome="  Ginásio   Fictício\t"), headers=como(g1)).json()
+    assert a["nome"] == "Ginásio Fictício"
+    e = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(nome=" Escola  Fictícia "), headers=como(g1)).json()
+    assert e["nome"] == "Escola Fictícia"
+
+
+# ── edição com dados velhos (G1-2) ─────────────────────────────────────
+MUDOU = {"detail": "Este abrigo mudou em outra tela. Recarregue para ver o que mudou."}
+
+
+def visto(a: dict) -> dict:
+    """O `antes` que a tela de edição manda: o abrigo como ela o carregou (abrigo.js)."""
+    return {**{k: a[k] for k in ("nome", "endereco", "lat", "lon", "capacidade", "tipo", "ativo", "sensivel")},
+            "crises": sorted(c["id"] for c in a["crises"])}
+
+
+def test_edicao_com_dados_velhos_da_409_e_nao_desmarca_sensivel(gestores):
+    cli, _, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    tela_a = visto(a)
+    # a tela B marca Sensível
+    b = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(sensivel=True, antes=visto(a)), headers=como(g1))
+    assert b.status_code == 200, b.text
+    # a tela A, aberta antes, só muda a capacidade
+    r = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(capacidade=65, antes=tela_a), headers=como(g1))
+    assert (r.status_code, r.json()) == (409, MUDOU)
+    agora = cli.get(f"/brasil/abrigos/{a['id']}", headers=como(g1)).json()
+    assert (agora["sensivel"], agora["capacidade"]) == (True, 120)
+    # com o antes atual, grava
+    r = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(capacidade=65, sensivel=True, antes=visto(agora)), headers=como(g1))
+    assert r.status_code == 200, r.text
+    assert (r.json()["sensivel"], r.json()["capacidade"]) == (True, 65)
+    # sem antes (tela antiga), como hoje
+    assert cli.put(f"/brasil/abrigos/{a['id']}", json=novo(capacidade=70, sensivel=True), headers=como(g1)).status_code == 200
+
+
+def test_edicao_com_dados_velhos_nao_religa_o_ativo(gestores):
+    cli, _, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    tela_a = visto(a)
+    assert cli.put(f"/brasil/abrigos/{a['id']}", json=novo(ativo=False), headers=como(g1)).status_code == 200
+    r = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(capacidade=65, antes=tela_a), headers=como(g1))
+    assert r.status_code == 409
+    assert cli.get(f"/brasil/abrigos/{a['id']}", headers=como(g1)).json()["ativo"] is False
+
+
+def test_edicao_com_dados_velhos_nao_desfaz_a_crise_ligada_em_outra_tela(gestores):
+    cli, rotas, g1, _ = gestores
+    crise(rotas)
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    tela_a = visto(a)
+    b = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(crises=["cemaden-poa"], antes=visto(a)), headers=como(g1))
+    assert b.status_code == 200, b.text
+    r = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(capacidade=65, crises=[], antes=tela_a), headers=como(g1))
+    assert (r.status_code, r.json()) == (409, MUDOU)
+    agora = cli.get(f"/brasil/abrigos/{a['id']}", headers=como(g1)).json()
+    assert [c["id"] for c in agora["crises"]] == ["cemaden-poa"] and agora["capacidade"] == 120
+
+
+def test_antes_com_ativo_e_sensivel_em_numero_bate_com_os_booleanos_do_banco(gestores):
+    cli, _, g1, _ = gestores
+    a = cli.post("/brasil/abrigos", json=novo(), headers=como(g1)).json()
+    antes = {**visto(a), "ativo": 1, "sensivel": 0, "lat": a["lat"] + 1e-12, "nome": f" {a['nome']} "}
+    r = cli.put(f"/brasil/abrigos/{a['id']}", json=novo(capacidade=65, antes=antes), headers=como(g1))
+    assert r.status_code == 200, r.text
+    assert r.json()["capacidade"] == 65

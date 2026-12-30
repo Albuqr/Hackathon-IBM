@@ -33,6 +33,7 @@ STATUS = {"urgente": "Urgente", "precisa": "Precisa", "ok": "OK", "sobrando": "S
 SO_PEDIDO_MSG = "Profissionais e veículos são só pedidos: marque Urgente ou Precisa."
 QUANTOS_MSG = "Informe quantos precisa (um número maior que zero)."
 SOBRA_MSG = "Informe quanto sobra (um número maior que zero)."
+INTEIRO_MSG = "Profissionais e veículos se contam em números inteiros."
 LIMITE_SUGESTOES = 10
 LIMITE_DUPLICADOS = 5
 SEMELHANCA = 0.8
@@ -133,6 +134,7 @@ class NovoItem(BaseModel):
 class Situacao(BaseModel):
     status: Literal["urgente", "precisa", "ok", "sobrando"]
     quantidade: float | None = Field(None, ge=0, le=1_000_000_000, allow_inf_nan=False)
+    antes: str | None = None  # o atualizado_em que a tela viu (None = o item não estava na lista); ver pedidos.gravar
 
 
 def _so_necessidade(d: NovoItem) -> int:
@@ -210,7 +212,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
     def atualizar_estoque(abrigo_id: int, item_id: int, d: Situacao, u: dict = Depends(gestor)):
         """Profissionais e veículos: só Urgente/Precisa e com quantos precisa. Os outros: qualquer status,
         quantidade aproximada opcional. Urgente/Precisa com quantidade abre ou muda o pedido (ADR 0012).
-        Zero digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor."""
+        Zero digitado (Q7): Urgente/Precisa e Sobrando são recusados; OK grava 0, a contagem do gestor. Com `antes`, o
+        item que mudou desde que a tela o mostrou dá 409 (pedidos.gravar)."""
         conn = conectar()
         try:
             lugar_do_gestor(conn, abrigo_id, u)
@@ -222,11 +225,15 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                     raise HTTPException(422, SO_PEDIDO_MSG)
                 if d.quantidade is None or d.quantidade <= 0:
                     raise HTTPException(422, QUANTOS_MSG)
+                if not float(d.quantidade).is_integer():
+                    raise HTTPException(422, INTEIRO_MSG)
             if d.quantidade == 0 and d.status in pedidos.PRECISA:
                 raise HTTPException(422, QUANTOS_MSG)
             if d.quantidade == 0 and d.status == "sobrando":
                 raise HTTPException(422, SOBRA_MSG)
-            pedidos.gravar(conn, abrigo_id, item_id, d.status, d.quantidade)
+            # sem o campo `antes` (a semente e as telas antigas), grava sem conferir
+            conferir = {"antes": d.antes} if "antes" in d.model_fields_set else {}
+            pedidos.gravar(conn, abrigo_id, item_id, d.status, d.quantidade, **conferir)
             conn.commit()
             return _linha(conn.execute(SQL_LINHA, (abrigo_id, item_id)).fetchone())
         finally:

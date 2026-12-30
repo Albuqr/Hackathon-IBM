@@ -2,7 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ZOOM, opcoesDoMapa, marcas, rotuloCrise, distanciaKm, crisesPerto, opcoesContorno, criseNoPonto,
-  municipioNoPonto, alvoDoPonteiro } from "../static/abrigo.js";
+  municipioNoPonto, alvoDoPonteiro, capacidadeValida, DICA_CAPACIDADE, precisaConfirmarAoSalvar, vistoAoAbrir,
+  iniciarCadastro } from "../static/abrigo.js";
+import { lerNumero } from "../static/cliente.js";
 import { estiloMun } from "../static/camadas.js";
 
 const ABRIGO = { id: 4, nome: "Ginásio Fictício", lat: -30.0346, lon: -51.2177 };
@@ -115,4 +117,190 @@ test("modo Pixels: a dica é do abrigo em cima dele, da crise na célula acesa e
   assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: false, crise: null, municipio: QUADRADO }),
     { tipo: "municipio", texto: "Quadrado Fictício · RS", municipio: QUADRADO });
   assert.deepEqual(alvoDoPonteiro({ sobreAbrigo: false, crise: null, municipio: null }), { tipo: null });
+});
+
+// ---------- cadastro: capacidade, confirmação do Salvar e o "antes" ----------
+test("capacidade: inteiro de 1 a 100.000, lido em português; o resto mostra a dica", () => {
+  const casos = { "0": false, "1": true, "100000": true, "100.000": true, "100001": false, "1,5": false, "-5": false, abc: false, "": false };
+  for (const [texto, ok] of Object.entries(casos)) assert.equal(capacidadeValida(lerNumero(texto)), ok, texto);
+  assert.equal(DICA_CAPACIDADE, "A capacidade vai de 1 a 100.000 pessoas.");
+});
+
+const SENSIVEL = { id: 7, sensivel: true, municipio: "Porto Alegre", uf: "RS" };
+const rascunho = (extra = {}) => ({ sensivel: true, lugar: { municipio: "Porto Alegre", uf: "RS" }, ...extra });
+
+test("Salvar pede confirmação quando o abrigo deixa de ser sensível ou muda de município (a aprovação cai)", () => {
+  assert.equal(precisaConfirmarAoSalvar(SENSIVEL, rascunho({ sensivel: false })), true);
+  assert.equal(precisaConfirmarAoSalvar(SENSIVEL, rascunho({ lugar: { municipio: "Canoas", uf: "RS" } })), true);
+  assert.equal(precisaConfirmarAoSalvar(SENSIVEL, rascunho({ lugar: { municipio: "Porto Alegre", uf: "SP" } })), true);
+});
+
+test("Salvar segue direto ao mudar só o endereço no mesmo município, e no abrigo comum", () => {
+  assert.equal(precisaConfirmarAoSalvar(SENSIVEL, rascunho({ endereco: "Outra rua, 2" })), false);
+  const comum = { ...SENSIVEL, sensivel: false };
+  assert.equal(precisaConfirmarAoSalvar(comum, rascunho({ sensivel: false, lugar: { municipio: "Canoas", uf: "RS" } })), false);
+  assert.equal(precisaConfirmarAoSalvar(comum, rascunho({ sensivel: true })), false, "marcar Sensível pede aprovação, mas não derruba nada");
+  assert.equal(precisaConfirmarAoSalvar(null, rascunho({ sensivel: false })), false, "criar não confirma");
+});
+
+test("o antes da edição é o abrigo como a tela o carregou, com as crises em ordem", () => {
+  const editar = { id: 7, nome: "Ginásio", endereco: null, lat: -30, lon: -51, capacidade: 80, tipo: "temporario", ativo: true,
+    sensivel: false, municipio: "Porto Alegre", uf: "RS", crises: [{ id: "b" }, { id: "a" }] };
+  assert.deepEqual(vistoAoAbrir(editar), { nome: "Ginásio", endereco: null, lat: -30, lon: -51, capacidade: 80, tipo: "temporario",
+    ativo: true, sensivel: false, crises: ["a", "b"] });
+});
+
+// ---------- cadastro na tela: o Salvar da edição, num DOM de mentira com fetch de mentira ----------
+// ---------- DOM de mentira (só o que a tela usa) ----------
+// Seletor simples: tag, .classes e um [atributo] ou [atributo=valor]; vírgula separa alternativas.
+function casa(no, seletor) {
+  return seletor.split(",").some((s) => {
+    const m = s.trim().match(/^([a-z0-9]*)((?:\.[\w-]+)*)(?:\[([\w-]+)(?:="?([^"\]]*)"?)?\])?$/);
+    if (!m) throw new Error(`seletor que o DOM de mentira não entende: ${s}`);
+    const [, tag, classes, attr, valor] = m;
+    if (tag && no.tag !== tag) return false;
+    const tem = (no.getAttribute("class") ?? "").split(/\s+/);
+    if (classes && !classes.split(".").slice(1).every((c) => tem.includes(c))) return false;
+    if (attr && (no.getAttribute(attr) === null || (valor !== undefined && no.getAttribute(attr) !== valor))) return false;
+    return true;
+  });
+}
+class No {
+  constructor(tag) { this.tag = tag; this.attrs = new Map(); this.filhos = []; this.pai = null; this.ouvintes = {}; this.texto = ""; this.style = {}; }
+  get tagName() { return this.tag.toUpperCase(); }
+  setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  removeAttribute(k) { this.attrs.delete(k); }
+  get classList() {
+    const de = () => (this.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    const por = (l) => this.setAttribute("class", l.join(" "));
+    return { add: (c) => por([...de().filter((x) => x !== c), c]), contains: (c) => de().includes(c),
+      toggle: (c, sim = !de().includes(c)) => { por(sim ? [...de().filter((x) => x !== c), c] : de().filter((x) => x !== c)); return sim; } };
+  }
+  get className() { return this.getAttribute("class") ?? ""; }
+  set className(v) { this.setAttribute("class", v); }
+  get hidden() { return this.attrs.has("hidden"); }
+  set hidden(v) { if (v) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
+  get disabled() { return this.attrs.has("disabled"); }
+  set disabled(v) { if (v) this.attrs.set("disabled", ""); else this.attrs.delete("disabled"); }
+  get value() { return this.valor ?? this.getAttribute("value") ?? ""; }
+  set value(v) { this.valor = String(v); }
+  set innerHTML(v) { this.filhos = []; this.texto = ""; this.html = v; }
+  get textContent() { return this.texto + this.filhos.map((f) => f.textContent).join(""); }
+  set textContent(v) { this.filhos = []; this.texto = String(v); }
+  get children() { return this.filhos.filter((f) => f.tag !== "#texto"); }
+  get firstChild() { return this.filhos[0] ?? null; }
+  get parentNode() { return this.pai; }
+  get isConnected() { for (let n = this; n; n = n.pai) if (n.conectado) return true; return false; }
+  contains(n) { for (; n; n = n.pai) if (n === this) return true; return false; }
+  append(...novos) { for (const n of novos) { const no = typeof n === "string" ? texto(n) : n; no.remove?.(); no.pai = this; this.filhos.push(no); } }
+  prepend(...novos) { for (const n of novos.reverse()) { const no = typeof n === "string" ? texto(n) : n; no.remove?.(); no.pai = this; this.filhos.unshift(no); } }
+  replaceChildren(...novos) { for (const f of this.filhos) f.pai = null; this.filhos = []; this.texto = ""; this.append(...novos); }
+  insertBefore(n, ref) {
+    if (!ref) { this.append(n); return n; }
+    n.remove(); n.pai = this; this.filhos.splice(this.filhos.indexOf(ref), 0, n); return n;
+  }
+  after(n) { if (!this.pai) return; n.remove?.(); n.pai = this.pai; this.pai.filhos.splice(this.pai.filhos.indexOf(this) + 1, 0, n); }
+  get nextElementSibling() { return this.pai ? this.pai.filhos[this.pai.filhos.indexOf(this) + 1] ?? null : null; }
+  remove() { if (this.pai) this.pai.filhos = this.pai.filhos.filter((f) => f !== this); this.pai = null; }
+  addEventListener(tipo, f) { (this.ouvintes[tipo] ??= []).push(f); }
+  get escondido() { for (let n = this; n; n = n.pai) if (n.hidden) return true; return false; }
+  focus() { if (!this.disabled && !this.escondido) document.activeElement = this; }
+  scrollIntoView() {}
+  click() { return disparar(this, "click"); }
+  querySelectorAll(seletor) {
+    const achados = [];
+    const andar = (n) => { for (const f of n.filhos) { if (f.tag !== "#texto" && casa(f, seletor)) achados.push(f); andar(f); } };
+    andar(this);
+    return achados;
+  }
+  querySelector(seletor) { return this.querySelectorAll(seletor)[0] ?? null; }
+  achar(pred) { for (const f of this.filhos) { if (pred(f)) return f; const d = f.achar(pred); if (d) return d; } return null; }
+}
+const texto = (t) => { const n = new No("#texto"); n.texto = t; return n; };
+// Como o navegador: o evento sobe até a raiz, currentTarget é o nó de cada ouvinte (e null depois), e um botão desligado
+// não recebe clique. Devolve o evento, com as promessas dos ouvintes em `feito`.
+function disparar(alvo, tipo, extra = {}) {
+  const e = { type: tipo, target: alvo, currentTarget: null, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
+  const promessas = [];
+  if (!(tipo === "click" && alvo.disabled)) {
+    for (let n = alvo; n; n = n.pai) for (const f of n.ouvintes[tipo] ?? []) { e.currentTarget = n; promessas.push(f(e)); }
+  }
+  e.currentTarget = null;
+  e.feito = Promise.all(promessas);
+  return e;
+}
+const botaoDe = (raiz, rotulo) => raiz.achar((n) => n.tag === "button" && n.textContent === rotulo);
+
+// Um documento só para o teste: a raiz está "na página" (isConnected), e o rAF não roda (focar() não importa aqui).
+async function comDom(corpo) {
+  const antes = { document: globalThis.document, raf: globalThis.requestAnimationFrame };
+  const raiz = new No("main");
+  raiz.conectado = true;
+  const body = new No("body");
+  body.conectado = true;
+  globalThis.document = { createElement: (tag) => new No(tag), activeElement: null, body, getElementById: (id) => raiz.achar((n) => n.getAttribute?.("id") === id) };
+  globalThis.requestAnimationFrame = () => 0;
+  try { await corpo(raiz); } finally { globalThis.document = antes.document; globalThis.requestAnimationFrame = antes.raf; }
+}
+
+// protegerSaida() escuta o beforeunload da janela: aqui, uma janela de mentira (o Node não tem addEventListener global).
+async function semJanela(corpo) {
+  const antes = { add: globalThis.addEventListener, remove: globalThis.removeEventListener };
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  try { await corpo(); } finally { globalThis.addEventListener = antes.add; globalThis.removeEventListener = antes.remove; }
+}
+
+// fetch de mentira: `respostas` é uma lista de [status, dados] usada em ordem; cada chamada fica em `chamadas`.
+function comFetch(respostas, corpo) {
+  const antes = globalThis.fetch;
+  const chamadas = [];
+  globalThis.fetch = async (url, opcoes) => {
+    chamadas.push({ acao: decodeURIComponent(url.split("/").pop()), ...JSON.parse(opcoes.body) });
+    const [status, dados] = respostas.shift();
+    return { ok: status < 400, status, json: async () => dados };
+  };
+  return Promise.resolve(corpo(chamadas)).finally(() => { globalThis.fetch = antes; });
+}
+
+const EDITAR = { id: 14, nome: "Ginásio Fictício", tipo: "temporario", endereco: "Rua de Teste, 1", lat: -29.9177, lon: -51.1836,
+  municipio: "Canoas", uf: "RS", capacidade: 40, ativo: true, sensivel: false,
+  crises: [{ id: "c2", title: "Chuva fictícia", uf: "RS" }, { id: "c1", title: "Cheia fictícia", uf: "RS" }] };
+
+function telaEditar(raiz) {
+  const msg = document.createElement("p");
+  msg.hidden = true;  // o #msg da página começa escondido
+  const caixa = document.createElement("div");
+  raiz.append(msg, caixa);
+  iniciarCadastro(caixa, { msg, editar: EDITAR, painel: "/p" });
+  const salvar = botaoDe(caixa, "Salvar alterações");
+  return { msg, salvar, acoes: salvar.parentNode, erro: () => {
+    const p = salvar.parentNode.nextElementSibling;
+    return p && p.getAttribute("data-erro-perto") !== null ? p : null;
+  } };
+}
+
+test("Salvar da edição leva o abrigo como a tela o carregou (antes), e o erro fica junto do botão, que volta ligado", async () => {
+  await semJanela(() => comDom((raiz) => comFetch([[503, null], [409, { detail: "Este abrigo mudou em outra tela. Recarregue para ver o que mudou." }]],
+    async (chamadas) => {
+      const t = telaEditar(raiz);
+      await t.salvar.click().feito;
+      assert.equal(chamadas[0].acao, "editar_abrigo");
+      assert.deepEqual(chamadas[0].p, { abrigo_id: 14 });
+      assert.deepEqual(chamadas[0].corpo.antes, vistoAoAbrir(EDITAR));
+      assert.equal(t.erro()?.textContent, "Serviço indisponível no momento. Tente de novo.");
+      assert.equal(t.erro().getAttribute("role"), "alert");
+      assert.equal(t.msg.hidden, true, "o aviso do topo fica fora da vista no celular: o erro vai junto do botão");
+      assert.equal(t.salvar.disabled, false);
+      assert.equal(t.salvar.textContent, "Salvar alterações");
+      const outra = t.salvar.click();
+      assert.equal(t.erro(), null, "a nova tentativa tira o erro velho");
+      assert.equal(t.salvar.disabled, true);
+      await outra.feito;
+      assert.equal(chamadas.length, 2);
+      assert.deepEqual(chamadas[1].corpo.antes, vistoAoAbrir(EDITAR));
+      assert.equal(t.erro()?.textContent, "Este abrigo mudou em outra tela. Recarregue para ver o que mudou.", "o 409 com a frase da API");
+      assert.equal(t.salvar.disabled, false);
+    })));
 });

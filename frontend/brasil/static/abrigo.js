@@ -1,7 +1,7 @@
 // Dash Brasil — gestor de abrigo (ADR 0005): cadastrar/editar o abrigo em etapas; no painel, o seletor de abrigo,
 // o mapa do abrigo e o botão de verificação de teste.
 // Cadastro leve para sinal fraco: sem mapa; o local vem do GPS do navegador ou de lat/lon digitados, e a API devolve o município.
-import { el, acao, avisar, nivel, textoSeguro } from "./cliente.js";
+import { el, acao, avisar, nivel, textoSeguro, lerNumero, erroPerto, protegerSaida, comConfirmacao } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
 import { criarEtapaLocal, lugarTexto } from "./local.js";
 import { grupoDe, ordemDeDesenho, raioMarcador } from "./visao.js";
@@ -9,7 +9,28 @@ import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels, focoNoPo
 
 const TIPO = { temporario: "Temporário", permanente: "Permanente" };
 const linhaAcoes = (...f) => el("div", { class: "acoes" }, f);
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const fmtInteiro = new Intl.NumberFormat("pt-BR");
+const plural = (n, um, varios) => `${fmtInteiro.format(n)} ${n === 1 ? um : varios}`;  // "1.000 pessoas"
+
+// Capacidade: um inteiro de 1 a 100.000 (o limite da API).
+export const CAPACIDADE_MAXIMA = 100000;
+export const DICA_CAPACIDADE = "A capacidade vai de 1 a 100.000 pessoas.";
+export const capacidadeValida = (n) => Number.isInteger(n) && n >= 1 && n <= CAPACIDADE_MAXIMA;
+
+// Salvar a edição derruba a aprovação do admin (ADR 0011, aprovacoes.py) quando o abrigo era sensível e deixa de ser,
+// ou muda de município: aí o Salvar pede confirmação, com a consequência escrita.
+export function precisaConfirmarAoSalvar(editar, A) {
+  if (!editar?.sensivel) return false;
+  if (!A.sensivel) return true;
+  return Boolean(A.lugar) && (A.lugar.municipio !== editar.municipio || A.lugar.uf !== editar.uf);
+}
+export const AVISO_APROVACAO = "Ao tirar Sensível (ou mudar de município), a aprovação do admin para este abrigo cai. Se ele continuar sensível, nenhum Regional vê os pedidos até o admin aprovar de novo.";
+
+// O abrigo como a tela de edição o carregou: vai junto no Salvar, e a API recusa (409) se ele mudou em outra tela.
+export function vistoAoAbrir(editar) {
+  return { nome: editar.nome, endereco: editar.endereco, lat: editar.lat, lon: editar.lon, capacidade: editar.capacidade,
+    tipo: editar.tipo, ativo: editar.ativo, sensivel: editar.sensivel, crises: editar.crises.map((c) => c.id).sort() };
+}
 
 // raiz: onde montar as etapas · msg: elemento .aviso · editar: abrigo vindo da API (ou null para criar) · painel: URL do painel
 export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
@@ -19,11 +40,18 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
         sensivel: editar.sensivel, crises: new Map(editar.crises.map((c) => [c.id, c])) }
     : { nome: "", tipo: "temporario", endereco: "", lat: null, lon: null, lugar: null, capacidade: 50, ativo: true,
         sensivel: false, crises: new Map() };
+  const antes = editar ? vistoAoAbrir(editar) : null;
+  const corpoDe = () => ({ nome: A.nome, endereco: A.endereco, lat: A.lat, lon: A.lon, capacidade: A.capacidade, tipo: A.tipo,
+    ativo: A.ativo, sensivel: A.sensivel, crises: [...A.crises.keys()] });
+  // Sair da tela com o rascunho mudado pergunta antes (o voltar do celular sairia sem aviso)
+  const inicial = JSON.stringify(corpoDe());
+  const soltarSaida = protegerSaida(() => JSON.stringify(corpoDe()) !== inicial);
 
   // ---------- 1. nome e tipo ----------
   const etapaNome = {
     nome: "Nome e tipo", pergunta: "Como o abrigo se chama?", ajuda: "O nome que as equipes e as famílias conhecem.",
     resumo: () => `${A.nome} · ${TIPO[A.tipo]}`,
+    valida: () => A.nome.trim().length >= 2,
     corpo(c, ok) {
       const pode = () => A.nome.trim().length >= 2;
       const b = continuar("Continuar", pode);
@@ -46,12 +74,18 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
   const etapaCapacidade = {
     nome: "Capacidade", pergunta: "Quantas pessoas cabem?", ajuda: "Quantas pessoas o abrigo consegue receber para dormir.",
     resumo: () => plural(A.capacidade, "pessoa", "pessoas"),
+    valida: () => capacidadeValida(A.capacidade),
     corpo(c, ok) {
-      const pode = () => Number.isInteger(A.capacidade) && A.capacidade > 0;
+      const pode = () => capacidadeValida(A.capacidade);
       const b = continuar("Continuar", pode);
-      const cap = el("input", { type: "number", min: "1", max: "100000", step: "1", inputmode: "numeric", value: String(A.capacidade),
-        oninput: (e) => { A.capacidade = Number(e.target.value); b.disabled = !pode(); } });
-      c.append(el("label", { class: "rotulo" }, ["Capacidade (pessoas)", cap]), linhaAcoes(b));
+      const dica = el("p", { class: "erro-campo", id: "dica-capacidade", "aria-live": "polite" });
+      const mostrar = () => { b.disabled = !pode(); dica.textContent = pode() ? "" : DICA_CAPACIDADE; };
+      // texto, e não number: "1.000" é mil (lerNumero), e o que não é inteiro de 1 a 100.000 diz por quê
+      const cap = el("input", { type: "text", inputmode: "numeric", autocomplete: "off", "aria-describedby": "dica-capacidade",
+        value: A.capacidade == null ? "" : String(A.capacidade),
+        oninput: (e) => { A.capacidade = lerNumero(e.target.value); mostrar(); } });
+      c.append(el("label", { class: "rotulo" }, ["Capacidade (pessoas)", cap]), dica, linhaAcoes(b));
+      mostrar();
       b.addEventListener("click", ok);
     },
   };
@@ -59,14 +93,15 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
   // ---------- 4. situação ----------
   const etapaSituacao = {
     nome: "Situação", pergunta: "Como está o abrigo agora?", ajuda: "Dá para mudar depois, a qualquer momento.",
-    resumo: () => [A.ativo ? "Ativo" : "Inativo", A.sensivel ? "sensível" : null].filter(Boolean).join(" · "),
+    resumo: () => [A.ativo ? "Ativo" : "Inativo", A.sensivel ? "sensível" : editar?.sensivel ? "deixa de ser sensível" : null]
+      .filter(Boolean).join(" · "),
     corpo(c, ok) {
       const ativo = el("input", { type: "checkbox", checked: A.ativo, onchange: (e) => { A.ativo = e.target.checked; } });
       const sensivel = el("input", { type: "checkbox", checked: A.sensivel, onchange: (e) => { A.sensivel = e.target.checked; } });
       const b = continuar();
       c.append(el("label", { class: "interruptor" }, [el("span", { texto: "Ativo, recebendo pessoas" }), ativo]),
         el("label", { class: "interruptor" }, [el("span", { texto: "Abrigo sensível" }), sensivel]),
-        el("p", { class: "dica", texto: "Sensível (abrigo de proteção, como de mulheres ou crianças): o local não deve ser divulgado e as pessoas daqui não aparecem na busca de outros abrigos." }),
+        el("p", { class: "dica", texto: "Sensível (abrigo de proteção, como de mulheres ou crianças): o local não deve ser divulgado e as pessoas daqui não aparecem na busca de outros abrigos. Os pedidos só chegam ao Regional depois que o admin aprova." }),
         linhaAcoes(b));
       b.addEventListener("click", ok);
     },
@@ -112,15 +147,34 @@ export function iniciarCadastro(raiz, { msg, editar = null, painel }) {
         ["Capacidade", plural(A.capacidade, "pessoa", "pessoas")], ["Situação", etapaSituacao.resumo()],
         ["Crises", A.crises.size ? [...A.crises.values()].map((x) => x.title).join(", ") : "Nenhuma"]]) dl.append(el("dt", { texto: k }), el("dd", { texto: v }));
       const rotuloBotao = editar ? "Salvar alterações" : "Criar abrigo";
+      const cancelar = el("a", { class: "texto-link pequeno", href: painel, texto: "Cancelar" });
+      // Grava e devolve o erro (ou nada, saindo da tela). Na edição, leva o abrigo como a tela o viu (antes).
+      const gravar = async () => {
+        const corpo = { ...corpoDe(), ...(antes && { antes }) };
+        const r = editar ? await acao("editar_abrigo", { p: { abrigo_id: editar.id }, corpo }) : await acao("criar_abrigo", { corpo });
+        if (!r.ok) return r.erro;
+        avisar(msg, "");
+        soltarSaida();
+        location.href = `${painel}?abrigo=${r.dados.id}&${editar ? "salvo" : "criado"}=1`;
+        return null;
+      };
+      if (editar && precisaConfirmarAoSalvar(editar, A)) {
+        const { botao, caixa } = comConfirmacao({ rotulo: rotuloBotao, aviso: AVISO_APROVACAO, confirmar: "Salvar mesmo assim",
+          fazendo: "Salvando…", fazer: gravar, desistir: "Voltar",
+          classes: { abrir: "pilula", confirmar: "pilula", cancelar: "texto-link pequeno" } });
+        c.append(dl, linhaAcoes(botao, cancelar), caixa);
+        return;
+      }
       const b = continuar(rotuloBotao);
-      c.append(dl, linhaAcoes(b, el("a", { class: "texto-link pequeno", href: painel, texto: "Cancelar" })));
+      const acoes = linhaAcoes(b, cancelar);
+      c.append(dl, acoes);
       b.addEventListener("click", async () => {
         b.disabled = true; b.textContent = editar ? "Salvando…" : "Criando…";
-        const corpo = { nome: A.nome, endereco: A.endereco, lat: A.lat, lon: A.lon, capacidade: A.capacidade, tipo: A.tipo,
-          ativo: A.ativo, sensivel: A.sensivel, crises: [...A.crises.keys()] };
-        const r = editar ? await acao("editar_abrigo", { p: { abrigo_id: editar.id }, corpo }) : await acao("criar_abrigo", { corpo });
-        if (!r.ok) { avisar(msg, r.erro); b.disabled = false; b.textContent = rotuloBotao; return; }
-        location.href = `${painel}?abrigo=${r.dados.id}&${editar ? "salvo" : "criado"}=1`;
+        erroPerto(acoes, "");
+        const erro = await gravar();
+        if (!erro) return;
+        erroPerto(acoes, erro);  // junto do botão: no celular, o topo da página fica fora da vista
+        b.disabled = false; b.textContent = rotuloBotao; b.focus();
       });
     },
   };

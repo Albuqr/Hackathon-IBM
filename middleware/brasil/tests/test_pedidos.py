@@ -420,7 +420,8 @@ def test_receber_duas_vezes_409_e_o_estoque_so_muda_uma_vez(cena):
     c = cena
     pid = a_caminho_para_o_destino(c)
     assert receber(c, c.gb, c.b, pid).status_code == 200
-    assert receber(c, c.gb, c.b, pid).status_code == 409
+    r = receber(c, c.gb, c.b, pid)
+    assert (r.status_code, r.json()) == (409, {"detail": "Este pedido já foi recebido."})
     assert estoque(c, c.gb, c.b)["Água"] == ("ok", None)
 
 
@@ -780,9 +781,11 @@ AUSENTE = "<sem item_agora na resposta>"
 
 
 def item_agora(r):
-    """O `item_agora` da resposta de receber: {"status", "quantidade"}, ou None quando o item saiu da lista."""
+    """O `item_agora` da resposta de receber, só {"status", "quantidade"}, ou None quando o item saiu da lista. A hora
+    (atualizado_em) tem o teste dela."""
     assert r.status_code == 200, r.text
-    return r.json().get("item_agora", AUSENTE)
+    x = r.json().get("item_agora", AUSENTE)
+    return {k: x[k] for k in ("status", "quantidade")} if isinstance(x, dict) else x
 
 
 def receber_a_caminho(c, nome_busca="agua"):
@@ -797,7 +800,7 @@ def test_receber_devolve_so_o_pedido_recebido_e_o_item_agora(cena):
     assert r.status_code == 200
     assert set(r.json()) == {"pedido", "item_agora"}
     assert r.json()["pedido"].get("estado") == "recebido"
-    assert set(r.json()["item_agora"]) == {"status", "quantidade"}
+    assert set(r.json()["item_agora"]) == {"status", "quantidade", "atualizado_em"}
 
 
 @pytest.mark.parametrize("status", ["urgente", "precisa"])
@@ -947,3 +950,74 @@ def test_pedido_aberto_ou_escalado_tem_fonte_nula_na_lista_do_regional(cena):
     aberto = pedido(c, c.gb, c.b, "agua", "aberto")["id"]
     assert fonte_do_regional(c, c.reg, aberto) is None
     assert fonte_do_regional(c, c.reg, escalado) is None
+
+
+# ── 20. o Salvar de uma tela velha não grava por cima do envio, do cancelamento ou da chegada (X1-1, G1-9) ────
+def linha_do_estoque(c, gestor, aid, nome) -> dict:
+    """A linha do item como a tela do estoque a recebe (com o atualizado_em)."""
+    r = c.cli.get(f"/brasil/abrigos/{aid}/estoque", headers=como(gestor))
+    assert r.status_code == 200, r.text
+    return next(x for x in r.json() if x["nome"] == nome)
+
+
+def salvar(c, gestor, aid, nome_busca, status, quantidade, **antes):
+    """O Salvar da tela do estoque; `antes=...` é o atualizado_em que a tela viu (sem ele, como as telas antigas)."""
+    return c.cli.put(f"/brasil/abrigos/{aid}/estoque/{item(c, nome_busca)}",
+                     json={"status": status, "quantidade": quantidade, **antes}, headers=como(gestor))
+
+
+def test_salvar_com_versao_velha_depois_do_envio_da_409_e_a_origem_continua_com_a_sobra_menor(cena):
+    c = cena
+    marcar(c, c.ga, c.a, "colchoes", "sobrando", 10)
+    velho = linha_do_estoque(c, c.ga, c.a, "Colchões")["atualizado_em"]
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 5)
+    assert enviar(c, c.reg, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"], 5, de_abrigo(c.a)).status_code == 200
+    assert estoque(c, c.ga, c.a)["Colchões"] == ("sobrando", 5)
+    r = salvar(c, c.ga, c.a, "colchoes", "sobrando", 10, antes=velho)
+    assert (r.status_code, r.json()) == (409, {"detail": "Este item mudou em outra tela."})
+    assert estoque(c, c.ga, c.a)["Colchões"] == ("sobrando", 5)
+    # com o que a tela vê agora, grava
+    atual = linha_do_estoque(c, c.ga, c.a, "Colchões")["atualizado_em"]
+    assert atual != velho
+    r = salvar(c, c.ga, c.a, "colchoes", "sobrando", 4, antes=atual)
+    assert r.status_code == 200, r.text
+    assert estoque(c, c.ga, c.a)["Colchões"] == ("sobrando", 4)
+    # sem o campo antes, como hoje: grava sem conferir
+    assert salvar(c, c.ga, c.a, "colchoes", "sobrando", 10).status_code == 200
+    assert estoque(c, c.ga, c.a)["Colchões"] == ("sobrando", 10)
+
+
+def test_salvar_item_que_nao_estava_na_lista_com_antes_null(cena):
+    """antes null = a tela não tinha o item na lista: grava; se outra tela pôs o item nesse meio-tempo, 409."""
+    c = cena
+    assert salvar(c, c.ga, c.a, "colchoes", "sobrando", 10, antes=None).status_code == 200
+    r = salvar(c, c.ga, c.a, "colchoes", "ok", 3, antes=None)
+    assert r.status_code == 409
+    assert estoque(c, c.ga, c.a)["Colchões"] == ("sobrando", 10)
+
+
+def test_salvar_com_versao_velha_depois_da_chegada_da_409_e_nenhum_pedido_reabre(cena):
+    c = cena
+    marcar(c, c.gb, c.b, "colchoes", "urgente", 5)
+    velho = linha_do_estoque(c, c.gb, c.b, "Colchões")["atualizado_em"]
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "colchoes", "aberto")["id"], 5, DOADOR)
+    assert receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "colchoes", "a_caminho")["id"]).status_code == 200
+    r = salvar(c, c.gb, c.b, "colchoes", "urgente", 5, antes=velho)
+    assert r.status_code == 409
+    assert estoque(c, c.gb, c.b)["Colchões"] == ("ok", None)
+    assert fila(c, c.gb, c.b, "colchoes") == [("recebido", 5)]
+
+
+def test_item_agora_traz_atualizado_em_e_salvar_com_ele_da_200(cena):
+    """G1-9: a hora da chegada volta com o item; a tela que tocou Chegou salva depois sem um 409 falso."""
+    c = cena
+    marcar(c, c.gb, c.b, "agua", "urgente", 300)
+    enviar(c, c.reg, pedido(c, c.gb, c.b, "agua", "aberto")["id"], 200, DOADOR)
+    r = receber(c, c.gb, c.b, pedido(c, c.gb, c.b, "agua", "a_caminho")["id"])
+    assert r.status_code == 200, r.text
+    agora = r.json()["item_agora"]
+    assert agora["atualizado_em"] == linha_do_estoque(c, c.gb, c.b, "Água")["atualizado_em"]
+    assert (agora["status"], agora["quantidade"]) == ("urgente", 100)
+    s = salvar(c, c.gb, c.b, "agua", "urgente", 80, antes=agora["atualizado_em"])
+    assert s.status_code == 200, s.text
+    assert estoque(c, c.gb, c.b)["Água"] == ("urgente", 80)

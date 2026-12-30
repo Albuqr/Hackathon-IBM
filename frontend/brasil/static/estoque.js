@@ -5,7 +5,7 @@
 // Embaixo, a lista do abrigo por grupo. Leve para sinal fraco: uma chamada pequena por pausa na digitação.
 // "A caminho" (ADR 0012): o que o Regional mandou, com "Chegou"; a chegada muda a linha do item na hora.
 // O centro de distribuição usa esta mesma tela, e os dois mostram "O que saiu" (ADR 0013).
-import { el, acao, avisar, toast, data, comUnidade, seloEstado, NOME_STATUS } from "./cliente.js";
+import { el, acao, avisar, toast, data, comUnidade, seloEstado, NOME_STATUS, lerNumero, erroPerto, comConfirmacao } from "./cliente.js";
 import { PRIORIDADE, textoPedido, avisoChegada, avisoPedidosIndisponiveis, avisoJaRecebido, textoSaida,
   avisoSaidasIndisponiveis } from "./pedidos.js";
 
@@ -33,6 +33,34 @@ export function sinalDuplicado(q, { itens = [], exato = null, possiveis_duplicad
   }
   return { duplicados: dup.filter((d) => !itens.some((i) => i.id === d.id)), criar: texto.length >= 2 };
 }
+
+// O campo de quantidade, lido em português ("1.000" é mil, "2,5" dois e meio): { quantidade, dica }. Vazio é null, sem
+// dica; a dica diz por que o Salvar não liga. Profissionais e veículos (so_necessidade) só em números inteiros.
+export const QUANTIDADE_MAXIMA = 1_000_000_000;
+export const DICA_NUMERO = "Use só números; vírgula para decimais.";
+export const DICA_FAIXA = "A quantidade precisa ficar entre 0 e 1 bilhão.";
+export const DICA_INTEIRO = "Profissionais e veículos se contam em números inteiros.";
+export function lerQuantidade(texto, soNecessidade = false) {
+  if (String(texto ?? "").trim() === "") return { quantidade: null, dica: null };
+  const n = lerNumero(texto);
+  if (n == null) return { quantidade: null, dica: DICA_NUMERO };
+  if (n < 0 || n > QUANTIDADE_MAXIMA) return { quantidade: n, dica: DICA_FAIXA };
+  if (soNecessidade && !Number.isInteger(n)) return { quantidade: n, dica: DICA_INTEIRO };
+  return { quantidade: n, dica: null };
+}
+// O número no campo, com vírgula: lerQuantidade lê de volta o mesmo valor.
+export const paraCampo = (n) => (n == null ? "" : String(n).replace(".", ","));
+
+// O pedido ao Regional que "Tirar da lista" fecha (ADR 0012): Urgente/Precisa com quantidade, menos o que já está a
+// caminho. A página só traz os a caminho; o aberto é a diferença. null quando não há pedido aberto.
+export function pedidoQueFecha(x, aCaminho) {
+  if (!x || !PRIORIDADE.includes(x.status) || x.quantidade == null) return null;
+  const vindo = (aCaminho || []).filter((p) => p.item_id === x.id).reduce((soma, p) => soma + Number(p.quantidade), 0);
+  return x.quantidade - vindo > 0 ? { quantidade: x.quantidade - vindo } : null;
+}
+export const textoConfirmarTirar = (item, pedido) =>
+  `Tirar ${item.nome} da lista? O pedido de ${comUnidade(pedido.quantidade, item.unidade)} ao Regional será fechado.`;
+export const mudouEmOutraTela = (item) => `${item.nome} mudou em outra tela. Confira e salve de novo.`;
 
 // centro: true quando o lugar é um centro de distribuição.
 export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, saidas, centro = false }) {
@@ -108,7 +136,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     chegou.addEventListener("click", async () => {
       chegou.disabled = true; chegou.textContent = "Registrando…"; erro.textContent = "";
       const r = await acao("pedido_receber", { p: { abrigo_id: abrigo.id, pedido_id: p.id } });
-      if (r.status === 409) { await jaRecebido(p); return; }
+      if (r.status === 409) { await jaRecebido(p, r.erro); return; }
       if (!r.ok) {
         erro.textContent = r.erro; chegou.disabled = false; chegou.textContent = "Chegou";
         chegou.focus(); erro.scrollIntoView({ block: "nearest" });
@@ -128,11 +156,12 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   };
   // 409: outra tela já recebeu o pedido (e mudou o estoque). Tira a linha, traz o estoque de novo e põe o aviso no
   // topo de "A caminho" (ou acima de "Precisa agora", se não sobrou nenhum), com o foco nele; o próximo desenho o tira.
-  async function jaRecebido(p) {
+  // A frase da API diz se o pedido foi recebido ou se o envio foi cancelado pela região.
+  async function jaRecebido(p, erro) {
     S.pedidos = S.pedidos.filter((x) => x.id !== p.id);
     await recarregarEstoque();
     renderTudo();
-    const aviso = el("p", { class: "aviso info", tabindex: "-1", texto: avisoJaRecebido(p) });
+    const aviso = el("p", { class: "aviso info", tabindex: "-1", texto: avisoJaRecebido(p, erro) });
     if (aCaminho.hidden) agora.prepend(aviso); else aCaminho.firstChild.after(aviso);
     aviso.focus();
   }
@@ -197,37 +226,84 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     busca.value = ""; sugestoes.replaceChildren();
     busca.focus();
   }
+  // No editor: Enter num campo salva (ou cria), se o botão deixa; Esc fecha e devolve o foco a quem abriu o item.
+  let abriuOEditor = null;
+  editor.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing) return;  // o Esc da confirmação já fechou a caixa dela
+    if (e.key === "Escape") {
+      e.preventDefault();
+      const volta = abriuOEditor;
+      fechar();
+      if (volta?.isConnected && !editor.contains?.(volta)) volta.focus();
+      return;
+    }
+    if (e.key !== "Enter" || e.target?.tagName !== "INPUT") return;
+    const b = editor.querySelector("button[data-principal]");
+    if (b && !b.disabled) { e.preventDefault(); b.click(); }
+  });
+  // 409 no Salvar: o item mudou (um envio, um cancelamento, uma chegada ou outra tela). Traz o estoque de novo e reabre
+  // o item com o valor de agora.
+  async function mudou(item) {
+    await recarregarEstoque();
+    renderTudo();
+    abrirItem(daLista(item.id) || item, mudouEmOutraTela(item));
+  }
 
   // ---------- status e quantidade de um item ----------
   function abrirItem(item, nota = null) {
     const atual = daLista(item.id);
     const pedidoSo = Boolean(item.so_necessidade);
     const opcoes = pedidoSo ? PRIORIDADE : ORDEM;
-    const E = { status: atual && opcoes.includes(atual.status) ? atual.status : null, quantidade: atual?.quantidade ?? null };
+    const E = { status: atual && opcoes.includes(atual.status) ? atual.status : null,
+      ...lerQuantidade(paraCampo(atual?.quantidade ?? null), pedidoSo) };
+    if (!editor.contains?.(document.activeElement)) abriuOEditor = document.activeElement;
     sugestoes.replaceChildren();
-    const salvar = el("button", { type: "button", class: "botao botao-primario", texto: "Salvar" });
-    const pode = () => Boolean(E.status) && (!pedidoSo || (E.quantidade != null && E.quantidade > 0));
+    const salvar = el("button", { type: "button", class: "botao botao-primario", texto: "Salvar", "data-principal": true });
+    const pode = () => Boolean(E.status) && !E.dica && (!pedidoSo || (E.quantidade != null && E.quantidade > 0));
     const chips = el("div", { class: "segmentado", role: "group", "aria-label": "Status" },
       opcoes.map((s) => el("button", { type: "button", "aria-pressed": String(E.status === s), "data-status": s, texto: NOME_STATUS[s],
-        onclick: () => { E.status = s; for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.status === s)); salvar.disabled = !pode(); } })));
-    const qtd = el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: E.quantidade == null ? "" : String(E.quantidade),
-      oninput: (e) => { const v = e.target.value.trim(); E.quantidade = v === "" ? null : Number(v); salvar.disabled = !pode(); } });
+        onclick: () => { E.status = s; for (const b of chips.children) b.setAttribute("aria-pressed", String(b.getAttribute("data-status") === s)); salvar.disabled = !pode(); } })));
+    const dica = el("p", { class: "erro-campo", id: "dica-quantidade", "aria-live": "polite", texto: E.dica || "" });
+    // texto, e não number: "1.000" é mil; o que não dá para ler, ou passa dos limites da API, diz por quê
+    const qtd = el("input", { type: "text", inputmode: pedidoSo ? "numeric" : "decimal", enterkeyhint: "done", autocomplete: "off",
+      value: paraCampo(E.quantidade),
+      oninput: (e) => { Object.assign(E, lerQuantidade(e.target.value, pedidoSo)); dica.textContent = E.dica || ""; salvar.disabled = !pode(); } });
     salvar.disabled = !pode();
+    let acoes = null;  // a linha dos botões: o erro de Salvar e de Tirar aparece logo abaixo dela
     salvar.addEventListener("click", async () => {
-      salvar.disabled = true; salvar.textContent = "Salvando…";
-      const r = await acao("atualizar_estoque", { p: { abrigo_id: abrigo.id, item_id: item.id }, corpo: { status: E.status, quantidade: E.quantidade } });
-      if (!r.ok) { avisar(msg, r.erro); salvar.disabled = false; salvar.textContent = "Salvar"; return; }
+      salvar.disabled = true; salvar.textContent = "Salvando…"; erroPerto(acoes, "");
+      // antes: o atualizado_em que a tela viu (null = fora da lista); se o item mudou desde então, a API dá 409
+      const r = await acao("atualizar_estoque", { p: { abrigo_id: abrigo.id, item_id: item.id },
+        corpo: { status: E.status, quantidade: E.quantidade, antes: atual?.atualizado_em ?? null } });
+      if (r.status === 409) { await mudou(item); return; }
+      if (!r.ok) { erroPerto(acoes, r.erro); salvar.disabled = false; salvar.textContent = "Salvar"; salvar.focus(); return; }
       avisar(msg, "");
       S.estoque = [...S.estoque.filter((x) => x.id !== item.id), r.dados];
       renderTudo(); fechar(); toast(`${item.nome}: ${NOME_STATUS[r.dados.status]}`);
     });
-    const tirar = atual ? el("button", { type: "button", class: "texto-link perigo pequeno", texto: "Tirar da lista", onclick: async (e) => {
-      e.currentTarget.disabled = true;
+    // Tirar da lista: devolve o erro, ou nada quando tirou.
+    const tirarDaLista = async () => {
       const r = await acao("remover_estoque", { p: { abrigo_id: abrigo.id, item_id: item.id } });
-      if (!r.ok) { avisar(msg, r.erro); e.currentTarget.disabled = false; return; }
+      if (!r.ok) return r.erro;
       S.estoque = S.estoque.filter((x) => x.id !== item.id);
       renderTudo(); fechar(); toast(`${item.nome} saiu da lista`);
-    } }) : null;
+      return null;
+    };
+    const fecha = pedidoQueFecha(atual, S.pedidos);
+    let tirar = null, caixaTirar = null;
+    if (atual && fecha) {  // com pedido ao Regional, um segundo toque: o pedido fecha junto
+      ({ botao: tirar, caixa: caixaTirar } = comConfirmacao({ rotulo: "Tirar da lista", aviso: textoConfirmarTirar(item, fecha),
+        confirmar: "Tirar e fechar o pedido", desistir: "Voltar", fazendo: "Tirando…", fazer: tirarDaLista,
+        classes: { abrir: "texto-link perigo pequeno", confirmar: "botao botao-primario", cancelar: "botao botao-neutro" } }));
+    } else if (atual) {
+      tirar = el("button", { type: "button", class: "texto-link perigo pequeno", texto: "Tirar da lista", onclick: async (e) => {
+        const b = e.currentTarget;  // depois do await, e.currentTarget é null
+        b.disabled = true; erroPerto(acoes, "");
+        const erro = await tirarDaLista();
+        if (erro) { erroPerto(acoes, erro); b.disabled = false; b.focus(); }
+      } });
+    }
+    acoes = linhaAcoes(salvar, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar }), tirar);
     editor.replaceChildren(...[
       el("div", { class: "editor-topo" }, [el("h3", { texto: item.nome }), el("span", { class: "item-meta", texto: item.grupo_nome || nomeGrupo(item.grupo) })]),
       nota ? el("p", { class: "dica", id: "nota-item", texto: nota }) : null,
@@ -235,11 +311,12 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       pedidoSo ? el("p", { class: "dica", texto: NOTA_PEDIDO }) : null,
       el("label", { class: "rotulo" }, [pedidoSo ? "Quantos precisa" : "Quantidade aproximada",
         el("div", { class: "com-unidade" }, [qtd, el("span", { texto: item.unidade })])]),
-      linhaAcoes(salvar, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar }), tirar),
+      dica, acoes, caixaTirar,
     ].filter(Boolean));
     editor.hidden = false;
+    qtd.setAttribute("aria-describedby", nota ? "nota-item dica-quantidade" : "dica-quantidade");
     const foco = E.status ? qtd : chips.firstChild;
-    if (nota) foco.setAttribute("aria-describedby", "nota-item");  // o leitor de tela lê a nota junto com o campo
+    if (nota && foco !== qtd) foco.setAttribute("aria-describedby", "nota-item");  // o leitor de tela lê a nota junto com o campo
     foco.focus();
   }
 
@@ -247,11 +324,12 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
   function abrirNovo(nome, dup) {
     const N = { nome, grupo: null, unidade: "", veiculo: false };
     let unidadeMexida = false;
+    if (!editor.contains?.(document.activeElement)) abriuOEditor = document.activeElement;
     sugestoes.replaceChildren();
-    const criar = el("button", { type: "button", class: "botao botao-primario", texto: "Criar item" });
+    const criar = el("button", { type: "button", class: "botao botao-primario", texto: "Criar item", "data-principal": true });
     const pode = () => N.nome.trim().length >= 2 && Boolean(N.grupo) && N.unidade.trim().length >= 1;
-    const campoNome = el("input", { value: nome, maxlength: "80", autocomplete: "off", oninput: (e) => { N.nome = e.target.value; criar.disabled = !pode(); } });
-    const unidade = el("input", { maxlength: "30", autocomplete: "off", placeholder: "ex.: litros, unidades, pessoas",
+    const campoNome = el("input", { value: nome, maxlength: "80", autocomplete: "off", enterkeyhint: "done", oninput: (e) => { N.nome = e.target.value; criar.disabled = !pode(); } });
+    const unidade = el("input", { maxlength: "30", autocomplete: "off", enterkeyhint: "done", placeholder: "ex.: litros, unidades, pessoas",
       oninput: (e) => { N.unidade = e.target.value; unidadeMexida = true; criar.disabled = !pode(); } });
     const veiculo = el("input", { type: "checkbox", onchange: (e) => { N.veiculo = e.target.checked; padraoUnidade(); } });
     const caixaVeiculo = el("label", { class: "interruptor", hidden: true }, [el("span", { texto: "É veículo?" }), veiculo]);
@@ -264,13 +342,14 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
     }
     const grupo = el("div", { class: "segmentado", role: "group", "aria-label": "Grupo" },
       grupos.map((g) => el("button", { type: "button", "aria-pressed": "false", "data-grupo": g.id, texto: g.nome,
-        onclick: () => { N.grupo = g.id; for (const b of grupo.children) b.setAttribute("aria-pressed", String(b.dataset.grupo === g.id)); padraoUnidade(); } })));
+        onclick: () => { N.grupo = g.id; for (const b of grupo.children) b.setAttribute("aria-pressed", String(b.getAttribute("data-grupo") === g.id)); padraoUnidade(); } })));
     criar.disabled = true;
+    const acoes = linhaAcoes(criar, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar }));
     criar.addEventListener("click", async () => {
-      criar.disabled = true; criar.textContent = "Criando…";
+      criar.disabled = true; criar.textContent = "Criando…"; erroPerto(acoes, "");
       const r = await acao("criar_item", { corpo: { nome: N.nome.trim(), grupo: N.grupo, unidade: N.unidade.trim(),
         so_necessidade: N.grupo === "energia_mobilidade" ? N.veiculo : null } });
-      if (!r.ok) { avisar(msg, r.erro); criar.disabled = false; criar.textContent = "Criar item"; return; }
+      if (!r.ok) { erroPerto(acoes, r.erro); criar.disabled = false; criar.textContent = "Criar item"; criar.focus(); return; }
       avisar(msg, "");
       const { item, existente, possiveis_duplicados: parecidos } = r.dados;
       const nota = existente ? `“${item.nome}” já existia na lista; usando esse.`
@@ -285,7 +364,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
       el("div", { class: "rotulo" }, ["Grupo", grupo]),
       caixaVeiculo, notaPedido,
       el("label", { class: "rotulo" }, ["Unidade", unidade]),
-      linhaAcoes(criar, el("button", { type: "button", class: "texto-link pequeno", texto: "Cancelar", onclick: fechar })),
+      acoes,
     ].filter(Boolean));
     editor.hidden = false;
     grupo.firstChild?.focus();

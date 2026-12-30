@@ -137,6 +137,13 @@ test("aviso do 409 do Regional sem frase da API não deixa espaço sobrando", ()
 
 test("aviso do abrigo quando outra tela já recebeu o pedido diz o item", () => {
   assert.equal(avisoJaRecebido(pedido({ item_nome: "Cobertores" })), "Cobertores: esse pedido já foi recebido em outra tela.");
+  assert.equal(avisoJaRecebido(pedido({ item_nome: "Cobertores" }), ""), "Cobertores: esse pedido já foi recebido em outra tela.");
+});
+
+test("409 no Chegou: o aviso usa a frase da API (recebido ou cancelado pela região)", () => {
+  assert.equal(avisoJaRecebido(pedido({ item_nome: "Colchões" }), "Este envio foi cancelado pela região; o que falta voltou a ser pedido."),
+    "Colchões: Este envio foi cancelado pela região; o que falta voltou a ser pedido.");
+  assert.equal(avisoJaRecebido(pedido({ item_nome: "Colchões" }), "Este pedido já foi recebido."), "Colchões: Este pedido já foi recebido.");
 });
 
 test("Mandar acima do limite diz o máximo, com a unidade, e aponta a quantidade", () => {

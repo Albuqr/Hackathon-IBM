@@ -1,5 +1,5 @@
 // Dash Brasil — criar e editar um centro de distribuição (ADR 0013), em etapas curtas: nome, local e situação.
-import { el, acao } from "./cliente.js";
+import { el, acao, protegerSaida } from "./cliente.js";
 import { checklist, continuar } from "./etapas.js";
 import { criarEtapaLocal, lugarTexto } from "./local.js";
 
@@ -11,10 +11,15 @@ export function iniciarCentro(raiz, { editar = null, volta }) {
     ? { nome: editar.nome, endereco: editar.endereco || "", lat: editar.lat, lon: editar.lon,
         lugar: { municipio: editar.municipio, uf: editar.uf }, ativo: editar.ativo }
     : { nome: "", endereco: "", lat: null, lon: null, lugar: null, ativo: true };
+  const corpoDe = () => ({ nome: C.nome, endereco: C.endereco, lat: C.lat, lon: C.lon, ativo: C.ativo });
+  // Sair da tela com o rascunho mudado pergunta antes (o voltar do celular sairia sem aviso)
+  const inicial = JSON.stringify(corpoDe());
+  const soltarSaida = protegerSaida(() => JSON.stringify(corpoDe()) !== inicial);
 
   const etapaNome = {
     nome: "Nome", pergunta: "Como o centro se chama?", ajuda: "O nome aparece para os abrigos que recebem daqui.",
     resumo: () => C.nome,
+    valida: () => C.nome.trim().length >= 2,
     corpo(c, ok) {
       const pode = () => C.nome.trim().length >= 2;
       const b = continuar("Continuar", pode);
@@ -51,9 +56,10 @@ export function iniciarCentro(raiz, { editar = null, volta }) {
       c.append(dl, erro, linhaAcoes(b, el("a", { class: "texto-link pequeno", href: volta, texto: "Cancelar" })));
       b.addEventListener("click", async () => {
         b.disabled = true; b.textContent = editar ? "Salvando…" : "Criando…"; erro.textContent = "";
-        const corpo = { nome: C.nome, endereco: C.endereco, lat: C.lat, lon: C.lon, ativo: C.ativo };
+        const corpo = corpoDe();
         const r = editar ? await acao("editar_centro", { p: { centro_id: editar.id }, corpo }) : await acao("criar_centro", { corpo });
         if (!r.ok) { erro.textContent = r.erro; b.disabled = false; b.textContent = rotulo; b.focus(); return; }
+        soltarSaida();
         location.href = `${volta}?centro=${editar ? "salvo" : "criado"}`;
       });
     },

@@ -38,6 +38,11 @@ SQL_PEDIDO = "SELECT id, abrigo_id, item_id, quantidade, estado FROM pedidos WHE
 SQL_ABERTO = "SELECT id FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado IN ('aberto','escalado')"
 SQL_A_CAMINHO = "SELECT COALESCE(SUM(quantidade), 0) FROM pedidos WHERE abrigo_id=? AND item_id=? AND estado='a_caminho'"
 SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
+# o item como ficou depois da chegada, com a hora: a tela guarda o atualizado_em para o Salvar seguinte conferir (G1-9)
+SQL_ITEM_AGORA = "SELECT status, quantidade, atualizado_em FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
+SQL_ATUALIZADO = "SELECT atualizado_em FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
+SEM_CONFERIR = object()  # gravar sem conferir o que a tela viu (a semente e as telas antigas)
+ITEM_MUDOU = "Este item mudou em outra tela."
 SQL_TIRAR = "DELETE FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
 SQL_SO_NECESSIDADE = "SELECT so_necessidade FROM itens WHERE id=?"
 SQL_ORIGEM = "SELECT p.fonte_abrigo_id AS id, l.centro FROM pedidos p JOIN vista_lugares l ON l.id = p.fonte_abrigo_id WHERE p.id=?"
@@ -140,10 +145,16 @@ def _mover(conn, abrigo_id: int, item_id: int, status: str, quantidade: float, e
     _escrever(conn, abrigo_id, item_id, status, quantidade)
 
 
-def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
+def gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None, antes=SEM_CONFERIR):
     """O gestor marca o item; grava como ele digitou (o estoque já validou). Abre a transação (BEGIN IMMEDIATE);
-    quem chama dá o commit."""
+    quem chama dá o commit. `antes`: o atualizado_em que a tela viu (None = o item não estava na lista). Se o item mudou
+    desde então (um envio, um cancelamento, uma chegada ou outra tela), 409 sem gravar: o valor velho não volta por
+    cima do movimento (X1-1)."""
     conn.execute("BEGIN IMMEDIATE")
+    if antes is not SEM_CONFERIR:
+        linha = conn.execute(SQL_ATUALIZADO, (abrigo_id, item_id)).fetchone()
+        if (linha["atualizado_em"] if linha else None) != antes:
+            raise HTTPException(409, ITEM_MUDOU)
     _escrever(conn, abrigo_id, item_id, status, quantidade)
     _sincronizar(conn, abrigo_id, item_id)
 
@@ -331,7 +342,8 @@ def cancelar(conn, pedido_id: int, d: Cancelamento, u: dict) -> dict:
 
 def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
     """O gestor do destino confirma a chegada: o pedido a caminho vira recebido e o estoque do destino muda.
-    Devolve o pedido e o item como ficou (`item_agora`, lido na mesma transação; None quando saiu da lista)."""
+    Devolve o pedido e o item como ficou (`item_agora`: status, quantidade e atualizado_em, lidos na mesma transação;
+    None quando saiu da lista). Pedido que já não está a caminho: 409 dizendo se foi recebido ou cancelado."""
     conn.execute("BEGIN IMMEDIATE")
     lugar = lugar_do_gestor(conn, abrigo_id, u)
     p = conn.execute(SQL_PEDIDO, (pedido_id,)).fetchone()
@@ -339,10 +351,12 @@ def receber(conn, abrigo_id: int, pedido_id: int, u: dict) -> dict:
         raise HTTPException(404, NAO_ENCONTRADO)
     cur = conn.execute("UPDATE pedidos SET estado='recebido', recebido_em=? WHERE id=? AND estado='a_caminho'",
                        (_agora(), pedido_id))
-    if cur.rowcount != 1:
-        raise HTTPException(409, "Só um pedido a caminho pode ser recebido")
+    if cur.rowcount != 1:  # o estado foi lido nesta mesma transação
+        raise HTTPException(409, {"recebido": "Este pedido já foi recebido.",
+                                  "cancelado": "Este envio foi cancelado pela região; o que falta voltou a ser pedido."}
+                            .get(p["estado"], "Só um pedido a caminho pode ser recebido"))
     _receber_no_destino(conn, abrigo_id, p["item_id"], p["quantidade"], bool(lugar["centro"]))
-    item = conn.execute(SQL_SITUACAO, (abrigo_id, p["item_id"])).fetchone()
+    item = conn.execute(SQL_ITEM_AGORA, (abrigo_id, p["item_id"])).fetchone()
     conn.commit()
     return {"pedido": _para_gestor(_um(conn, pedido_id)), "item_agora": dict(item) if item else None}
 
