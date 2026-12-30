@@ -1,4 +1,5 @@
 {% extends "brasil/base.html" %}
+{% from "brasil/_icones.html" import icone %}
 {% block titulo %}{{ c.title }} · Crisis Monitor Brasil{% endblock %}
 {% block principal %}
 <div class="rolagem"><div class="pagina larga">
@@ -6,7 +7,7 @@
     <a class="voltar" href="{{ url_for('brasil.ong') }}">‹ Painel</a>
     <h1 id="titulo">{{ c.title }}</h1>
     <p>{{ c.crisis_title }}{{ ' · ' ~ c.crisis_uf if c.crisis_uf else '' }} · severidade {{ c.crisis_severity|round|int if c.crisis_severity else '–' }} ·
-      <span class="selo {{ c.status }}">{{ 'ativa' if c.status == 'active' else 'encerrada' }}</span></p>
+      {{ icone("ok", "Campanha ativa") if c.status == "active" else icone("encerrado", "Campanha encerrada") }}</p>
   </div>
   <p class="aviso" id="msg" role="alert" hidden></p>
   <div class="painel-campanha">

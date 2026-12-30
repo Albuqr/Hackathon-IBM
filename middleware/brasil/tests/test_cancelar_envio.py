@@ -182,12 +182,12 @@ def test_cancelar_refaz_o_destino_pelo_que_ele_precisa_agora(cena, depois, esper
 # (como o item está na origem depois do envio, o que o gestor da origem fez, o que fica, os pedidos que a origem tem)
 LINHAS = [
     pytest.param(("sobrando", 100), ("sobrando", 300), [], id="sobrando-N"),
-    pytest.param(("ok", None), ("sobrando", 200), [], id="ok-sem-quantidade-o-que-fica-quando-levou-tudo"),
+    pytest.param(("ok", None), ("ok", 200), [], id="ok-marcado-pelo-gestor-fica"),
     pytest.param(None, ("sobrando", 200), [], id="fora-da-lista"),
-    pytest.param(("sobrando", None), ("sobrando", None), [], id="sobrando-sem-quantidade"),
-    pytest.param(("urgente", 500), ("urgente", 300), [("aberto", 300)], id="urgente-N-maior-que-X"),
-    pytest.param(("urgente", 200), ("ok", None), [], id="urgente-N-igual-a-X"),
-    pytest.param(("precisa", 150), ("sobrando", 50), [], id="precisa-N-menor-que-X-o-excedente-vira-sobrando"),
+    pytest.param(("sobrando", None), ("sobrando", 200), [], id="sobrando-sem-quantidade"),
+    pytest.param(("urgente", 500), ("urgente", 500), [("aberto", 500)], id="urgente-N-maior-que-X-o-pedido-so-cai-na-chegada"),
+    pytest.param(("urgente", 200), ("urgente", 200), [("aberto", 200)], id="urgente-N-igual-a-X"),
+    pytest.param(("precisa", 150), ("precisa", 150), [("aberto", 150)], id="precisa-N-menor-que-X"),
     pytest.param(("urgente", None), ("urgente", None), [], id="urgente-sem-quantidade"),
     pytest.param(("precisa", None), ("precisa", None), [], id="precisa-sem-quantidade"),
 ]
@@ -204,18 +204,30 @@ def test_cancelar_devolve_ao_abrigo_de_origem_pela_tabela_do_contrato(cena, agor
     assert abertos(c, c.ga, c.a) == pedidos_da_origem
 
 
-def test_cancelar_devolve_ao_centro_de_origem_ok_com_quantidade_como_sobrando(cena):
+@pytest.mark.parametrize("nome_busca,nome", [("agua", "Água"), ("roupas", "Roupas")])
+def test_origem_que_mandou_tudo_e_nao_marcou_nada_volta_como_sobrando(cena, nome_busca, nome):
+    c = cena
+    marcar(c, c.ga, c.a, nome_busca, "sobrando", 200)
+    marcar(c, c.gb, c.b, nome_busca, "urgente", 300)
+    pid = pedido(c, c.gb, c.b, nome_busca, "aberto")["id"]
+    assert enviar(c, c.reg, pid, 200, de_abrigo(c.a)).status_code == 200
+    assert estoque(c, c.ga, c.a)[nome][0] != "sobrando"
+    assert cancelar(c, c.reg, pedido(c, c.gb, c.b, nome_busca, "a_caminho")["id"]).status_code == 200
+    assert estoque(c, c.ga, c.a)[nome] == ("sobrando", 200)
+
+
+def test_cancelar_devolve_ao_centro_sem_tirar_a_marca_de_quem_cuida_dele(cena):
     c = cena
     cid = novo_centro(c, admin(c))
     marcar(c, admin(c), cid, "agua", "sobrando", 200)
     pid = a_caminho(c, 200, fonte_de("centro", cid))
     marcar(c, admin(c), cid, "agua", "ok", 50)
     assert cancelar(c, c.reg, pid).status_code == 200
-    assert estoque(c, admin(c), cid)["Água"] == ("sobrando", 250)  # no abrigo seria ("ok", 250)
+    assert estoque(c, admin(c), cid)["Água"] == ("ok", 250)  # o centro cede tudo com qualquer status
 
 
 @pytest.mark.parametrize("tipo,pedidos_da_origem", [
-    pytest.param("abrigo", [("aberto", 300)], id="abrigo-inativo-continua-pedindo"),
+    pytest.param("abrigo", [("aberto", 500)], id="abrigo-inativo-continua-pedindo"),
     pytest.param("centro", [], id="centro-inativo-nao-abre-pedido"),
 ])
 def test_origem_inativa_recebe_de_volta_do_mesmo_jeito(cena, tipo, pedidos_da_origem):
@@ -226,7 +238,7 @@ def test_origem_inativa_recebe_de_volta_do_mesmo_jeito(cena, tipo, pedidos_da_or
     marcar(c, quem, oid, "agua", "urgente", 500)
     desativar(c, tipo, oid, quem)
     assert cancelar(c, c.reg, pid).status_code == 200
-    assert estoque(c, quem, oid)["Água"] == ("urgente", 300)
+    assert estoque(c, quem, oid)["Água"] == ("urgente", 500)
     assert abertos(c, quem, oid) == pedidos_da_origem
 
 
@@ -451,7 +463,8 @@ def test_cancelar_e_receber_ao_mesmo_tempo_so_um_vale_e_o_estoque_fica_de_um_lad
         t.join(timeout=30)
     assert erros == []
     assert sorted(respostas.values()) == [200, 409]
+    sem_falta = "ok" if nome_busca in ("alimentos", "roupas") else None  # sem taxa, a conta nunca vem
     esperado = {"cancelar": ([("aberto", 300), ("cancelado", 300)], ("sobrando", 300), ("urgente", 300)),
-                "receber": ([("recebido", 300)], ("ok", None), ("ok", None))}
+                "receber": ([("recebido", 300)], (sem_falta, 0), ("urgente", None))}  # a marca do gestor fica
     vencedor = next(quem for quem, status in respostas.items() if status == 200)
     assert (fila(c, c.gb, c.b, nome_busca), estoque(c, c.ga, c.a)[nome], estoque(c, c.gb, c.b)[nome]) == esperado[vencedor]

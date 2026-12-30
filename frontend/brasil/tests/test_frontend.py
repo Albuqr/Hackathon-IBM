@@ -240,13 +240,13 @@ def test_abrigo_com_abrigos_mostra_o_painel_e_marca_nao_verificado(front, logar,
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
     # um abrigo por vez: o primeiro, até escolher outro no seletor
     assert 'id="etapas"' not in html and "Ginásio Fictício" in html and "Porto Alegre · RS" in html
-    assert html.count(">Não verificado<") == 1 and ">Verificado<" not in html
-    assert html.count("não verificado") + html.count("Não verificado") == 1  # um selo, sem repetir no texto
+    assert html.count('aria-label="Não verificado"') == 1 and 'aria-label="Verificado"' not in html
+    assert html.count("não verificado") + html.count("Não verificado") == 1  # um ícone, sem repetir no texto
     assert html.count("A busca de pessoas fica restrita a este abrigo até ele ser verificado.") == 1  # ADR 0009
     assert 'href="/brasil/abrigo/4/pessoas"' in html and 'href="/brasil/abrigo/4/estoque"' in html
     assert 'href="/brasil/abrigo/4/editar"' in html and "Novo abrigo" in html
     html = cli.get("/brasil/abrigo?abrigo=5").get_data(as_text=True)
-    assert html.count(">Verificado<") == 1 and "Não verificado" not in html and "restrita a este abrigo" not in html
+    assert html.count('aria-label="Verificado"') == 1 and "Não verificado" not in html and "restrita a este abrigo" not in html
     assert 'href="/brasil/abrigo/5/pessoas"' in html and 'href="/brasil/abrigo/4/pessoas"' not in html
     assert cli.get("/brasil/abrigo?abrigo=77").status_code == 404  # não é dele (a API não devolveu)
     assert 'id="etapas"' in cli.get("/brasil/abrigo?novo=1").get_data(as_text=True)
@@ -434,28 +434,35 @@ def test_abrigo_exige_login(front):
     assert cli.get("/brasil/abrigo").headers["Location"].endswith("/brasil/entrar")
 
 
-def test_cadastro_de_gestor_entra_e_vai_para_o_abrigo(front):
+@pytest.mark.parametrize("url", ["/brasil/cadastro", "/brasil/cadastro/regional"])
+def test_o_cadastro_aberto_nao_existe_mais(front, url):
     cli, api = front
-    assert "Cadastrar meu abrigo" in cli.get("/brasil/entrar").get_data(as_text=True)
-    assert cli.get("/brasil/cadastro").status_code == 200
-    api.respostas[("POST", "/cadastro")] = (200, {"id": 12, "role": "gestor_abrigo", "name": "Maria Fictícia", "email": "m@teste.brasil"})
-    r = cli.post("/brasil/cadastro", data={"nome": "Maria Fictícia", "email": "m@teste.brasil", "telefone": "", "senha": "senha-forte-1"})
-    assert r.status_code == 302 and r.headers["Location"].endswith("/brasil/abrigo")
-    assert api.chamadas[-1][3] == {"name": "Maria Fictícia", "email": "m@teste.brasil", "phone": None, "senha": "senha-forte-1"}
-    with cli.session_transaction() as s:
-        assert s["br_user_id"] == 12 and s["br_role"] == "gestor_abrigo"
+    assert "/brasil/cadastro" not in cli.get("/brasil/entrar").get_data(as_text=True)
+    assert cli.get(url).status_code == 404 and cli.post(url, data={"nome": "Maria"}).status_code == 404
+    assert api.chamadas == []
 
 
-def test_cadastro_com_erro_mostra_a_mensagem_e_nao_entra(front):
+def test_admin_cadastra_gestor_de_abrigo_e_regional(front, logar):
     cli, api = front
-    api.respostas[("POST", "/cadastro")] = (409, {"detail": "Já existe uma conta com este e-mail. Entre com a sua senha."})
-    html = cli.post("/brasil/cadastro", data={"nome": "Maria", "email": "m@teste.brasil", "senha": "senha-forte-1"}).get_data(as_text=True)
-    assert "Já existe uma conta com este e-mail" in html and 'value="m@teste.brasil"' in html
-    n = len(api.chamadas)
-    html = cli.post("/brasil/cadastro", data={"nome": "Maria", "email": "m@teste.brasil", "senha": "curta"}).get_data(as_text=True)
-    assert "pelo menos 8 caracteres" in html and len(api.chamadas) == n  # nem chega à API
-    with cli.session_transaction() as s:
-        assert "br_user_id" not in s
+    logar(cli, "admin", uid=1)
+    assert 'href="/brasil/admin/contas"' in cli.get("/brasil/admin").get_data(as_text=True)
+    html = cli.get("/brasil/admin/contas").get_data(as_text=True)
+    assert 'data-acao="cadastrar_gestor"' in html and 'data-acao="cadastrar_regional"' in html and 'name="orgao"' in html
+    for nome, caminho in (("cadastrar_gestor", "/admin/gestores-abrigo"), ("cadastrar_regional", "/admin/regionais")):
+        api.respostas[("POST", caminho)] = (200, {"id": 30, "senha": "abcd-efgh-jkmn-pqrs"})
+        r = cli.post(f"/brasil/acao/{nome}", json={"corpo": {"name": "Maria Fictícia", "email": "m@teste.brasil"}})
+        assert r.status_code == 200 and api.chamadas[-1][:3] == ("POST", caminho, 1)
+
+
+@pytest.mark.parametrize("papel", ["volunteer", "org", "gestor_abrigo", "gestor_regional"])
+def test_so_o_admin_abre_a_tela_e_as_acoes_de_cadastrar_gestor(front, logar, papel):
+    cli, api = front
+    logar(cli, papel, uid=9)
+    assert cli.get("/brasil/admin/contas").status_code == 403
+    antes = len(api.chamadas)
+    for nome in ("cadastrar_gestor", "cadastrar_regional"):
+        assert cli.post(f"/brasil/acao/{nome}", json={"corpo": {}}).status_code == 403
+    assert len(api.chamadas) == antes
 
 
 # ── estoque do abrigo (ADR 0007) ─────────────────────────────────────
@@ -546,10 +553,55 @@ def test_estoque_com_api_fora_mostra_aviso(front, logar):
 def test_politica_do_estoque_para_gestor_de_abrigo_regional_e_admin():
     from importlib import import_module
     pol = import_module("brasil.encaminhador").POLITICA
-    for nome in ("sugerir_itens", "grupos_itens", "criar_item", "estoque_abrigo", "atualizar_estoque", "remover_estoque"):
+    do_item = {"contar_item": ("PUT", "contagem"), "marcar_item": ("PUT", "status"), "pedir_item": ("PUT", "pedido"),
+               "cancelar_pedido_item": ("DELETE", "pedido"), "usar_item": ("PUT", "uso")}
+    for nome in ("grupos_itens", "criar_item", "estoque_abrigo", *do_item):
         assert set(pol[nome].papeis) == {"gestor_abrigo", "gestor_regional", "admin"}, nome
-    assert (pol["atualizar_estoque"].metodo, pol["atualizar_estoque"].caminho) == ("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}")
-    assert pol["remover_estoque"].metodo == "DELETE"
+    for nome, (metodo, fim) in do_item.items():
+        assert (pol[nome].metodo, pol[nome].caminho) == (metodo, "/abrigos/{abrigo_id}/estoque/{item_id}/" + fim)
+    assert not {"sugerir_itens", "atualizar_estoque", "remover_estoque"} & set(pol)  # saíram com a ADR 0019
+
+
+TAXAS = {"margem": 0.2, "margem_padrao": 0.2, "itens": [{"id": 1, "nome": "Água", "unidade": "litros", "base": "pessoa", "taxa": 15,
+         "extra_saude": 5, "taxa_padrao": 15, "extra_padrao": 5, "fonte": "Padrão Sphere"}]}
+
+
+def test_taxas_do_abrigo_trazem_os_dados_e_o_link_para_o_estoque(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos/4/taxas")] = (200, TAXAS)  # antes de "/abrigos/4": a ApiFalsa casa por prefixo
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    html = cli.get("/brasil/abrigo/4/taxas").get_data(as_text=True)
+    import json, re
+    dados = json.loads(re.search(r'<script id="br-taxas" type="application/json">(.*?)</script>', html, re.S).group(1))
+    assert dados == {"abrigo_id": 4, "taxas": TAXAS}
+    assert "taxas.js" in html and 'href="/brasil/abrigo/4/estoque"' in html and "Ginásio Fictício" in html
+
+
+def test_taxas_so_para_o_gestor_do_proprio_abrigo(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    assert cli.get("/brasil/abrigo/77/taxas").status_code == 404  # a API respondeu 404
+    for papel in ("volunteer", "org", "admin", "gestor_regional"):
+        logar(cli, papel)
+        n = len(api.chamadas)
+        assert cli.get("/brasil/abrigo/4/taxas").status_code == 403 and len(api.chamadas) == n
+
+
+def test_taxas_com_api_fora_mostra_aviso_e_nenhum_formulario(front, logar):
+    cli, api = front
+    logar(cli, "gestor_abrigo", uid=9)
+    api.respostas[("GET", "/abrigos/4/taxas")] = (503, {"detail": "fora"})
+    api.respostas[("GET", "/abrigos/4")] = (200, ABRIGO)
+    html = cli.get("/brasil/abrigo/4/taxas").get_data(as_text=True)
+    assert "Não foi possível carregar as taxas agora" in html and "taxas.js" not in html
+
+
+def test_politica_das_taxas_so_para_gestor_de_abrigo():
+    from importlib import import_module
+    assert import_module("brasil.encaminhador").POLITICA["mudar_taxas"][:3] == ("PUT", "/abrigos/{abrigo_id}/taxas", ("gestor_abrigo",))
+
+
 # ── pessoas do abrigo (ADR 0006) ─────────────────────────────────────
 def test_pessoas_do_abrigo_mostra_lotacao_etapas_e_escopo_da_busca(front, logar):
     cli, api = front
@@ -726,7 +778,6 @@ def test_registro_de_buscas_nao_tem_acao_nem_pagina(front):
 def _paginas(cli, logar):
     """Uma página de cada molde que não herda de outro: Brasil e o Crisis antigo."""
     yield "/brasil/entrar", cli.get("/brasil/entrar")
-    yield "/brasil/cadastro", cli.get("/brasil/cadastro")
     yield "/", cli.get("/")
     yield "/login", cli.get("/login")
     yield "/register", cli.get("/register")
@@ -765,7 +816,7 @@ def test_todo_molde_de_pagina_inclui_a_faixa():
               *glob.glob(os.path.join(raiz, "brasil", "templates", "brasil", "*.html"))]
     textos = {os.path.relpath(m, raiz): open(m, encoding="utf-8").read() for m in moldes}
     soltos = [n for n, t in textos.items() if "<body" in t and "{% extends" not in t]
-    assert len(soltos) >= 8
+    assert len(soltos) >= 7
     assert not [n for n in soltos if '{% include "_modo_dev.html" %}' not in textos[n]]
 
 
@@ -888,7 +939,7 @@ def test_estoque_do_abrigo_traz_embutidas_as_saidas_e_o_null_quando_a_api_falha(
 
 @pytest.mark.parametrize("papel,url,destino,texto", [
     ("gestor_abrigo", "/brasil/abrigo/4/estoque", "/brasil/abrigo", "Meus abrigos"),
-    ("gestor_regional", "/brasil/centros/8/estoque", "/brasil/regional", "Minha região"),
+    ("gestor_regional", "/brasil/centros/8/estoque", "/brasil/regional/centros", "Centros de distribuição"),
     ("admin", "/brasil/centros/8/estoque", "/brasil/admin", "Rotina")])
 def test_o_link_de_volta_do_estoque_leva_cada_perfil_para_a_sua_tela(front, logar, papel, url, destino, texto):
     import re
@@ -984,7 +1035,7 @@ def test_abrigo_da_ong_mostra_sair_da_gestao_e_so_o_trazido_mostra_sair_da_ong(f
     criado = {**ABRIGO, "presentes": 3, "ong": {"nome": "ONG Brasil Solidário", "relacao": "criado"}}
     api.respostas[("GET", "/abrigos")] = (200, [criado])
     html = cli.get("/brasil/abrigo").get_data(as_text=True)
-    assert "Abrigo da ONG ONG Brasil Solidário" in html and 'id="ong-gestor"' in html and 'data-relacao="criado"' in html
+    assert "Faz parte de ONG Brasil Solidário" in html and 'id="ong-gestor"' in html and 'data-relacao="criado"' in html
     assert "Sair da ONG" not in html  # o botão vem do script, e só para o trazido: a tela leva o tipo no data-relacao
     api.respostas[("GET", "/abrigos")] = (200, [ABRIGO])
     assert 'id="ong-gestor"' not in cli.get("/brasil/abrigo").get_data(as_text=True)

@@ -1,0 +1,18 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}{{ abrigo.nome }} · Crisis Monitor Brasil{% endblock %}
+{% block leaflet %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <p><a class="voltar" href="{{ url_for('brasil.regional_abrigos') }}">‹ Abrigos</a></p>
+  <div class="pagina-cabeca"><h1>{{ abrigo.nome }}</h1></div>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  {% include "brasil/_regional_atualizacao.html" %}
+  <div class="regional-pagina" id="abrigo"><p class="dica">Carregando…</p></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script type="module">
+import { iniciarAbrigo } from "{{ url_for('brasil.static', filename='abrigo_regional.js') }}";
+iniciarAbrigo(document.getElementById("abrigo"), { id: {{ abrigo.id }}, grupos: {{ grupos|tojson }}, msg: document.getElementById("msg") });
+</script>
+{% endblock %}

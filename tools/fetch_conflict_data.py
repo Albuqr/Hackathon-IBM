@@ -29,20 +29,6 @@ CC_MAP = {
     'IZ': 'Iraque',  'SA': 'Arábia Saudita', 'PK': 'Paquistão',
 }
 
-# Hardcoded fallback: major known active conflicts that MUST appear
-# Used when they don't appear in the GDELT 15-min window
-FALLBACK_CONFLICTS = [
-    {"id": "fallback-gaza",    "title": "Conflito armado ativo — Gaza/Israel",         "country": "Palestina", "lat": 31.35, "lon": 34.30, "severity": 5},
-    {"id": "fallback-ukraine", "title": "Guerra Rússia-Ucrânia — frente leste",        "country": "Ucrânia",  "lat": 48.50, "lon": 37.50, "severity": 5},
-    {"id": "fallback-sudan",   "title": "Guerra civil ativa — Sudão (RSF vs Exército)", "country": "Sudão",   "lat": 15.55, "lon": 32.53, "severity": 5},
-    {"id": "fallback-myanmar", "title": "Conflito armado — Myanmar (junta vs grupos)",  "country": "Myanmar",  "lat": 21.00, "lon": 96.00, "severity": 4},
-    {"id": "fallback-yemen",   "title": "Guerra civil e ataques Houthi — Iêmen",        "country": "Iêmen",   "lat": 15.35, "lon": 44.20, "severity": 4},
-    {"id": "fallback-drc",     "title": "Conflito armado M23/FARDC — Leste do Congo",  "country": "Congo",   "lat": -1.67, "lon": 29.22, "severity": 4},
-    {"id": "fallback-haiti",   "title": "Violência de gangues — Porto Príncipe, Haiti", "country": "Haiti",   "lat": 18.54, "lon":-72.34, "severity": 4},
-    {"id": "fallback-lebanon", "title": "Tensão militar — fronteira Líbano-Israel",     "country": "Líbano",  "lat": 33.30, "lon": 35.50, "severity": 4},
-    {"id": "fallback-iran",    "title": "Atividade militar e tensão regional — Irã",    "country": "Irã",     "lat": 32.00, "lon": 53.00, "severity": 3},
-]
-
 def _goldstein_to_severity(gs: float) -> int:
     """Map GoldsteinScale (-10..+10) to severity 1-5."""
     if gs < -7:   return 5
@@ -133,16 +119,12 @@ def _fetch_gdelt_events(max_events: int = 200) -> list[dict]:
 
 
 @tool
-def fetch_conflict_data(include_fallback: bool = True) -> list[dict]:
+def fetch_conflict_data() -> list[dict]:
     """Busca dados de conflitos armados e guerras ativas via GDELT Events v2.
 
     Usa o banco de eventos GDELT em tempo real (atualizado a cada 15 min)
     para encontrar eventos de conflito com coordenadas geográficas precisas.
-    Inclui fallback hardcoded para os maiores conflitos ativos conhecidos.
 
-    Args:
-        include_fallback: Se True, adiciona fallback para conflitos maiores
-                          que podem não aparecer numa janela de 15 minutos.
     Returns:
         Lista de dicts com id, title, lat, lon, severity, crisis_type='conflict',
         source, country.
@@ -150,7 +132,7 @@ def fetch_conflict_data(include_fallback: bool = True) -> list[dict]:
     events = []
     seen_ids = set()
 
-    # 1. GDELT Events v2 (real-time, with coordinates)
+    # GDELT Events v2 (real-time, with coordinates)
     try:
         gdelt_events = _fetch_gdelt_events(max_events=200)
         for ev in gdelt_events:
@@ -160,20 +142,6 @@ def fetch_conflict_data(include_fallback: bool = True) -> list[dict]:
         print(f"GDELT Events: {len(gdelt_events)} conflitos com coordenadas")
     except Exception as e:
         print(f"GDELT Events error: {e}")
-
-    # 2. Hardcoded fallback for major known active conflicts
-    if include_fallback:
-        for fb in FALLBACK_CONFLICTS:
-            if fb["id"] not in seen_ids:
-                seen_ids.add(fb["id"])
-                events.append({
-                    **fb,
-                    "country_iso3": "UNK",
-                    "urgency":      "immediate" if fb["severity"] >= 4 else "24h",
-                    "crisis_type":  "conflict",
-                    "source":       "fallback",
-                    "people_affected": 0,
-                })
 
     # Return top 50 by severity
     events.sort(key=lambda e: -e["severity"])

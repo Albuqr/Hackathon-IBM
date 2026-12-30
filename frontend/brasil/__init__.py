@@ -14,7 +14,7 @@ from flask import (Blueprint, Response, abort, current_app, jsonify, redirect, r
 from token_api import modo_dev
 
 from .api_cliente import ApiHttp
-from .encaminhador import Recusa, encaminhar
+from .encaminhador import QUEM_CONFIRMA_REGIONAL, Recusa, encaminhar
 
 PERFIS = {"voluntario": "volunteer", "ong": "org", "ong2": "org", "admin": "admin", "gestor": "gestor_abrigo", "gestor2": "gestor_abrigo",
           "regional": "gestor_regional", "regional2": "gestor_regional", "regional_pendente": "gestor_regional"}
@@ -127,43 +127,6 @@ def entrar():
             return redirect(_destino())
         erro = d.get("detail", "Não foi possível entrar") if isinstance(d, dict) else "Não foi possível entrar"
     return render_template("brasil/entrar.html", erro=erro, dev_login=dev_login_ligado())
-
-
-def _cadastrar(caminho: str, template: str, extra: dict | None = None):
-    """Cadastro aberto: confere o básico, cria a conta na API, entra e vai para a tela do papel.
-    O papel é decidido pela rota da API, nunca pelo formulário."""
-    erro, f = None, request.form
-    if request.method == "POST":
-        corpo = {"name": f.get("nome", "").strip(), "email": f.get("email", "").strip(),
-                 "phone": f.get("telefone", "").strip() or None, **{k: f.get(k, "").strip() for k in (extra or {})},
-                 "senha": f.get("senha", "")}
-        faltando = [msg for k, msg in (extra or {}).items() if len(corpo[k]) < 2]
-        if len(corpo["name"]) < 2:
-            erro = "Informe seu nome."
-        elif faltando:
-            erro = faltando[0]
-        elif len(corpo["senha"]) < 8:
-            erro = "A senha precisa ter pelo menos 8 caracteres."
-        else:
-            st, d = api()("POST", caminho, json=corpo)
-            if st == 200:
-                _entrar(d)
-                return redirect(_destino())
-            detalhe = d.get("detail") if isinstance(d, dict) else None
-            erro = detalhe if isinstance(detalhe, str) else "Não foi possível cadastrar. Confira os dados."
-    return render_template(template, erro=erro, f=f)
-
-
-@bp.route("/cadastro", methods=["GET", "POST"])
-def cadastro():
-    """Cadastro aberto de gestor de abrigo (ADR 0005); entra e vai direto para o abrigo."""
-    return _cadastrar("/cadastro", "brasil/cadastro.html")
-
-
-@bp.route("/cadastro/regional", methods=["GET", "POST"])
-def cadastro_regional():
-    """Cadastro aberto de Gestor Regional (ADR 0010); a conta espera como pendente até ser confirmada."""
-    return _cadastrar("/cadastro/regional", "brasil/cadastro_regional.html", {"orgao": "Informe o órgão em que você trabalha."})
 
 
 @bp.route("/dev-login/<perfil>")
@@ -298,7 +261,7 @@ def abrigo_editar(aid):
     return render_template("brasil/abrigo.html", abrigos=[a], criar=True, editar=a, erro=None, dev_login=dev_login_ligado())
 
 
-VOLTAR = {"gestor_abrigo": ("brasil.abrigo", "Meus abrigos"), "gestor_regional": ("brasil.regional", "Minha região"),
+VOLTAR = {"gestor_abrigo": ("brasil.abrigo", "Meus abrigos"), "gestor_regional": ("brasil.regional_centros", "Centros de distribuição"),
           "admin": ("brasil.admin", "Rotina")}
 
 
@@ -309,12 +272,13 @@ def _volta() -> dict:
 
 
 def _a_caminho(aid: int) -> list | None:
-    """Os pedidos a caminho do abrigo, embutidos na página como o estoque (ADR 0012). None diz "não deu para
+    """O que vem para o abrigo, embutido na página como o estoque (ADR 0012): a caminho, aguardando a saída da origem, ou
+    vencido há menos de 24 horas, que ainda aceita "Chegou mesmo assim" (ADR 0020). None diz "não deu para
     carregar", e a tela avisa; [] diz que não há nenhum."""
     st, lista = como_eu("GET", f"/abrigos/{aid}/pedidos")
     if st != 200 or not isinstance(lista, list):
         return None
-    return [p for p in lista if p.get("estado") == "a_caminho"]
+    return [p for p in lista if p.get("estado") in ("a_caminho", "aguardando_saida") or p.get("chegou_ate")]
 
 
 def _saidas(aid: int) -> list | None:
@@ -342,6 +306,17 @@ def abrigo_estoque(aid):
     if st != 200:
         nao_veio(st)
     return _pagina_do_estoque(a)
+
+
+@bp.route("/abrigo/<int:aid>/taxas")
+@exige_login("gestor_abrigo")
+def abrigo_taxas(aid):
+    """Taxas de consumo e margem do abrigo (ADR 0019). Abrigo de outro gestor: a API responde 404."""
+    st, a = como_eu("GET", f"/abrigos/{aid}")
+    if st != 200:
+        nao_veio(st)
+    st_t, taxas = como_eu("GET", f"/abrigos/{aid}/taxas")
+    return render_template("brasil/taxas.html", a=a, taxas=taxas if st_t == 200 else None)
 
 
 @bp.route("/abrigo/<int:aid>/pessoas")
@@ -375,14 +350,68 @@ def _regional_confirmado() -> bool:
 @bp.route("/regional")
 @exige_login("gestor_regional")
 def regional():
-    """Tela do Gestor Regional. Pendente: só o próprio status (ADR 0010). Confirmado: o painel com o mapa e os
-    abrigos que ele vê (ADR 0011)."""
+    """A entrada do Gestor Regional. Pendente: só o próprio status (ADR 0010). Confirmado: as Necessidades."""
     eu = _status_regional()
     if eu.get("status") != "confirmado":
         return render_template("brasil/regional.html", eu=eu)
-    st, painel = como_eu("GET", "/regional/painel")
-    erro = None if st == 200 else "Não foi possível carregar seus abrigos agora. Tente de novo."
-    return render_template("brasil/regional_painel.html", eu=eu, painel=painel if st == 200 else None, erro=erro)
+    return redirect(url_for("brasil.regional_necessidades"))
+
+
+def pagina_do_regional(f):
+    """Páginas que só o Regional confirmado abre. O pendente volta para o próprio status."""
+    @wraps(f)
+    @exige_login("gestor_regional")
+    def w(*a, **kw):
+        if not _regional_confirmado():
+            return redirect(url_for("brasil.regional"))
+        return f(*a, **kw)
+    return w
+
+
+@bp.route("/regional/abrigos")
+@pagina_do_regional
+def regional_abrigos():
+    return render_template("brasil/regional_lista.html", centros=False)
+
+
+@bp.route("/regional/centros")
+@pagina_do_regional
+def regional_centros():
+    return render_template("brasil/regional_lista.html", centros=True)
+
+
+@bp.route("/regional/abrigos/<int:aid>")
+@pagina_do_regional
+def regional_abrigo(aid: int):
+    """O abrigo só para ler, com "Mandar" (ADR 0021). O resto da página vem pelas ações, e se atualiza a cada minuto."""
+    st, a = como_eu("GET", f"/regional/abrigos/{aid}")
+    if st != 200:
+        nao_veio(st)
+    st_g, grupos = como_eu("GET", "/itens/grupos")
+    return render_template("brasil/regional_abrigo.html", abrigo={"id": a["id"], "nome": a["nome"]}, grupos=grupos if st_g == 200 else [])
+
+
+@bp.route("/regional/mapa")
+@pagina_do_regional
+def regional_mapa():
+    return render_template("brasil/regional_mapa.html")
+
+
+@bp.route("/regional/necessidades")
+@pagina_do_regional
+def regional_necessidades():
+    """O que falta nos lugares que o Regional vê, com as origens sugeridas (ADR 0021). Pendente volta para o próprio status."""
+    return render_template("brasil/regional_necessidades.html")
+
+
+@bp.route("/regional/itens-novos")
+@pagina_do_regional
+def regional_itens_novos():
+    """Os itens que os gestores criaram, para aprovar ou juntar (ADR 0022)."""
+    st, grupos = como_eu("GET", "/itens/grupos")
+    if st != 200:
+        nao_veio(st)
+    return render_template("brasil/regional_itens_novos.html", grupos=grupos)
 
 
 def _periodo_pedido() -> dict:
@@ -390,20 +419,16 @@ def _periodo_pedido() -> dict:
 
 
 @bp.route("/regional/busca")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_busca():
     """Busca de pessoas por nome nos abrigos que o Regional vê (ADR 0017). Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     return render_template("brasil/regional_busca.html")
 
 
 @bp.route("/regional/relatorio")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_relatorio():
     """Resumo por abrigo e centro da cobertura, só com contagens. Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     pedido = _periodo_pedido()
     st, dados = como_eu("GET", "/regional/relatorio", params=pedido)
     if st == 200:
@@ -415,11 +440,9 @@ def regional_relatorio():
 
 
 @bp.route("/regional/relatorio.csv")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_relatorio_csv():
     """O CSV que a API monta, com a identidade da sessão. Recusado, a página do relatório mostra o motivo."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     pedido = _periodo_pedido()
     st, corpo, cabecalhos = api().arquivo("/regional/relatorio.csv", usuario=session["br_user_id"], params=pedido)
     if st != 200:  # o período recusado a página explica sozinha; o resto ela só sabe por aqui
@@ -428,11 +451,9 @@ def regional_relatorio_csv():
 
 
 @bp.route("/regional/municipios")
-@exige_login("gestor_regional")
+@pagina_do_regional
 def regional_municipios():
     """Escolher os municípios que o Regional cobre (ADR 0011). Pendente volta para o próprio status."""
-    if not _regional_confirmado():
-        return redirect(url_for("brasil.regional"))
     st, cobertos = como_eu("GET", "/regional/municipios")
     erro = None if st == 200 else "Não foi possível carregar seus municípios agora. Tente de novo."
     return render_template("brasil/regional_municipios.html", cobertos=cobertos if st == 200 else [], erro=erro)
@@ -505,6 +526,13 @@ def convite():
 @exige_login("admin")
 def admin():
     return render_template("brasil/admin.html")
+
+
+@bp.route("/admin/contas")
+@exige_login(*QUEM_CONFIRMA_REGIONAL)
+def admin_contas():
+    """O cadastro de Gestor de Abrigo e de Gestor Regional (ADR 0025)."""
+    return render_template("brasil/admin_contas.html")
 
 
 @bp.route("/previsoes")

@@ -1,7 +1,7 @@
 // Dash Brasil — busca de pessoas pelo Gestor Regional (ADR 0017). A busca só roda ao enviar: cada uma gasta uma das 30
 // do limite por hora e fica registrada. Nome buscado e resultados ficam só na memória da página (nada de URL ou storage).
 // A API decide o escopo e o aviso do abrigo de proteção; aqui só se desenha.
-import { el, acao, avisar } from "./cliente.js";
+import { el, icone, acao, avisar } from "./cliente.js";
 
 export const MSG = {
   nada: "Ninguém com esse nome nos abrigos que você vê.",
@@ -15,7 +15,7 @@ export const textoMeta = (a) => [a.nome, a.municipio, a.uf].filter(Boolean).join
 
 export function cartao(r) {
   return el("li", { class: "pessoa-achada" }, [
-    el("div", { class: "pessoa-linha" }, [el("strong", { texto: r.nome }), r.sensivel && el("span", { class: "selo", texto: "Sensível" })]),
+    el("div", { class: "pessoa-linha" }, [el("strong", { texto: r.nome }), r.sensivel && icone("protegido", "Sensível", { tabindex: "0" })]),
     el("div", { class: "dica", texto: textoMeta(r.abrigo) }),
     r.sensivel && r.aviso && el("p", { class: "aviso", texto: r.aviso }),
   ]);

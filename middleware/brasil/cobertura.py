@@ -20,7 +20,7 @@ from functools import lru_cache
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import db, malha
+from . import cartoes, db, malha
 from .abrigados import contar_presentes
 from .abrigos import (PAPEL, SQL_ABRIGO, SQL_LUGAR, SQL_LUGARES, SQL_MUNICIPIO_SENSIVEL, SQL_SENSIVEIS,
                       abrigo_do_gestor)
@@ -70,11 +70,6 @@ SQL_COBERTOS = (
     "SELECT rm.municipio_ibge, rm.regional_id FROM regional_municipios rm "
     "JOIN regionais r ON r.user_id = rm.regional_id AND r.status = 'confirmado' "
     "JOIN users u ON u.id = rm.regional_id AND u.role = 'gestor_regional'"
-)
-SQL_ITENS_DO_ABRIGO = (
-    "SELECT i.id, i.nome, i.nome_busca, i.grupo, i.unidade, ai.status, ai.quantidade FROM abrigo_itens ai "
-    "JOIN itens i ON i.id = ai.item_id WHERE ai.abrigo_id=? AND ai.status IN ('urgente','precisa','sobrando') "
-    "ORDER BY CASE ai.status WHEN 'urgente' THEN 0 WHEN 'precisa' THEN 1 ELSE 2 END, i.nome_busca"
 )
 SQL_REGIONAIS = "SELECT u.id, u.name AS nome, r.orgao FROM regionais r JOIN users u ON u.id = r.user_id"
 
@@ -202,32 +197,47 @@ def atribuir(conn, lugar_id: int, regional_id: int):
                  (lugar_id, regional_id, datetime.now(timezone.utc).isoformat()))
 
 
-def _item(r) -> dict:
-    return {"id": r["id"], "nome": r["nome"], "nome_busca": r["nome_busca"], "grupo": r["grupo"], "unidade": r["unidade"],
-            "status": r["status"], "quantidade": r["quantidade"]}
+def _item(c: dict, status: str, quantidade: float | None) -> dict:
+    return {**{k: c[k] for k in ("id", "nome", "nome_busca", "grupo", "unidade")}, "status": status, "quantidade": quantidade}
 
 
 def _necessidades(itens: list[dict]) -> list[dict]:
-    """Os itens Urgente ou Precisa."""
-    return [x for x in itens if x["status"] in ("urgente", "precisa")]
+    """Os itens Urgente ou Precisa, os Urgentes primeiro, com o que falta chegar."""
+    return [_item(c, s, c["pedida"]) for s in cartoes.PRECISA for c in itens if c["status"] == s]
 
 
-def resumo_centro(conn, a: dict, v: dict | None, rid: int) -> dict:
+def _sobras(itens: list[dict]) -> list[dict]:
+    """O que o lugar pode ceder, e quanto; Sobrando sem quantidade também aparece."""
+    return [_item(c, "sobrando", c["cede"] or None) for c in itens if c["cede"] or c["status"] == "sobrando"]
+
+
+def cartoes_de(conn, lugares) -> dict[int, list[dict]]:
+    """Os itens em uso de cada lugar, de uma vez, para `resumo` e `resumo_centro`."""
+    return cartoes.por_lugar(conn, [a["id"] for a in lugares], cartoes.agora())
+
+
+def resumo_centro(a: dict, v: dict | None, rid: int, itens: list[dict]) -> dict:
     """Lista fechada de campos do centro: sem capacidade, pessoas nem verificação, que centro não tem (ADR 0013). Para
     o admin, que vê todos, sem visão."""
     m = malha.carregar().info(a["municipio_ibge"]) or {}
-    itens = [_item(x) for x in conn.execute(SQL_ITENS_DO_ABRIGO, (a["id"],))]
     return {"id": a["id"], "nome": a["nome"], "endereco": a["endereco"], "lat": a["lat"], "lon": a["lon"],
             "municipio_ibge": a["municipio_ibge"], "municipio": m.get("nome"), "uf": a["uf"], "ativo": bool(a["ativo"]),
-            "necessidades": _necessidades(itens), "sobras": [x for x in itens if x["status"] == "sobrando"],
+            "necessidades": _necessidades(itens), "sobras": _sobras(itens),
             "visao": _visao_para(v, rid) if v else None}
 
 
-def resumo(conn, a: dict, v: dict, rid: int) -> dict:
+def resumo(conn, a: dict, v: dict, rid: int, itens: list[dict]) -> dict:
     """Lista fechada de campos do abrigo para o Regional: contagem de pessoas, nunca nomes."""
-    return {**resumo_centro(conn, a, v, rid), "capacidade": a["capacidade"], "presentes": contar_presentes(conn, a["id"]),
+    return {**resumo_centro(a, v, rid, itens), "capacidade": a["capacidade"], "presentes": contar_presentes(conn, a["id"]),
             "tipo": a["tipo"], "sensivel": bool(a["sensivel"]), "verificado": bool(a["verificado"]),
-            "verificado_em": a["verificado_em"]}
+            "verificado_em": a["verificado_em"], "status": cartoes.pior_status(itens)}
+
+
+def item_do_abrigo(c: dict) -> dict:
+    """Lista fechada do item na página do abrigo (ADR 0021): sem consumo nem sugestão e, onde o consumo muda com a saúde
+    das pessoas, sem o estoque. Com ele e o que foi pedido dá para calcular quantas têm problema de saúde."""
+    return {**{k: c[k] for k in ("id", "nome", "grupo", "unidade", "tipo_item", "status", "contado_em", "precisa_contar", "pedida")},
+            "cobertura": cartoes.cobertura(c), "estoque": None if c["extra_saude"] else c["estoque"]}
 
 
 def sensiveis_para_aprovar(conn) -> dict:
@@ -240,13 +250,15 @@ def sensiveis_para_aprovar(conn) -> dict:
     regionais = {x["id"]: dict(x) for x in conn.execute(SQL_REGIONAIS)}
     alterado = enderecos_alterados(conn)
     pendentes, aprovados = [], []
-    for a in conn.execute(SQL_SENSIVEIS).fetchall():
+    sensiveis = conn.execute(SQL_SENSIVEIS).fetchall()
+    itens = cartoes_de(conn, sensiveis)
+    for a in sensiveis:
         cobrem = por_municipio.get(a["municipio_ibge"], set())
         if not cobrem:
             continue
         abrigo = {"id": a["id"], "nome": a["nome"], "municipio": (m.info(a["municipio_ibge"]) or {}).get("nome"),
                   "uf": a["uf"], "ativo": bool(a["ativo"])}
-        necessidades = _necessidades([_item(x) for x in conn.execute(SQL_ITENS_DO_ABRIGO, (a["id"],))])
+        necessidades = _necessidades(itens[a["id"]])
         for rid in cobrem:
             par = {"regional": regionais[rid], "abrigo": abrigo, "necessidades": necessidades}
             if (rid, a["id"]) in aprovadas:
@@ -334,9 +346,21 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         conn = db.conectar(cfg)
         try:
             lugares = lugares_visiveis(conn, u["id"])
+            itens = cartoes_de(conn, [a for a, _ in lugares])
             return {"municipios": municipios_do_regional(conn, u["id"]),
-                    "abrigos": [resumo(conn, a, v, u["id"]) for a, v in lugares if not a["centro"]],
-                    "centros": [resumo_centro(conn, a, v, u["id"]) for a, v in lugares if a["centro"]]}
+                    "abrigos": [resumo(conn, a, v, u["id"], itens[a["id"]]) for a, v in lugares if not a["centro"]],
+                    "centros": [resumo_centro(a, v, u["id"], itens[a["id"]]) for a, v in lugares if a["centro"]]}
+        finally:
+            conn.close()
+
+    @r.get("/regional/abrigos/{abrigo_id}")
+    def pagina_do_abrigo(abrigo_id: int, u: dict = Depends(regional)):
+        """O abrigo e os itens que ele usa, só leitura. Centro é 404: a página dele é o estoque."""
+        conn = db.conectar(cfg)
+        try:
+            a, v = abrigo_do_regional(conn, abrigo_id, u)
+            itens = cartoes_de(conn, [a])[abrigo_id]
+            return {**resumo(conn, a, v, u["id"], itens), "itens": [item_do_abrigo(c) for c in itens]}
         finally:
             conn.close()
 
@@ -354,7 +378,8 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
             atribuir(conn, abrigo_id, u["id"])
             conn.commit()
             a, v = lugar_do_regional(conn, abrigo_id, u)
-            return (resumo_centro if a["centro"] else resumo)(conn, a, v, u["id"])
+            itens = cartoes_de(conn, [a])[a["id"]]
+            return resumo_centro(a, v, u["id"], itens) if a["centro"] else resumo(conn, a, v, u["id"], itens)
         finally:
             conn.close()
 
@@ -373,7 +398,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
                              (abrigo_id, u["id"], agora))
                 a, v = abrigo_do_regional(conn, abrigo_id, u)
             conn.commit()
-            return resumo(conn, a, v, u["id"])
+            return resumo(conn, a, v, u["id"], cartoes_de(conn, [a])[a["id"]])
         finally:
             conn.close()
 

@@ -1,0 +1,26 @@
+{% extends "brasil/base.html" %}
+{% block titulo %}Mapa da região · Crisis Monitor Brasil{% endblock %}
+{% block legenda_rodape %}{% endblock %}
+{% block principal %}
+<div class="rolagem"><div class="pagina">
+  <div class="pagina-cabeca"><h1>Mapa</h1></div>
+  <p class="aviso" id="msg" role="alert" hidden></p>
+  <ul class="mapa-legenda" aria-label="Legenda do mapa">
+    {% for status, nome in [("urgente", "Urgente"), ("precisa", "Precisa"), ("ok", "OK"), ("sobrando", "Sobrando"), ("espera", "Sem status")] %}
+    <li><i class="marca-abrigo marca-status {{ status }}" aria-hidden="true"></i>{{ nome }}</li>
+    {% endfor %}
+    <li><i class="marca-abrigo marca-status espera nv" aria-hidden="true"></i>Borda tracejada: não verificado</li>
+    <li><i class="marca-centro" aria-hidden="true"></i>Centro de distribuição</li>
+    <li><svg viewBox="0 0 34 4" aria-hidden="true"><path class="linha-envio" d="M0 2h34" stroke-width="4"/></svg>Envio a caminho</li>
+    <li><svg viewBox="0 0 34 4" aria-hidden="true"><path class="linha-envio aguardando" d="M0 2h34" stroke-width="4"/></svg>Envio aguardando saída</li>
+  </ul>
+  <div class="abrigo-mapa regional-mapa" id="mapa-regional" role="region" aria-label="Mapa dos seus municípios e dos abrigos e centros que você vê"><p class="dica">Carregando o mapa…</p></div>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO" crossorigin="anonymous"></script>
+<script type="module">
+import { iniciarMapa } from "{{ url_for('brasil.static', filename='regional.js') }}";
+iniciarMapa(document.getElementById("mapa-regional"), { msg: document.getElementById("msg") });
+</script>
+{% endblock %}

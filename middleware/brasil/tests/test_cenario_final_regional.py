@@ -6,6 +6,8 @@ abrigos, relatório, painel e busca por nome. Cada etapa afirma só o essencial;
 Dados fictícios."""
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
+from . import marcacao
+
 ELDORADO = 4306767
 DOADOR = {"tipo": "doador", "nome": "Doador Fictício"}
 CASA, GINASIO, ESCOLA, ELDORADO_ESCOLA = ("Casa de Acolhimento de Teste", "Ginásio Municipal de Teste",
@@ -42,7 +44,7 @@ def test_cenario_final_do_regional_pela_api(api):
         return p
 
     def estoque(aid, quem) -> dict:
-        return {x["nome"]: (x["status"], x["quantidade"]) for x in ok("GET", f"abrigos/{aid}/estoque", quem).json()}
+        return marcacao.em_uso(ok("GET", f"abrigos/{aid}/estoque", quem).json())
 
     def busca(quem, nome) -> list[dict]:
         return ok("POST", "regional/busca", quem, {"nome": nome}).json()["resultados"]
@@ -50,9 +52,8 @@ def test_cenario_final_do_regional_pela_api(api):
     p1, p2 = painel(ids["regional"]), painel(ids["regional2"])
     ginasio, eldorado, escola, casa = (p1[GINASIO]["id"], p1[ELDORADO_ESCOLA]["id"], p1[ESCOLA]["id"], p1[CASA]["id"])
 
-    # 1. cadastro do Regional pendente e confirmação pelo admin
-    nova = cli.post("/brasil/cadastro/regional", json={"name": "Regional Nova Fictícia", "email": "nova@teste.brasil",
-                                                       "senha": "senha-de-teste", "orgao": "Defesa Civil Fictícia"}).json()["id"]
+    # 1. Regional pendente e confirmação pelo admin
+    nova = cli.post("/brasil/dev/usuario/regional_pendente").json()["id"]
     assert ok("GET", "regional/eu", nova).json()["status"] == "pendente"
     assert chamar("GET", "regional/painel", nova).status_code == 403  # pendente não vê nada
     assert nova in {x["id"] for x in ok("GET", "admin/regionais", ids["admin"]).json()}
@@ -97,11 +98,11 @@ def test_cenario_final_do_regional_pela_api(api):
     cenario = ok("POST", "abrigos", ids["gestor"], {"nome": "Abrigo do Cenário Fictício", "endereco": "Rua de Teste, 1",
                                                       "lat": -30.0346, "lon": -51.2177, "capacidade": 50, "tipo": "temporario",
                                                       "ativo": True, "sensivel": False}).json()["id"]
-    agua = ok("GET", "itens/sugestoes", ids["gestor"], q="agua").json()["exato"]
-    ok("PUT", f"abrigos/{cenario}/estoque/{agua}", ids["gestor"], {"status": "urgente", "quantidade": 300})
+    agua = marcacao.item_id("agua")
+    ok("PUT", f"abrigos/{cenario}/estoque/{agua}/pedido", ids["gestor"], {"quantidade": 300})
     assert fila(cenario, "Água", ids["gestor"]) == [("aberto", 300)]
     aberto = pedido_do_regional(cenario, "Água", "aberto")
-    ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"], {"quantidade": 100, "fonte": DOADOR})
+    ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"], {"envios": [{"quantidade": 100, "fonte": DOADOR}]})
     assert fila(cenario, "Água", ids["gestor"]) == [("a_caminho", 100), ("aberto", 200)]
 
     # 8. centro como origem: sai do estoque do centro; 9. cancelar o envio devolve ao centro e ao pedido aberto
@@ -109,7 +110,7 @@ def test_cenario_final_do_regional_pela_api(api):
     assert centro["nome"] == CENTRO and estoque(centro["id"], ids["regional"])["Água"] == ("sobrando", 800)
     aberto = pedido_do_regional(cenario, "Água", "aberto")
     ok("POST", f"regional/pedidos/{aberto['id']}/enviar", ids["regional"],
-       {"quantidade": 150, "fonte": {"tipo": "centro", "centro_id": centro["id"]}})
+       {"envios": [{"quantidade": 150, "fonte": {"tipo": "centro", "centro_id": centro["id"]}}]})
     assert estoque(centro["id"], ids["regional"])["Água"] == ("sobrando", 650)
     assert fila(cenario, "Água", ids["gestor"]) == [("a_caminho", 100), ("a_caminho", 150), ("aberto", 50)]
     do_centro = next(p for p in ok("GET", f"abrigos/{cenario}/pedidos", ids["gestor"]).json()
@@ -130,19 +131,19 @@ def test_cenario_final_do_regional_pela_api(api):
     # 11. pedido da ONG para todos os abrigos dela: vira pedido normal, que o Regional vê e pode enviar
     seus = ok("GET", "ong/abrigos", ids["ong"]).json()
     assert {a["nome"] for a in seus} == {"Abrigo da ONG Sem Gestor de Teste", GINASIO}
-    roupas = ok("GET", "itens/sugestoes", ids["gestor"], q="roupas").json()["exato"]
+    roupas = marcacao.item_id("roupas")
     r = ok("POST", "ong/pedidos", ids["ong"], {"item_id": roupas, "abrigos": [a["id"] for a in seus], "total": 10})
     assert sorted(p["quantidade"] for p in r.json()["partes"]) == [5, 5]
     da_ong = {p["abrigo_id"]: p for p in ok("GET", "regional/pedidos", ids["regional"]).json()
               if p["item_nome"] == "Roupas" and p["estado"] == "aberto"}
     assert {a["id"] for a in seus} <= set(da_ong) and all(da_ong[a["id"]]["quantidade"] == 5 for a in seus)
-    ok("POST", f"regional/pedidos/{da_ong[seus[0]['id']]['id']}/enviar", ids["regional"], {"quantidade": 5, "fonte": DOADOR})
+    ok("POST", f"regional/pedidos/{da_ong[seus[0]['id']]['id']}/enviar", ids["regional"], {"envios": [{"quantidade": 5, "fonte": DOADOR}]})
 
     # 12. relatório CSV (e o mesmo recorte no JSON), sem nome de pessoa
     csv = ok("GET", "regional/relatorio.csv", ids["regional"])
     assert csv.headers["content-type"].startswith("text/csv") and csv.content.startswith(b"\xef\xbb\xbf")
     linhas = csv.content[3:].decode("utf-8").splitlines()
-    assert linhas[0].startswith("Tipo;Nome;") and ";Total;" in linhas[-1]
+    assert linhas[0].startswith("Tipo;Nome;") and ";Total;" in linhas[-2] and "Região: " in linhas[-1]
     assert any("Abrigo do Cenário Fictício" in x for x in linhas) and any(CENTRO in x for x in linhas)
     assert "Joana" not in csv.text and "Carlos" not in csv.text
     assert ok("GET", "regional/relatorio", ids["regional"]).json()["totais"]["pedidos"]["a_caminho"] >= 2

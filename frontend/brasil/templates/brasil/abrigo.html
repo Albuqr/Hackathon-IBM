@@ -1,4 +1,5 @@
 {% extends "brasil/base.html" %}
+{% from "brasil/_icones.html" import icone %}
 {% block titulo %}{{ 'Editar abrigo' if editar else 'Meu abrigo' }} · Crisis Monitor Brasil{% endblock %}
 {% block leaflet %}{% if com_mapa %}{{ super() }}{% endif %}{% endblock %}
 {% block principal %}
@@ -24,6 +25,7 @@
     </form>
     {% endif %}
   </div>
+  <div id="avisos" data-abrigo="{{ a.id }}" data-estoque="{{ url_for('brasil.abrigo_estoque', aid=a.id) }}"></div>
   {% if not com_mapa %}<p class="aviso abrigo-sem-local">Este abrigo ainda não tem localização. <a href="{{ url_for('brasil.abrigo_editar', aid=a.id) }}">Informar o local</a></p>{% endif %}
   <div class="abrigo-painel">
     {% if com_mapa %}
@@ -45,7 +47,7 @@
     <section class="abrigo" aria-labelledby="t-abrigo">
       <div class="abrigo-topo">
         <h2 id="t-abrigo">{{ a.nome }}</h2>
-        {% if a.verificado %}<span class="selo verificada">Verificado</span>{% else %}<span class="selo selo-nv">Não verificado</span>{% endif %}
+        {{ icone("ok", "Verificado") if a.verificado else icone("espera", "Não verificado") }}
       </div>
       {% if not a.verificado %}<p class="dica">A busca de pessoas fica restrita a este abrigo até ele ser verificado.</p>{% endif %}
       <p class="item-meta">{{ [endereco, a.municipio, a.uf]|select|join(' · ') }}</p>
@@ -65,7 +67,7 @@
       <p><a class="texto-link pequeno" href="{{ url_for('brasil.abrigo_editar', aid=a.id) }}">Editar</a></p>
       {% if a.ong %}
       <div class="abrigo-ong" id="ong-gestor" data-abrigo="{{ a.id }}" data-ong="{{ a.ong.nome }}" data-relacao="{{ a.ong.relacao }}" data-presentes="{{ a.presentes or 0 }}">
-        <p class="item-meta">Abrigo da ONG {{ a.ong.nome }}</p>
+        <p class="item-meta">Faz parte de {{ a.ong.nome }}</p>
       </div>
       {% endif %}
       {% if dev_login %}
@@ -91,6 +93,11 @@ const msg = document.getElementById("msg");
 const raiz = document.getElementById("etapas");
 if (raiz) iniciarCadastro(raiz, { msg, editar: JSON.parse(document.getElementById("br-abrigo").textContent), painel: "{{ url_for('brasil.abrigo') }}" });
 else iniciarPainel({ msg, mapa: document.getElementById("mapa-abrigo") });
+const faixa = document.getElementById("avisos");
+if (faixa) {
+  const { iniciarAvisos } = await import("{{ url_for('brasil.static', filename='avisos.js') }}");
+  iniciarAvisos(faixa, { abrigo_id: Number(faixa.dataset.abrigo), estoque: faixa.dataset.estoque });
+}
 const ong = document.getElementById("ong-gestor");
 if (ong) {
   const { iniciarGestaoNaOng } = await import("{{ url_for('brasil.static', filename='ong.js') }}");

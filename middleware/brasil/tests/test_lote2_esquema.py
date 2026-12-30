@@ -7,6 +7,7 @@ import pytest
 
 from middleware.brasil import db
 from middleware.brasil.merge_brasil import ORDEM, REFERENCIAS
+from .test_cobertura_esquema import NOVAS as COBERTURA
 
 ANTES = json.loads((Path(__file__).parent / "fixtures" / "esquema_antes_lote2.json").read_text(encoding="utf-8"))
 NOVAS = ["buscas_abrigados_resultados", "ong_abrigos", "ong_convites", "ong_pedidos", "ong_pedido_partes"]
@@ -38,7 +39,7 @@ def test_nenhuma_tabela_que_ja_existia_mudou(conn):
 
 
 def test_as_tabelas_novas_sao_so_as_cinco(conn):
-    assert tabelas(conn) - set(ANTES) == set(NOVAS)
+    assert tabelas(conn) - set(ANTES) - COBERTURA == set(NOVAS)
 
 
 def test_toda_tabela_do_esquema_esta_no_merge(conn):

@@ -11,7 +11,7 @@ Para explicar do começo ao fim o que entrou na branch `feat/brasil-abrigos`. De
 > Pendências da fatia: [BACKLOG.md](BACKLOG.md).
 
 ## O que foi construído
-- Papel novo `gestor_abrigo`, com cadastro aberto (`/brasil/cadastro`) e dois logins de teste (`gestor`, `gestor2`).
+- Papel novo `gestor_abrigo`, cadastrado pelo admin (`/brasil/admin/contas`, ADR 0025), e dois logins de teste (`gestor`, `gestor2`).
 - Abrigos do gestor (um gestor pode ter vários): nome, endereço livre, local por GPS ou lat/lon (município IBGE pela
   malha; fora do Brasil = 422), capacidade, permanente/temporário, ativo, sensível, crises vinculadas. Funciona na hora,
   marcado "Não verificado". Verificação de verdade ainda não existe; há uma verificação só de teste.
@@ -47,16 +47,17 @@ API_URL=http://127.0.0.1:8000 python frontend/app.py
     regional."; a Casa de Acolhimento, sensível, nunca aparece para `gestor`). Em outros abrigos a busca pede nome e
     sobrenome (2+ palavras de 2+ letras), traz até 10 e vale 30 por hora. Cada busca entre abrigos fica em
     `buscas_abrigados_log`.
-- Cadastro: http://localhost:5000/brasil/cadastro cria uma conta `gestor_abrigo` e cai na criação do abrigo em etapas.
+- Cadastro: como admin, em http://localhost:5000/brasil/admin/contas, crie um Gestor de Abrigo. Ao entrar com a senha gerada, ele cai na criação do abrigo em etapas.
 
 ## Telas
 Todo `acao(...)` do navegador vai para `POST /brasil/acao/<nome>` e passa pela `POLITICA`
 (`frontend/brasil/encaminhador.py`); "servidor" = o Flask chama a API com a identidade da sessão (`como_eu`).
 
-### `/brasil/cadastro` (`frontend/brasil/__init__.py:cadastro`)
+### `/brasil/admin/contas` (`frontend/brasil/__init__.py:admin_contas`; `static/contas.js`)
 | POLITICA | API | Tabelas |
 |---|---|---|
-| nenhuma (formulário no servidor) | `POST /brasil/cadastro` | escreve `users` (sempre `role='gestor_abrigo'`) |
+| `cadastrar_gestor` | `POST /brasil/admin/gestores-abrigo` | escreve `users` (sempre `role='gestor_abrigo'`) |
+| `cadastrar_regional` | `POST /brasil/admin/regionais` | escreve `users` e `regionais` (já confirmado) |
 
 ### `/brasil/abrigo` e `/brasil/abrigo/<id>/editar` (`abrigo`, `abrigo_editar`; `static/abrigo.js`)
 | POLITICA | API | Tabelas |
@@ -88,14 +89,15 @@ regra do mapa público (E4); pessoas nunca. Abrigo sem coordenadas: aviso com li
 
 `entrada_em` e `saida_em` ficam sempre em UTC (`2026-11-18T13:00:00+00:00`); data sem fuso é horário de Brasília (UTC-03:00). Entrada ou saída mais de 10 minutos no futuro (`FOLGA_FUTURO`) é recusada (422), e saída antes da entrada também (422). Sem data, vale a hora do registro. A tela tem o campo "Data e hora da chegada" (na etapa Confirmar) e "Data e hora da saída" (na confirmação da saída), começando em agora e com `max` em agora; se o gestor muda a hora, a tela manda o instante em UTC (`toISOString`, com `Z`), e se não mexe, não manda data. Chegada em abrigo inativo é recusada (409) com a mensagem para reativar o abrigo antes, e a tela troca o botão "Registrar chegada" pelo link para reativar (decisão c).
 
-### `/brasil/abrigo/<id>/estoque` (`abrigo_estoque`; `static/estoque.js`)
+### `/brasil/abrigo/<id>/estoque` e `/taxas` (`static/estoque.js`, `static/taxas.js`, ADRs 0019 e 0020)
 | POLITICA | API | Tabelas |
 |---|---|---|
-| servidor (também `estoque_abrigo`, `grupos_itens` na política) | `GET /brasil/abrigos/{id}`, `GET /brasil/abrigos/{id}/estoque`, `GET /brasil/itens/grupos` | lê `abrigos`, `abrigo_itens`, `itens` |
-| `sugerir_itens` | `GET /brasil/itens/sugestoes?q=` | lê `itens` (+ agente de duplicados) |
-| `criar_item` | `POST /brasil/itens` | escreve `itens` |
-| `atualizar_estoque` | `PUT /brasil/abrigos/{id}/estoque/{item}` | escreve `abrigo_itens` |
-| `remover_estoque` | `DELETE /brasil/abrigos/{id}/estoque/{item}` | apaga de `abrigo_itens` |
+| `estoque_abrigo`, `grupos_itens` | `GET /brasil/abrigos/{id}/estoque`, `GET /brasil/itens/grupos` | lê `abrigo_estoque`, `itens`, `itens_tipo` |
+| `criar_item` | `POST /brasil/itens` | escreve `itens`, `itens_tipo` (pendente até um Regional aprovar) |
+| `contar_item`, `marcar_item`, `usar_item` | `PUT /brasil/abrigos/{id}/estoque/{item}/contagem` (e `status`, `uso`) | escreve `abrigo_estoque` |
+| `pedir_item`, `cancelar_pedido_item` | `PUT` e `DELETE /brasil/abrigos/{id}/estoque/{item}/pedido` | escreve `abrigo_estoque`, `pedidos` |
+| `avisos_abrigo`, `saida_confirmar`, `saida_recusar` | `GET /brasil/abrigos/{id}/avisos`, `POST /brasil/abrigos/{id}/saidas/{pedido}/saiu` (e `recusar`) | escreve `pedidos`, `pedido_saidas` |
+| `mudar_taxas` | `PUT /brasil/abrigos/{id}/taxas` | escreve as taxas e a margem do abrigo |
 
 ## Onde estão as regras de acesso
 | Regra | Onde |
@@ -104,7 +106,7 @@ regra do mapa público (E4); pessoas nunca. Abrigo sem coordenadas: aviso com li
 | A API confere o papel de novo | `middleware/brasil/acesso.py`: `Acesso.exige` (cada router faz `acesso.exige(PAPEL)`) |
 | Só o dono vê o abrigo; outro gestor = 404 | `middleware/brasil/abrigos.py`: `abrigo_do_gestor` (usado por abrigados e estoque) |
 | Escopo da busca: a partir de um abrigo do gestor; se ele estiver verificado, todos os abrigos do gestor e os de outros, menos os sensíveis de outros gestores; senão só ele (ADR 0009); de outros abrigos só nome + contato fixo e só quem não saiu; CPF, datas e abrigo só dos próprios; toda busca entre abrigos registrada, sem rota que leia o registro (ADR 0008) | `abrigados.py`: `buscar_abrigados`, `SQL_BUSCA_MEUS`, `SQL_BUSCA_ESTE`, `SQL_BUSCA_OUTROS` (até 50 dos próprios, os primeiros, e 10 de outros; nome e sobrenome; 30 buscas por hora, 429 além disso), `CONTATO_OUTRO_ABRIGO`, `SQL_LOG_BUSCA` |
-| Profissionais e veículos só como pedido (Urgente/Precisa e quantidade > 0) | `middleware/brasil/estoque.py`: `_so_necessidade`, `atualizar_estoque` |
+| Profissionais e veículos só como pedido (Urgente/Precisa e quantidade > 0) | `middleware/brasil/estoque.py`: `_so_necessidade`; `estoque_calculado.py` (tipo `so_pedido`) |
 | Verificação só de teste; rota só existe com `CRISIS_MODO_DEV=1` e `BRASIL_DEV_LOGIN=1` (senão 404) | `abrigos.py`: `dev_verificar` |
 | Privacidade: listas de abrigo só têm a contagem de presentes; nada imprime/loga pessoas; voluntário/ONG/admin recebem 403 nas rotas de pessoas; abrigados não entram no mapa | `abrigos.py`: `completo`; `abrigados.py` (docstring e rotas); `semear_teste.py`: `abrigos_teste` (resumo só com contagens) |
 
@@ -120,7 +122,7 @@ Crisis já tem o item com o mesmo nome normalizado, a linha é reaproveitada e o
 `estoque.possiveis_duplicados` chama `orquestracao.executar(cfg, "itens_duplicados", nome, {"itens": ...})`; o provedor
 `local` (`orquestracao/local.py`) responde com a regra `estoque.duplicados` (igual sem acento/plural, um contido no outro,
 começo, ou difflib ≥ 0,8). Os outros provedores caem para o local. Só sinaliza ("Possível duplicado de: …"); nunca une
-nem renomeia. Mesmo nome normalizado reaproveita o item existente.
+nem renomeia sozinho: quem aprova, corrige o nome ou junta é o Regional (ADR 0022). Mesmo nome normalizado reaproveita o item existente.
 
 ## "Pronto quando" x testes
 | # | Critério | Testes |
@@ -170,13 +172,13 @@ O Gestor Regional fecha quando o cenário final passa: `middleware/brasil/tests/
 Ainda fora: a tela da Área (fatia 3).
 
 ## O que foi construído
-- Papel `gestor_regional`: cadastro aberto em `/brasil/cadastro/regional`, a conta espera como pendente até o admin
-  confirmar. Pendente só vê o próprio status.
+- Papel `gestor_regional`: o admin cadastra e a conta já nasce confirmada (ADR 0025). Quem ficou pendente de antes só vê o
+  próprio status até o admin confirmar.
 - Cobertura: o Regional escolhe os municípios. Todo abrigo desses municípios entra no painel dele, inclusive os novos.
   Município dividido: os dois veem até um assumir. Abrigo em município sem Regional vai para o mais próximo.
 - Abrigo sensível só aparece com aprovação do admin para aquele par Regional + abrigo.
 - Verificar: o Regional verifica o abrigo, e a busca de pessoas do abrigo passa a valer para todos (ADR 0009).
-- Painel: mapa e lista com pessoas x vagas, o que falta, o que sobra e "Não verificado". Só contagens, nunca nomes.
+- Telas: Necessidades, Abrigos, Mapa, Relatório, Buscar pessoa e Configurações, pelo menu (ADR 0021). Só contagens, nunca nomes.
 - Pedidos: marcar Urgente ou Precisa com quantidade é o pedido. O Regional manda (de outro abrigo ou de um doador),
   pode mandar menos, escalar para a Área ou cancelar um envio a caminho. O abrigo de destino confirma a chegada. O estoque
   muda sozinho.
@@ -220,95 +222,82 @@ Pedidos da semente, um em cada estado:
 | Centro de Distribuição de Teste | Cesta básica: 40 abertos |
 
 ## Roteiro na tela
-1. Entre como "Regional pendente". A tela mostra só "Cadastro em análise."
-2. Entre como "Admin". Em `/brasil/admin`, na etapa "Confirmar Regionais", confirme o Regional pendente.
-3. Volte como "Regional pendente". Em "Escolher municípios", inclua dois municípios e salve.
-4. Entre como "Regional". O painel mostra os 4 abrigos, com pessoas x vagas, Falta, Sobra e "Não verificado".
-   O Ginásio Municipal diz "Dividido, ninguém assumiu"; Eldorado diz "Mais próximo · … km de …". O centro aparece à
-   parte, em "Centros de distribuição (1)".
-5. No Ginásio Municipal, toque em "Assumir este abrigo". Entre como "Regional 2": o abrigo sumiu do painel dele.
-6. Como "Regional", toque em "Verificar" na Escola e confirme. Entre como "Gestor de Abrigo" e busque um nome em
-   Pessoas: a busca agora vale para os outros abrigos.
-7. Como "Regional", na seção "Pedidos", em Eldorado, Colchões (5 abertos): toque em "Mandar", escolha
-   "Ginásio da Escola Estadual Fictícia (sobram 10 unidades)", deixe 5, toque em "Mandar" e depois em "Confirmar
-   envio". O pedido fica "A caminho" e a sobra da Escola cai para 5 no painel.
-8. Entre como "Gestor de Abrigo 2", abra o estoque de Eldorado. Em "A caminho", toque em "Chegou". Colchões vira OK.
-9. Como "Gestor de Abrigo", no estoque da Escola, toque em "Chegou" nos 200 litros de Água. A Água passa a "precisa
-   de 300". Marque Água como OK: o resto do pedido fecha.
-10. Como "Regional", na Ambulância do Ginásio Municipal, toque em "Mandar", escolha "Doador ou órgão", digite
-    "SAMU Fictício", deixe 1, toque em "Mandar" e depois em "Confirmar envio". Nenhum estoque muda. Como "Gestor de
-    Abrigo 2", toque em "Chegou": a Ambulância sai da lista.
-11. Como "Regional", na Equipe de saúde da Escola, toque em "Escalar" e confirme. O selo vira "Escalado para a Área".
-12. Como "Regional", em "Centros de distribuição (1)", toque em "Abrir estoque" no Centro de Distribuição de Teste.
-    Aparecem Água Sobrando 800, Roupas Sobrando 50 e Cesta básica Precisa 40. Em "O que saiu" está a Roupas
-    (10), sem dizer para onde: o destino é sempre "Outro abrigo da região".
-13. Volte pelo link "‹ Minha região". Em "Pedidos", na Casa de Acolhimento, Roupas (20 abertas), toque em "Mandar".
-    Escolha "Centro: Centro de Distribuição de Teste", troque a quantidade para 5, toque em "Mandar" e
-    depois em "Confirmar envio". Cinco ficam "A caminho" e 15 continuam abertas. Abra o estoque do centro: Roupas Sobrando 45.
-14. Ainda em "Pedidos", no centro, Cesta básica (40 abertos), toque em "Mandar", escolha "Doador ou órgão", digite
-    "Doação Fictícia", deixe 40, toque em "Mandar" e depois em "Confirmar envio". Abra o estoque do centro, e em "A
-    caminho" toque em "Chegou". A Cesta básica passa a OK e o pedido fecha.
-15. Entre como "Gestor de Abrigo" e abra o estoque da Escola. Em "O que saiu" está o envio de Colchões para
-    Eldorado, sem o nome do abrigo de destino.
-16. Como "Regional", em "Centros de distribuição", toque em "Novo centro". Escreva o nome, toque em "Continuar", digite
-    latitude -29.92 e longitude -51.17 (Canoas), confirme o local, toque em "Continuar" na Situação e em "Criar centro".
-    O painel volta com "Centro criado. Só você e o admin o veem."
-17. Repita o passo 16 com latitude -30.08 e longitude -51.38 (Eldorado do Sul, que o Regional não cobre). Em "Criar
-    centro" aparece "O centro precisa ficar num município que você cobre", com o que fazer, e nenhum centro novo é criado.
-18. Entre como "Admin". Em `/brasil/admin`, abra "Centros de distribuição" e toque em "Novo centro". Crie um em Canoas
-    (latitude -29.93, longitude -51.18). A tela volta com "Centro criado." e o centro aparece na lista, com
-    "Abrir estoque" e "Editar".
-19. Entre como "Regional". O centro do admin está no painel com "Dividido, ninguém assumiu". Toque em "Assumir este
-    centro". Aparece "Centro assumido. Os outros Regionais não o veem mais." Entre como "Regional 2": o centro não está mais no painel.
-    Se o Regional tentar mudar o centro para Porto Alegre, ou desativá-lo, antes de assumir, a tela pede para assumir
-    primeiro.
-20. Como "Regional", no Centro de Distribuição de Teste, toque em "Editar", abra "Situação", desligue "Ativo" e salve. O
-    centro fica "Inativo", some de "De onde vem" e o pedido aberto dele fecha. Ligue de novo: o que ainda falta volta a
-    ser pedido.
-21. Como "Regional", em "Pedidos", na Casa de Acolhimento, Roupas tem 20 abertas e 10 a caminho. Toque em "Cancelar
-    envio", escreva um motivo (3 a 500 caracteres) e toque em "Confirmar cancelamento". Aparece "Envio cancelado". As
-    Roupas abertas passam de 20 para 30. No estoque do centro, Roupas Sobrando passa de 50 para 60. O motivo fica só no
-    registro: nenhum gestor de abrigo o vê, e "O que saiu" não mostra o envio cancelado.
-22. No painel, toque em "Relatório". Aparece uma linha por abrigo e centro, e a linha "Total" (pessoas e vagas só dos
-    abrigos). Mude "De" e "Até" e toque em "Mostrar": só os pedidos recebidos mudam, o resto é de agora. Toque em
-    "Baixar CSV": o arquivo `relatorio-regional-<de>-<ate>.csv` traz as mesmas linhas.
-23. Volte a "Minha região". Acima do mapa está "Atualizado agora", e o painel se recarrega a cada minuto com a aba
-    visível. Deixe um "Mandar" aberto por três minutos, e o texto vira "Atualizado há 3 min".
-    Toque em "Atualizar" para recarregar na hora.
-    Com um formulário ou uma confirmação aberta, nada recarrega, e "Atualizar" pede para terminar ou cancelar antes.
-    Se a API sair do ar, os dados ficam na tela e o texto diz "Não deu para atualizar; tentamos de novo em 1 min".
-    Se a sessão acabar, aparece "O painel parou de atualizar. É preciso entrar de novo."
-24. Buscar pessoa (ADR 0017). Entre como "Regional". No painel, toque em "Buscar pessoa" (`/brasil/regional/busca`).
-    Digite `reis joana` e toque em "Buscar". Aparece "Joana Fictícia Reis", com "Casa de Acolhimento de Teste · Porto
-    Alegre · RS", o selo "Sensível" e o aviso "Abrigo de proteção: não informe o local a quem procura." Nunca aparecem mãe,
-    CPF nem endereço. Digite `ma si`: "Ninguém com esse nome nos abrigos que você vê." (só vale palavra inteira.) Digite só
-    `joana`: pede nome e sobrenome (422). Como "Regional 2", a mesma busca não acha ninguém: ele não vê esse abrigo. Quem já
-    saiu do abrigo não aparece. Depois de 30 buscas na hora, "Você fez muitas buscas. Tente de novo em até uma hora."
-25. Pedido da ONG, visto pelo Regional. Entre como "ONG", abra `/brasil/ong/pedido` ("Pedir para todos" em "Meus
-    abrigos"), escolha o item Cobertores, marque só o "Abrigo da ONG Sem Gestor de Teste" com 30, toque em "Pedir para os
-    abrigos" e depois em "Confirmar pedido". Entre como "Regional": em "Pedidos" há Cobertores, 30 abertos, nesse abrigo,
-    igual a qualquer pedido de gestor. "Mandar", "Escalar" e "Cancelar envio" funcionam como nos passos 7 a 11 e 21. O
-    Regional não vê quem pediu: para ele o pedido da ONG e o do gestor são iguais. Se o abrigo já tem o item como OK ou
-    Sobrando, o pedido da ONG inteiro é barrado (409, com a lista de abrigos) e nada chega ao Regional. Abrigo sem gestor
-    não tem quem confirme a chegada (BACKLOG, item 27).
-26. Índices (ADR 0016): sete índices novos no banco, criados ao abrir a API. Nada muda na tela; na semente a diferença
-    de tempo não aparece.
+Rode a semente antes de começar: os passos seguem em ordem e contam com os números dela. Os botões de cada perfil estão em
+`/brasil/entrar`. O status é um ícone (ADR 0024): passe o mouse ou toque nele para ler o texto. Faça também no celular (ou com a janela em 390 px) e no tema escuro (botão "Tema").
+
+### O gestor conta e pede
+1. Entre como "Gestor de Abrigo". No topo está "Confirme a saída de 3 … Colchões até …", com "Saiu" e "Não vai sair". Não toque
+   ainda.
+2. Abra o estoque da Escola. São quatro cartões de cor cheia: Sustento, Profissionais, Energia e Mobilidade, Estrutura e Ativos.
+3. Em Sustento, abra Água, escreva 10 em "Quanto há agora?" e salve. O item vira Urgente e diz para quantos dias dá. Abra "Como
+   calculamos": a conta mostra as pessoas, com mais água para quem tem problema de saúde e para gestantes.
+4. Ainda em Água há um pedido de 300 litros em aberto e 200 a caminho. Em "Quanto pedir a mais?", escreva 50 e toque em "Pedir
+   mais". O pedido em aberto vira 350: dá para pedir só uma parte do que falta.
+5. Em Cesta básica, toque em "Urgente" e depois em "Desfazer". A marca some e o cálculo volta.
+6. Em Profissionais, abra Bombeiros, toque em "Precisa", escreva 3, marque "É urgente?" e salve. Não há contagem: é só pedido.
+7. Em Energia e Mobilidade, abra AVGAS e toque em "Não usamos aqui". Ele vai para o fim da tela, e "Voltar a usar" o traz.
+8. Na entrada do estoque, abra "Taxas e margem". Cada valor mostra o padrão e a fonte. Margem 5 não salva: vai de 10% a 100%.
+
+### Um envio, do começo ao fim
+9. Como "Gestor de Abrigo", toque em "Saiu" nos 3 Colchões. A faixa some e o envio aparece em "O que saiu", sem o nome do
+   destino.
+10. Entre como "Gestor de Abrigo 2" e abra o estoque de Eldorado. Toque em "Chegou" nos 3 Colchões, escreva 2 e confirme. O
+    estoque sobe 2, e o que faltou volta a ser pedido. Se você escrever mais do que o enviado, a tela pede o motivo, e só o
+    enviado entra. A diferença vai para o Regional, em Necessidades, "Chegou mais do que o enviado" (ADR 0026).
+
+### O Regional
+11. Entre como "Regional". Abre em Necessidades: uma linha por pedido, do mais urgente para o menos, com a origem sugerida e a
+    distância. O menu tem Necessidades, Abrigos, Mapa, Relatório, Buscar pessoa e Configurações.
+12. Abra um pedido com origem sugerida. Mude a quantidade, toque em "Doador", escreva um nome e uma quantidade, e toque em
+    "Mandar". Confira o resumo e toque em "Confirmar envio". O que não foi coberto continua aberto.
+13. Em "Envios", cancele um deles com um motivo. A quantidade volta à origem e ao pedido.
+14. Em outro pedido, toque em "Escalar" e confirme. Aparece um segundo ícone, a seta azul: "Escalado para a Área".
+15. Em "Contar e pedir", do abrigo sem gestor, salve uma contagem e faça um pedido. Ele entra na lista.
+16. Em Abrigos, abra a Escola. A página mostra o estoque só para ler, os pedidos e os envios. Ela não mostra o consumo por dia; a
+    água aparece em dias inteiros, até 7. Toque em "Verificar" e confirme.
+17. Na aba "Centros de distribuição", abra o estoque do centro de teste. É a mesma tela do gestor, sem dias.
+18. No Mapa, cada marcador tem o ícone do pior item. A borda tracejada é abrigo não verificado, e a linha é um envio.
+    Tocar no marcador abre o abrigo.
+19. No Relatório, o topo resume a região, e cada grupo mostra o pior item. "Baixar CSV" traz as mesmas linhas.
+
+### Item novo, com aprovação
+20. Como "Gestor de Abrigo", na Escola, em Estrutura e Ativos, toque em "Outro item". Crie "Mantaz" com a unidade "pacotes" (em
+    "outra"). Toque em "Precisa", escreva 3 em "Quantos?" e salve. O cartão diz que o item espera a aprovação de um Regional. Crie também "Barraca de teste", em unidades.
+21. Entre como "Regional". "Configurações" mostra 2. Abra a aba "Itens novos": aparecem nome, grupo e unidade, nunca o abrigo.
+22. Em "Barraca de teste", toque em "Aprovar", escolha "Um tanto por pessoa" e taxa 1, e toque em "Aprovar para todos". Como
+    "Gestor de Abrigo 2", o item agora aparece em qualquer abrigo.
+23. Em "Mantaz", toque em "Juntar a outro", escolha Cobertores e diga que há 10 em 1 pacote. Toque em "Juntar",
+    leia o aviso e toque em "Confirmar: juntar". Em Necessidades, a
+    Escola passa a ter Cobertores no lugar de Mantaz, com 30 a mais. Não há como desfazer pela tela.
+
+### A ONG
+24. Entre como "ONG" e abra "Abrigos". Cada cartão tem os quatro grupos, com o ícone do status de cada um. Não há nome de item, dias nem
+    quantidade.
+25. Em "Pedir para todos", peça 30 Cobertores para o "Abrigo da ONG Sem Gestor de Teste". Como "Regional", o pedido está em
+    Necessidades, igual a qualquer outro, sem dizer quem pediu.
+
+### Acesso, centros e busca
+26. Entre como "Regional pendente": só aparece "Cadastro em análise." Como "Admin", confirme-o em `/brasil/admin`. Ele passa a
+    escolher municípios.
+27. Como "Regional", em Abrigos, assuma o Ginásio Municipal ("Dividido, ninguém assumiu"). Como "Regional 2", ele sumiu.
+28. Como "Regional", em "Centros de distribuição", crie um centro com latitude -29.92 e longitude -51.17 (Canoas). Com -30.08 e
+    -51.38 (Eldorado do Sul, que ele não cobre), a criação é recusada.
+29. Em "Buscar pessoa", procure `reis joana`: aparece "Joana Fictícia Reis" com o aviso de abrigo de proteção, sem mãe, CPF ou
+    endereço. Procurar só `joana` pede nome e sobrenome.
+30. Deixe Necessidades aberta por um minuto: ela se recarrega sozinha. Com um formulário aberto, espera você terminar.
 
 ## Telas
-### `/brasil/regional` (`regional`; `static/regional.js`, `static/pedidos.js`)
-| POLITICA | API | Tabelas |
+### As telas do Regional (ADR 0021)
+`/brasil/regional` leva a Necessidades. Todas se recarregam a cada minuto (`static/atualizacao.js`, ADR 0015).
+| Página | POLITICA | API |
 |---|---|---|
-| servidor | `GET /brasil/regional/eu`, `GET /brasil/regional/painel` | lê `regionais`, `regional_municipios`, `abrigo_regional`, `abrigo_aprovacoes`, `abrigos`, `abrigo_itens`, contagem de `abrigados` |
-| `mapa_regional` | `GET /brasil/regional/mapa` | lê as mesmas; malha IBGE |
-| `assumir_abrigo` | `POST /brasil/regional/abrigos/{id}/assumir` | escreve `abrigo_regional` |
-| `verificar_abrigo` | `POST /brasil/regional/abrigos/{id}/verificar` | escreve `abrigos.verificado`, `abrigo_verificacoes` |
-| `pedidos_regional`, `painel_regional` | `GET /brasil/regional/pedidos`, `GET /brasil/regional/painel` (de novo depois de mandar ou escalar, para a sobra ficar certa) | lê `pedidos` e as do painel |
-| `pedido_enviar` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_itens` da origem |
-| `pedido_escalar` | `POST /brasil/regional/pedidos/{id}/escalar` | escreve `pedidos` |
-| `pedido_cancelar` | `POST /brasil/regional/pedidos/{id}/cancelar` (corpo: `motivo`) | escreve `pedidos`, `pedido_cancelamentos` e o `abrigo_itens` da origem |
-| servidor (página) | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_itens`, `pedidos`, contagem de `abrigados` |
-| servidor (arquivo) | `GET /brasil/regional/relatorio.csv?de=&ate=` | lê as mesmas |
-| `pedidos_regional`, `painel_regional` | as mesmas rotas, de minuto em minuto e no botão "Atualizar" (`static/atualizacao.js`) | as mesmas |
+| `/regional/necessidades` (`static/necessidades.js`) | `necessidades_regional`, `envios_regional`, `contestacoes_regional`, `contestacao_decidir`, `pedido_enviar`, `pedido_escalar`, `pedido_cancelar`, `regional_contar`, `regional_pedir` | `GET /regional/necessidades`, `GET /regional/envios`, `GET /regional/contestacoes`, `POST /regional/pedidos/{id}/enviar` (e `escalar`, `cancelar`, `contestacao`), `PUT /regional/abrigos/{id}/estoque/{item}/contagem` (e `pedido`) |
+| `/regional/abrigos` e `/regional/centros` (`static/regional.js`) | `painel_regional`, `assumir_abrigo` | `GET /regional/painel`, `POST /regional/abrigos/{id}/assumir` |
+| `/regional/abrigos/<id>` (`static/abrigo_regional.js`) | `abrigo_regional`, `assumir_abrigo`, `verificar_abrigo` e as dos pedidos | `GET /regional/abrigos/{id}`, `POST /regional/abrigos/{id}/verificar` |
+| `/regional/mapa` (`static/regional.js`) | `mapa_regional`, `painel_regional`, `envios_regional` | `GET /regional/mapa` |
+| `/regional/itens-novos` (`static/itens_novos.js`, ADR 0022) | `itens_novos`, `item_aprovar`, `item_juntar` | `GET /regional/itens-novos`, `POST /regional/itens-novos/{id}/aprovar` (e `juntar`) |
+
+O Regional não recebe o consumo por dia nem a sugestão do abrigo; da água, só os dias inteiros, até 7.
 
 ### `/brasil/regional/busca` (`regional_busca`; `static/busca_regional.js`, ADR 0017)
 | POLITICA | API | Tabelas |
@@ -322,10 +311,10 @@ município, UF), sensível e o aviso do abrigo de proteção. Até 10 resultados
 ### `/brasil/regional/relatorio` (`regional_relatorio`; `regional_relatorio.html`)
 | POLITICA | API | Tabelas |
 |---|---|---|
-| servidor | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_itens`, `pedidos`, contagem de `abrigados` |
+| servidor | `GET /brasil/regional/relatorio?de=&ate=` (Flask), que chama `GET /regional/relatorio` | lê `abrigos`, `abrigo_estoque`, `pedidos`, contagem de `abrigados` |
 | servidor (arquivo) | `GET /brasil/regional/relatorio.csv?de=&ate=` | as mesmas |
 
-Regional pendente volta para `/brasil/regional`. Os links "Relatório" e "Baixar CSV" estão no painel e na página.
+Regional pendente volta para `/brasil/regional`. Cada grupo mostra o pior item do lugar, e o topo resume a região. "Relatório" está no menu; "Baixar CSV", na página.
 
 ### `/brasil/regional/municipios` (`regional_municipios`; `static/regional.js`)
 | POLITICA | API | Tabelas |
@@ -344,8 +333,8 @@ Regional pendente volta para `/brasil/regional`. Os links "Relatório" e "Baixar
 | POLITICA | API | Tabelas |
 |---|---|---|
 | servidor (os a caminho vêm na página, junto com o estoque) | `GET /brasil/abrigos/{id}/pedidos` | lê `pedidos` |
-| `pedido_receber` | `POST /brasil/abrigos/{id}/pedidos/{pid}/receber` (devolve o pedido e o item como ficou) | escreve `pedidos`, `abrigo_itens` do destino |
-| `estoque_abrigo` | `GET /brasil/abrigos/{id}/estoque`, só quando o item recebido tinha saído da lista | lê `abrigo_itens`, `itens` |
+| `pedido_receber` | `POST /brasil/abrigos/{id}/pedidos/{pid}/receber` (devolve o pedido e o item como ficou) | escreve `pedidos`, `abrigo_estoque` do destino |
+| `estoque_abrigo` | `GET /brasil/abrigos/{id}/estoque`, só quando o item recebido tinha saído da lista | lê `abrigo_estoque`, `itens` |
 
 O gestor vê a fonte só em texto: "Doador: …" ou "Outro abrigo da região", nunca o nome do abrigo de origem.
 Se a chegada deixa o item Urgente ou Precisa sem quantidade, a tela abre o item com "Chegaram … Ainda precisa?".
@@ -360,9 +349,9 @@ Se a chegada deixa o item Urgente ou Precisa sem quantidade, a tela abre o item 
 | `editar_centro` | `PUT /brasil/centros/{centro_id}` | escreve `abrigos`; ao mudar de município, `abrigo_regional`; ao ativar ou desativar, `pedidos` |
 | `assumir_abrigo` (vale para centro) | `POST /brasil/regional/abrigos/{id}/assumir` | escreve `abrigo_regional` |
 | servidor (a página embute `saidas`) | `GET /brasil/abrigos/{id}/saidas` | lê `pedidos` |
-| `estoque_abrigo`, `atualizar_estoque`, `remover_estoque`, `pedido_receber` | as mesmas rotas, agora também para Regional e admin, só em centro (id de abrigo: 404) | as do estoque |
+| `estoque_abrigo`, `contar_item`, `marcar_item`, `pedir_item`, `usar_item`, `pedido_receber` | as mesmas rotas, agora também para Regional e admin, só em centro (id de abrigo: 404) | as do estoque |
 | `sugerir_itens`, `grupos_itens`, `criar_item` | a lista de itens, uma só para todos, agora também para Regional e admin | `itens` |
-| `pedido_enviar` com `{"tipo": "centro", "centro_id"}` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_itens` do centro |
+| `pedido_enviar` com `{"tipo": "centro", "centro_id"}` | `POST /brasil/regional/pedidos/{id}/enviar` | escreve `pedidos`, `abrigo_estoque` do centro |
 
 Páginas (Regional confirmado e admin; Regional pendente volta para `/brasil/regional`; outros perfis, 403):
 `/brasil/centros/novo`, `/brasil/centros/<id>/editar`, `/brasil/centros/<id>/estoque`. O estoque do centro usa a mesma tela do

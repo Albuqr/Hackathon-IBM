@@ -1,7 +1,7 @@
 // Painel do Gestor Regional (frontend/brasil/static/regional.js). Rodar: node --test frontend/brasil/tests/regional.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textoVisao, podeAssumir, ordenarAbrigos, marcasAbrigos, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
+import { textoVisao, podeAssumir, textoFaltas, ordenarAbrigos, marcasAbrigos, linhasDosEnvios, incluirMunicipio, tirarMunicipio } from "../static/regional.js";
 import * as regional from "../static/regional.js";
 import { textoItem } from "../static/cliente.js";
 
@@ -31,6 +31,14 @@ test("primeiro quem tem Urgente, depois os não verificados, depois por nome", (
   assert.deepEqual(lista.map((a) => a.nome), ["Escola", "Ábaco", "Zona", "Casa", "Barco"]);  // não mexe na lista recebida
 });
 
+test("o cartão do abrigo conta o que falta e o que sobra", () => {
+  const PRECISA = { ...URGENTE, status: "precisa" };
+  assert.equal(textoFaltas(abrigo(1, "A", { necessidades: [URGENTE, URGENTE, PRECISA], sobras: [URGENTE] })),
+    "2 itens urgentes · 1 item que precisa · sobra de 1 item");
+  assert.equal(textoFaltas(abrigo(1, "A", { sobras: [URGENTE, URGENTE] })), "sobra de 2 itens");
+  assert.equal(textoFaltas(abrigo(1, "A")), "Nada em falta");
+});
+
 test("item com e sem quantidade", () => {
   assert.equal(textoItem({ ...URGENTE, quantidade: 1200 }), "Água (1.200 litros)");
   assert.equal(textoItem({ nome: "Equipe de saúde", quantidade: null, unidade: "pessoas" }), "Equipe de saúde");
@@ -38,9 +46,20 @@ test("item com e sem quantidade", () => {
   assert.equal(textoItem({ nome: "Ambulância", quantidade: 2, unidade: "veículos" }), "Ambulância (2 veículos)");
 });
 
-test("o mapa só marca abrigo com local", () => {
-  assert.deepEqual(marcasAbrigos([abrigo(3, "Com", { verificado: true }), abrigo(4, "Sem", { lat: null, lon: null })]),
-    [{ id: 3, lat: -30, lon: -51, rotulo: "Com", verificado: true }]);
+test("o mapa só marca abrigo com local, com o nome do status", () => {
+  assert.deepEqual(marcasAbrigos([abrigo(3, "Com", { verificado: true, status: "urgente" }), abrigo(4, "Sem", { lat: null, lon: null })]),
+    [{ id: 3, lat: -30, lon: -51, status: "urgente", rotulo: "Com · Urgente", verificado: true }]);
+  assert.deepEqual(marcasAbrigos([abrigo(5, "Novo", { status: null })]).map((m) => m.rotulo), ["Novo · Sem status · não verificado"]);
+});
+
+test("a linha do envio só aparece com as duas pontas, e fica cheia quando algum saiu", () => {
+  const lugares = [abrigo(1, "Origem"), abrigo(2, "Destino", { lat: -31 }), abrigo(3, "Sem local", { lat: null, lon: null })];
+  const envio = (extra) => ({ abrigo_id: 2, fonte_abrigo_id: 1, item_nome: "Água", quantidade: 200, unidade: "litros", estado: "aguardando_saida", ...extra });
+  const [linha, ...outras] = linhasDosEnvios([envio(), envio({ fonte_abrigo_id: null }), envio({ fonte_abrigo_id: 3 }), envio({ fonte_abrigo_id: 9 })], lugares);
+  assert.equal(outras.length, 0);
+  assert.deepEqual(linha, { pontos: [[-30, -51], [-31, -51]], titulo: "Origem → Destino", saiu: false, envios: ["200 litros de Água: aguardando saída"] });
+  const [juntas] = linhasDosEnvios([envio(), envio({ estado: "a_caminho" })], lugares);
+  assert.deepEqual([juntas.saiu, juntas.envios.length], [true, 2]);
 });
 
 test("incluir não repete e mantém ordem de nome; tirar pelo id", () => {

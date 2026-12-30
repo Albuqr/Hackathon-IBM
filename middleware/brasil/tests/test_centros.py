@@ -15,7 +15,7 @@ import pytest
 from middleware.brasil import db
 from middleware.brasil.config import carregar
 
-from . import test_pedidos
+from . import marcacao, test_pedidos
 from .test_pedidos import (CANOAS, DOADOR, POA, PONTOS, agua_sobrando_na_origem, agua_urgente_no_destino, cobrir, como,
                            de_abrigo, enviar, enviar_e_receber, escalar, estoque, fila, fonte_do_regional, item, marcar,
                            novo_abrigo, pedido, pedidos_do_regional, receber, tirar)
@@ -358,12 +358,13 @@ def test_regional_e_admin_usam_o_estoque_os_pedidos_e_o_recebimento_do_centro(ce
     assert fila(c, quem, cid, "agua") == [("aberto", 300)]
     assert enviar(c, c.reg, pedido(c, quem, cid, "agua", "aberto")["id"], 300, DOADOR).status_code == 200
     assert receber(c, quem, cid, pedido(c, quem, cid, "agua", "a_caminho")["id"]).status_code == 200
-    assert estoque(c, quem, cid)["Água"] == ("ok", None)
+    assert estoque(c, quem, cid)["Água"] == ("sobrando", 800)  # os 500 contados e os 300 que chegaram
 
 
 ROTAS_DO_LUGAR = [("GET", "/brasil/abrigos/{a}/estoque", None),
-                  ("PUT", "/brasil/abrigos/{a}/estoque/{i}", {"status": "ok", "quantidade": 1}),
-                  ("DELETE", "/brasil/abrigos/{a}/estoque/{i}", None),
+                  ("PUT", "/brasil/abrigos/{a}/estoque/{i}/contagem", {"quantidade": 1}),
+                  ("PUT", "/brasil/abrigos/{a}/estoque/{i}/pedido", {"quantidade": 1}),
+                  ("DELETE", "/brasil/abrigos/{a}/estoque/{i}/pedido", None),
                   ("GET", "/brasil/abrigos/{a}/pedidos", None),
                   ("POST", "/brasil/abrigos/{a}/pedidos/{p}/receber", None),
                   ("GET", "/brasil/abrigos/{a}/saidas", None)]
@@ -395,10 +396,9 @@ def test_catalogo_de_itens_abre_para_regional_confirmado_e_admin_e_fecha_para_pe
     c = cena
     h = como(c.ids[perfil])
     respostas = [c.cli.get("/brasil/itens/grupos", headers=h),
-                 c.cli.get("/brasil/itens/sugestoes", params={"q": "agua"}, headers=h),
                  c.cli.post("/brasil/itens", json={"nome": "Fraldas fictícias", "grupo": "sustento", "unidade": "pacotes"},
                             headers=h)]
-    assert [r.status_code for r in respostas] == [status] * 3
+    assert [r.status_code for r in respostas] == [status] * 2
 
 
 def municipio_do_centro(c, quem, onde="poa"):
@@ -453,15 +453,15 @@ def test_envio_parcial_a_partir_do_centro_da_um_a_caminho_de_200_deixa_100_abert
     assert estoque(c, c.reg, cid)["Água"] == ("sobrando", 300)
 
 
-def test_centro_que_manda_toda_a_sobra_fica_ok_sem_quantidade(cena):
+def test_centro_que_manda_tudo_fica_ok_com_zero(cena):
     c = cena
     cid = centro_com_agua(c, 200)
     assert enviar(c, c.reg, pedido_de_agua(c), 200, de_centro(cid)).status_code == 200
-    assert estoque(c, c.reg, cid)["Água"] == ("ok", None)
+    assert estoque(c, c.reg, cid)["Água"] == ("ok", 0)
 
 
-@pytest.mark.parametrize("status,quantidade", [("ok", 500), ("sobrando", 100), ("sobrando", None), ("urgente", 500)])
-def test_centro_sem_sobra_suficiente_409_e_nada_muda(cena, status, quantidade):
+@pytest.mark.parametrize("status,quantidade", [("ok", 100), ("sobrando", 100), ("sobrando", None), ("urgente", 500)])
+def test_centro_sem_estoque_suficiente_409_e_nada_muda(cena, status, quantidade):
     c = cena
     cid = novo_centro(c, admin(c))
     marcar(c, admin(c), cid, "agua", status, quantidade)
@@ -545,11 +545,11 @@ def chegar(c, aid, dono, antes, x):
     pytest.param(("ok", None), 200, ("sobrando", 200), id="OK sem quantidade"),
     pytest.param(("ok", 100), 200, ("sobrando", 300), id="OK com quantidade soma"),
     pytest.param(("sobrando", 40), 100, ("sobrando", 140), id="Sobrando com quantidade soma"),
-    pytest.param(("sobrando", None), 100, ("sobrando", None), id="Sobrando sem quantidade continua sem"),
+    pytest.param(("sobrando", None), 100, ("sobrando", 100), id="Sobrando sem quantidade ganha o que chegou"),
     pytest.param(("urgente", 300), 100, ("urgente", 200), id="Urgente cai para N menos X"),
-    pytest.param(("precisa", 300), 300, ("ok", None), id="Precisa chega a zero e vira OK sem quantidade"),
-    pytest.param(("urgente", 100), 300, ("sobrando", 200), id="Urgente abaixo de zero vira Sobrando com o excedente"),
-    pytest.param(("precisa", 100), 300, ("sobrando", 200), id="Precisa abaixo de zero vira Sobrando com o excedente"),
+    pytest.param(("precisa", 300), 300, ("sobrando", 300), id="Precisa atendida vira Sobrando"),
+    pytest.param(("urgente", 100), 300, ("sobrando", 300), id="Urgente mais que atendida vira Sobrando com tudo"),
+    pytest.param(("precisa", 100), 300, ("sobrando", 300), id="Precisa mais que atendida vira Sobrando com tudo"),
     pytest.param(("urgente", None), 100, ("urgente", None), id="Urgente sem quantidade não muda"),
     pytest.param(("precisa", None), 100, ("precisa", None), id="Precisa sem quantidade não muda"),
 ])
@@ -559,7 +559,7 @@ def test_o_que_chega_no_centro_segue_a_regra_do_centro(cena, antes, x, depois):
     r = chegar(c, cid, admin(c), antes, x)
     assert r.status_code == 200, r.text
     assert estoque(c, admin(c), cid)["Água"] == depois
-    assert r.json()["item_agora"] == {"status": depois[0], "quantidade": depois[1]}
+    assert marcacao.resumido(r.json()["item_agora"]) == depois
 
 
 def test_ambulancia_que_chega_no_centro_com_a_linha_tirada_nao_entra_na_lista(cena):
@@ -569,15 +569,15 @@ def test_ambulancia_que_chega_no_centro_com_a_linha_tirada_nao_entra_na_lista(ce
     enviar(c, c.reg, pedido(c, admin(c), cid, "ambulancia", "aberto")["id"], 2, DOADOR)
     tirar(c, admin(c), cid, "ambulancia")
     r = receber(c, admin(c), cid, pedido(c, admin(c), cid, "ambulancia", "a_caminho")["id"])
-    assert r.status_code == 200 and r.json()["item_agora"] is None
+    assert r.status_code == 200 and marcacao.resumido(r.json()["item_agora"]) == (None, None)
     assert "Ambulância" not in estoque(c, admin(c), cid)
 
 
 @pytest.mark.parametrize("antes,x,depois", [
-    pytest.param(None, 200, ("ok", 200), id="fora da lista volta como OK"),
-    pytest.param(("ok", None), 200, ("ok", None), id="OK sem quantidade continua OK"),
+    pytest.param(None, 200, (None, 200), id="fora da lista volta com o que chegou"),
+    pytest.param(("ok", None), 200, ("ok", 200), id="OK sem quantidade ganha o que chegou"),
     pytest.param(("ok", 100), 200, ("ok", 300), id="OK com quantidade soma e continua OK"),
-    pytest.param(("urgente", 100), 300, ("ok", 200), id="Urgente abaixo de zero vira OK com o excedente"),
+    pytest.param(("urgente", 100), 300, ("urgente", None), id="Urgente mais que atendida: a marca do gestor fica"),
 ])
 def test_o_que_chega_num_abrigo_segue_a_regra_de_sempre(cena, antes, x, depois):
     c = cena
@@ -691,9 +691,11 @@ SEM_CENTRO = {
     ("POST", "/brasil/dev/abrigos/{abrigo_id}/verificar"): [("gestor", "centro", None)],
     ("GET", "/brasil/abrigos/{abrigo_id}/pessoas"): [("gestor", "centro", None)],
     ("GET", "/brasil/abrigos/{abrigo_id}/lotacao"): [("gestor", "centro", None)],
+    ("GET", "/brasil/abrigos/{abrigo_id}/taxas"): [("gestor", "centro", None)],
     ("POST", "/brasil/abrigos/{abrigo_id}/chegadas"): [("gestor", "centro", CHEGADA)],
     ("POST", "/brasil/abrigos/{abrigo_id}/busca"): [("gestor", "centro", BUSCA), ("gestor", "abrigo", BUSCA)],
     ("POST", "/brasil/abrigados/{pessoa_id}/saida"): [("gestor", "pessoa", None)],
+    ("GET", "/brasil/regional/abrigos/{abrigo_id}"): [("regional", "centro", None)],
     ("POST", "/brasil/regional/abrigos/{abrigo_id}/verificar"): [("regional", "centro", None)],
     ("GET", "/brasil/admin/sensiveis"): [("admin", "nenhum", None)],
     ("POST", "/brasil/admin/sensiveis/{regional_id}/{abrigo_id}/aprovar"): [("admin", "centro", None)],
@@ -705,6 +707,10 @@ SEM_CENTRO = {
     ("POST", "/brasil/ong/abrigos/{abrigo_id}/gestor/remover"): [("ong", "centro", None)],
     ("POST", "/brasil/abrigos/{abrigo_id}/gestor/sair"): [("gestor", "centro", None)],
     ("POST", "/brasil/abrigos/{abrigo_id}/ong/sair"): [("gestor", "centro", None)],
+    # a saída e os avisos (ADR 0020) são só do abrigo de origem: o centro pula o "Saiu"
+    ("GET", "/brasil/abrigos/{abrigo_id}/avisos"): [("gestor", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/saidas/{pedido_id}/saiu"): [("gestor", "centro", None)],
+    ("POST", "/brasil/abrigos/{abrigo_id}/saidas/{pedido_id}/recusar"): [("gestor", "centro", None)],
 }
 # Rotas que podem mostrar um centro (cada uma tem teste próprio acima ou em "nenhuma resposta traz capacidade").
 MOSTRA_CENTRO = {
@@ -713,6 +719,8 @@ MOSTRA_CENTRO = {
     ("GET", "/brasil/regional/relatorio"), ("GET", "/brasil/regional/relatorio.csv"),
     ("POST", "/brasil/regional/abrigos/{abrigo_id}/assumir"),
     ("GET", "/brasil/regional/pedidos"), ("POST", "/brasil/regional/pedidos/{pedido_id}/enviar"),
+    ("GET", "/brasil/regional/necessidades"), ("GET", "/brasil/regional/envios"), ("GET", "/brasil/regional/contestacoes"),
+    ("POST", "/brasil/regional/pedidos/{pedido_id}/contestacao"),
     ("POST", "/brasil/regional/pedidos/{pedido_id}/escalar"), ("POST", "/brasil/regional/pedidos/{pedido_id}/cancelar"),
     ("GET", "/brasil/abrigos/{abrigo_id}/estoque"), ("GET", "/brasil/abrigos/{abrigo_id}/pedidos"),
     ("POST", "/brasil/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber"), ("GET", "/brasil/abrigos/{abrigo_id}/saidas"),
@@ -730,10 +738,13 @@ NAO_DEVOLVEM_LUGAR = {
     ("POST", "/brasil/crises/{crisis_id}/notificar"), ("GET", "/brasil/notificacoes"), ("GET", "/brasil/distribuicao"),
     ("GET", "/brasil/previsoes"), ("GET", "/brasil/abrigos/municipio"), ("GET", "/brasil/centros/municipio"),
     ("GET", "/brasil/itens/grupos"),
-    ("GET", "/brasil/itens/sugestoes"), ("POST", "/brasil/itens"), ("GET", "/brasil/admin/regionais"),
+    # a fila não diz de qual abrigo o item veio (ADR 0022); teste próprio em test_itens_novos.py
+    ("GET", "/brasil/regional/itens-novos"), ("POST", "/brasil/regional/itens-novos/{item_id}/aprovar"),
+    ("POST", "/brasil/regional/itens-novos/{item_id}/juntar"),
+    ("POST", "/brasil/itens"), ("GET", "/brasil/admin/regionais"),
     ("POST", "/brasil/admin/regionais/{uid}/confirmar"), ("GET", "/brasil/regional/eu"), ("GET", "/brasil/municipios"),
     ("GET", "/brasil/regional/municipios"), ("GET", "/brasil/saude"), ("GET", "/brasil/malha"), ("POST", "/brasil/login"),
-    ("POST", "/brasil/cadastro"), ("POST", "/brasil/cadastro/regional"), ("POST", "/brasil/dev/usuario/{perfil}"),
+    ("POST", "/brasil/admin/gestores-abrigo"), ("POST", "/brasil/admin/regionais"), ("POST", "/brasil/dev/usuario/{perfil}"),
     ("GET", "/brasil/usuarios/{uid}"), ("GET", "/brasil/crises"), ("POST", "/brasil/crises/{crisis_id}/inscrever"),
     ("POST", "/brasil/crises/{crisis_id}/cancelar"), ("GET", "/brasil/usuarios/{uid}/inscricoes"),
     ("GET", "/brasil/ingestao/status"),
@@ -771,7 +782,7 @@ def test_centro_nunca_aparece_em_pessoas_busca_abrigos_de_protecao_nem_verificac
     falhas = []
     for (metodo, rota), chamadas in SEM_CENTRO.items():
         for quem, alvo, corpo_ in chamadas:
-            url = rota.format(abrigo_id=alvos[alvo], pessoa_id=c.pessoa, regional_id=c.reg)
+            url = rota.format(abrigo_id=alvos[alvo], pessoa_id=c.pessoa, regional_id=c.reg, pedido_id=1)
             r = c.cli.request(metodo, url, json=corpo_, headers=como(c.ids[quem]))
             esperado = 404 if alvo in ("centro", "pessoa") else 200
             if r.status_code != esperado or NOME in r.text or PESSOA_DO_CENTRO in r.text:
@@ -821,9 +832,11 @@ FUNCOES_COM_CENTROS = {"lugares_visiveis", "lugar_do_regional"}
 # o centro entrar.
 LEEM_LUGARES = {
     "abrigos.py": "define as consultas prontas sobre `vista_lugares`",
+    "cartoes.py": "o item no lugar: o centro não tem conta e cede tudo o que tem",
     "centros.py": "o centro é o objeto do módulo: lista, lê e confere o centro",
     "cobertura.py": "visão do Regional: abrigos de um lado, centros do outro",
     "db.py": "define as duas vistas no esquema",
+    "necessidades.py": "o centro também pede e é origem sugerida; em \"Sem contagem\" só entram abrigos",
     "pedidos.py": "nome do destino e da origem do pedido: o centro entra como lugar",
     "relatorios.py": "uma linha por abrigo e centro da visão; pessoas e capacidade só dos abrigos",
     "semear_teste.py": "apaga também os centros do `regional` e o que depende deles: precisa ver abrigos e centros",
@@ -1313,7 +1326,7 @@ def banco_de_antes(banco):
     conn.execute("DROP VIEW IF EXISTS vista_abrigos")
     conn.commit()
     conn.close()
-    assert vistas_do_arquivo(banco) == set()
+    assert not vistas_do_arquivo(banco) & {"vista_abrigos", "vista_lugares"}
     db._prontos.clear()  # a API que sobe de novo abre o arquivo como quem nunca o abriu
     return banco, abrigo, centro
 

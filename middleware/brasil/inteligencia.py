@@ -62,7 +62,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         finally:
             conn.close()
 
-    @r.put("/crises/{crisis_id}/verificacao")
+    @r.put("/crises/{crisis_id:path}/verificacao")
     def verificar(crisis_id: str, v: Verificacao, u: dict = Depends(admin)):
         if v.acao not in ("confirmar", "descartar"):
             raise HTTPException(422, "Ação inválida; use confirmar ou descartar")
@@ -98,13 +98,13 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         raise HTTPException(403, "O chat é para voluntários e ONGs")
 
     # ── matching e notificações (FR-032, FR-035) ─────────────────────
-    @r.get("/crises/{crisis_id}/matching")
+    @r.get("/crises/{crisis_id:path}/matching")
     def ver_matching(crisis_id: str, limite: int = 20, habilidades: str = "", u: dict = Depends(ong_ou_admin)):
         """`habilidades` (separadas por vírgula) troca as do tipo da crise pelas do plano da campanha."""
         habs = [h.strip() for h in habilidades.split(",") if h.strip()]
         return assistentes.matching(cfg, crisis_id, min(limite, 100), habilidades=habs or None)
 
-    @r.get("/crises/{crisis_id}/plano")
+    @r.get("/crises/{crisis_id:path}/plano")
     def plano(crisis_id: str, u: dict = Depends(ong_ou_admin)):
         """Plano sugerido (regras do assistente) e quem já atua na crise, para o popup e a nova campanha."""
         p = assistentes.plano_campanha(cfg, crisis_id)
@@ -120,7 +120,7 @@ def criar_router(cfg: Config, acesso: Acesso) -> APIRouter:
         return p | {"campanhas_ativas": len(ativas), "minha_campanha": minha,
                     "voluntarios_na_crise": assoc["voluntarios"], "ongs_na_crise": assoc["ongs"]}
 
-    @r.post("/crises/{crisis_id}/notificar")
+    @r.post("/crises/{crisis_id:path}/notificar")
     def notificar(crisis_id: str, n: Notificar, u: dict = Depends(ong_ou_admin)):
         conn = db.conectar(cfg)
         try:

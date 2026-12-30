@@ -9,17 +9,12 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Quem decide / o que destrava:** o cliente, sob a LGPD. **Bloqueia carregar qualquer dado real**; até lá só os dados
   fictícios da semente (`semear_teste.py`).
 
-## 2. Curadoria de quase-duplicados na lista compartilhada de itens
-- **O quê:** um jeito de unir ou renomear itens quase iguais ("agua" e "Água mineral") na lista `itens`, mantendo o
-  estoque dos abrigos apontando para o item certo.
-- **Por quê:** a lista cresce com itens criados por qualquer gestor; o agente `itens_duplicados` só sinaliza e nunca une
-  (ADR 0007), então quase-duplicados podem se acumular e atrapalhar a soma por item.
-- **Quem decide / o que destrava:** o João, ao definir quem faz a curadoria (papel novo ou admin) e como unir sem perder
-  dados de outro abrigo. Adiado por decisão do João (2026-11-23).
+## 2. Curadoria de quase-duplicados na lista compartilhada de itens (feito)
+- Feito na ADR 0022: um Regional confirmado aprova o item novo ou o junta a um que já existe, levando o estoque e os pedidos.
 
 ## 3. Ligar o CSRF em modo de bloqueio (bloqueia deploy)
 - **O quê:** ligar `CSRF_MODE=enforce`. Antes, todo formulário leva `{% csrf_token %}` (hoje só
-  `cadastro_regional.html`; faltam `entrar.html`, `cadastro.html` e os de `frontend/templates/`) e o fetch do
+  `entrar.html`; faltam os de `frontend/templates/`) e o fetch do
   encaminhador leva o cabeçalho `X-CSRF-Token` (o `csrf.js` e a `<meta name="csrf-token">` da `fix/security-backlog`).
 - **Por quê:** `frontend/csrf.py` está instalado em modo `report`: ele só registra no log o POST sem token e deixa
   passar. Até o `enforce`, nenhum formulário está protegido por token; só pelo cookie `SameSite=Lax`.
@@ -133,11 +128,8 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
   confirmada, não mexer no conteúdo ou devolvê-la para "não verificada".
 - **Quem decide / o que destrava:** o João. Muda a regra de gravação da ingestão interna também.
 
-## 16. Cadastro revela se o e-mail já tem conta (bloqueia deploy)
-- **O quê:** `POST /brasil/cadastro` e `POST /brasil/cadastro/regional` respondem 409 "Já existe uma conta com este
-  e-mail" (`rotas.py`), e nada limita as tentativas. Dá para testar e-mails e encher a fila do admin com Regionais
-  falsos. Correção proposta (ainda não decidida): mensagem genérica e limite de tentativas por IP.
-- **Bloqueio de deploy:** não publicar em produção sem este item; branch própria (decisão do João, 2026-12-15).
+## 16. Cadastro revela se o e-mail já tem conta (feito)
+- Feito na ADR 0025: o cadastro aberto não existe mais, e só o admin, já dentro do sistema, recebe o "Já existe uma conta com este e-mail".
 
 ## 17. Senhas com SHA-256 sem sal (bloqueia deploy)
 - **O quê:** `rotas._hash` guarda a senha com SHA-256 sem sal. Trocar por `generate_password_hash` do Werkzeug (já
@@ -205,3 +197,44 @@ Pendências da fatia 1 (`feat/brasil-abrigos`). Contexto em `WALKTHROUGH.md` e n
 - **Por quê:** reproduzido em 2026-12-28, bloqueando o CDN. É a causa provável de uma falha solta do teste AC-019.1.
 - **O que destrava:** servir o Leaflet pelo próprio app, em vez do CDN. É a correção preferida pelo João (2026-12-28), e
   também ajuda no uso sem internet.
+
+## 33. Publicar o estoque novo: sem volta depois da troca (bloqueia o deploy)
+- **O quê:** antes de publicar, parar a versão antiga e ter um backup conferido do banco do Brasil. Os passos estão no
+  README, em "Checklist de publicação do estoque novo".
+- **Por quê:** a versão nova copia `abrigo_itens` uma vez e não escreve mais nela. Se a antiga voltar, ou rodar junto,
+  lê dados parados, pode reabrir pedidos já recebidos, e o que ela gravar se perde.
+- **Quem decide / o que destrava:** o João autoriza a publicação, com o backup conferido.
+
+## 34. Barra da água: mostrar o que está a caminho
+- **O quê:** no cartão do item, a barra mostra só o estoque. O que está a caminho apareceria como um trecho mais claro.
+- **Por quê:** o gestor vê de relance se o que já vem resolve a falta. Pedido pelo João (2026-12-28).
+- **Quem decide / o que destrava:** nada. Não bloqueia deploy.
+
+## 35. Corrigir um item depois de aprovado
+- **O quê:** uma tela para mudar o nome, o grupo, o tipo ou o consumo de um item já aprovado, e para juntar dois aprovados.
+- **Por quê:** hoje a decisão do Regional não tem volta pela tela (ADR 0022). O abrigo só muda o próprio consumo, em "Taxas".
+- **Quem decide / o que destrava:** o João, depois do teste com o cliente. Não bloqueia deploy.
+
+## 36. Trocar a própria senha
+- **O quê:** não há tela para a pessoa trocar a senha. Quem entra com a senha gerada pelo admin (ADR 0025) continua com ela, e
+  o admin a conhece: pode entrar no lugar dela, e nada registra quem criou a conta de Gestor de Abrigo. Se a resposta se perder
+  na rede, não há como gerar outra senha. Direção possível: trocar no primeiro acesso. Fazer junto com o item 17 (bloqueia o
+  deploy com dados reais).
+
+## 37. Achados do teste com personas (2026-12-30), à espera de decisão
+Cinco pessoas fictícias usaram o app sem explicação. O que era defeito claro já foi corrigido. Falta decidir:
+- **O abrigo não sabe quem recebeu o pedido.** A tela diz "em aberto" e não diz quem cuida, nem se alguém viu.
+- **O voluntário aceita o convite e fica sem próximo passo:** faltam local, data e contato, e não há como desistir.
+- **Rotina do admin:** ao voltar, os passos já feitos aparecem de novo. O passo "onde falta gente" não leva a nenhuma ação.
+- **Notícia e Regional:** "Descartar" não pergunta antes, e não dá para recusar um Regional pendente.
+- **Cadastrar abrigo pede latitude e longitude:** falta marcar no mapa ou achar pelo endereço.
+- **Ícones sem legenda:** o mesmo relógio significa "não verificado" e "sem contagem".
+- **Mapa no celular:** abre no Brasil inteiro, e não na região da pessoa.
+- **Telegram:** a tela manda falar com o bot, mas não diz o nome dele.
+
+## 38. Achados da revisão isolada (2026-12-30), à espera de decisão
+- **Gestor de Área:** quando existir, decide a contestação que o próprio Regional fez num centro (ADR 0026). Hoje ela fica parada.
+- **Contagem depois do envio:** se a origem conta de novo e só então toca em "Saiu", o desconto acontece duas vezes.
+- **Relatório:** um envio em que chegou 0 conta como recebido.
+- **Juntar itens:** o valor de antes não fica guardado, e a tela não diz quantos abrigos mudam.
+- **Centro com 0 em estoque mostra o ícone de OK.**

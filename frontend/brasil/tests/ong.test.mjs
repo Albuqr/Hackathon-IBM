@@ -1,8 +1,8 @@
 // Telas da ONG (frontend/brasil/static/ong.js). Rodar: node --test frontend/brasil/tests/ong.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { textoContagem, selosDoAbrigo, avisoSemGestor, ordenarAbrigos, textoDaParte, estadoDaParte, textoDoPedido,
-  abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO, EFEITO, saidasDoGestor } from "../static/ong.js";
+import { textoContagem, selosDoAbrigo, gruposDoAbrigo, avisoSemGestor, ordenarAbrigos, textoDaParte, estadoDaParte, textoDoPedido,
+  abrigosDoConflito, tirarDoPedido, CONVITE_ESTADO, EFEITO, saidasDoGestor, textoDoEfeito, tituloDoResultado } from "../static/ong.js";
 
 const abrigo = (id, nome, extra = {}) => ({ id, nome, sem_gestor: false, verificado: false, sensivel: false, ativo: true, relacao: "criado", ...extra });
 
@@ -14,13 +14,17 @@ test("contagem: o rótulo do servidor, sem tentar adivinhar o número", () => {
   assert.equal(textoContagem({ n: 3, rotulo: "menos de 5" }), "menos de 5");  // mesmo que o n venha, o rótulo manda
 });
 
-test("sem gestor é o primeiro selo e o forte", () => {
+test("sem gestor é o primeiro ícone, no vermelho do urgente", () => {
   const selos = selosDoAbrigo(abrigo(1, "A", { sem_gestor: true, sensivel: true, ativo: false }));
-  assert.deepEqual(selos[0], { texto: "Sem gestor", classe: "selo selo-alerta" });
-  assert.deepEqual(selos.map((s) => s.texto), ["Sem gestor", "Não verificado", "Proteção", "Inativo", "Criado pela ONG"]);
-  const ok = selosDoAbrigo(abrigo(2, "B", { verificado: true, relacao: "trazido" }));
-  assert.deepEqual(ok.map((s) => s.texto), ["Verificado", "Entrou na ONG"]);
-  assert.ok(!ok.some((s) => s.classe.includes("alerta")));
+  assert.deepEqual(selos.map((s) => [s.texto, s.tipo]),
+    [["Sem gestor", "urgente"], ["Não verificado", "espera"], ["Proteção", "protegido"], ["Inativo", "encerrado"]]);
+  assert.deepEqual(selosDoAbrigo(abrigo(2, "B", { verificado: true })), [{ texto: "Verificado", tipo: "ok" }]);
+});
+
+test("os quatro grupos, na ordem, com o status de cada um", () => {
+  const grupos = { sustento: "urgente", profissionais: null, energia_mobilidade: "ok", estrutura_ativos: "sobrando" };
+  assert.deepEqual(gruposDoAbrigo(abrigo(1, "A", { grupos })).map((g) => [g.nome, g.status]),
+    [["Sustento", "urgente"], ["Profissionais", null], ["Energia e Mobilidade", "ok"], ["Estrutura e Ativos", "sobrando"]]);
 });
 
 test("o aviso do topo conta os abrigos sem gestor", () => {
@@ -66,7 +70,14 @@ test("o gestor só sai da gestão do abrigo criado pela ONG; o trazido só sai d
 });
 
 test("o efeito do pedido não diz se o abrigo já pedia mais ou menos que a ONG", () => {
-  assert.deepEqual(Object.keys(EFEITO), ["criado", "ja_pedido"]);
+  assert.deepEqual(Object.keys(EFEITO), ["criado", "ja_pedido", "nao_usa"]);
+});
+
+test("o abrigo que não usa o item aparece no resultado sem quantidade", () => {
+  assert.equal(textoDoEfeito({ quantidade: null, efeito: "nao_usa" }, "litros"), "Não usa este item");
+  assert.equal(textoDoEfeito({ quantidade: 50, efeito: "criado" }, "litros"), "50 litros · Criado");
+  assert.equal(tituloDoResultado({ id: 7, item: { nome: "Água" } }), "Pedido enviado: Água");
+  assert.equal(tituloDoResultado({ id: null, item: { nome: "Água" } }), "Nada foi pedido: Água");
 });
 
 test("estados do convite em português", () => {

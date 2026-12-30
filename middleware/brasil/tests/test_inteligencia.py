@@ -196,7 +196,7 @@ def test_ac_030_1_chat_do_voluntario_recomenda_crises_proximas_compativeis(api):
     ids = [c["id"] for c in r["dados"]["crises"]]
     assert r["provedor"] == "local" and ids[0] == "cemaden-poa" and len(ids) <= 10
     dist = [c["distancia_km"] for c in r["dados"]["crises"]]
-    assert dist == sorted(dist) and "Quero ajudar" in r["texto"]
+    assert dist == sorted(dist) and "Inscrever-se" in r["texto"]
 
 
 # AC-031.1

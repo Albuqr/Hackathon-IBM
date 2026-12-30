@@ -147,6 +147,58 @@ def test_itens_e_estoque_entram_no_merge_reaproveitando_o_item_que_o_crisis_ja_t
     assert agua_cr != agua_br
 
 
+def test_o_estoque_por_cobertura_entra_no_merge_com_tudo_remapeado(bancos):
+    """ADR 0019 e 0020: abrigo, item, pedido e pessoa das sete tabelas apontam para os ids do banco unido."""
+    crisis, brasil = bancos
+    t = "2026-12-28T12:00:00+00:00"
+    b = sqlite3.connect(brasil)
+    b.execute("INSERT INTO users (email, password_hash, role, name) VALUES ('gestor@br.org','h','gestor_abrigo','G')")  # id 4
+    b.execute("""INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo)
+                 VALUES (4, 'Abrigo Fictício', -30.03, -51.22, 80, 'temporario')""")  # id 1
+    agua = b.execute("SELECT id FROM itens WHERE nome_busca='agua'").fetchone()[0]
+    novo = b.execute("""INSERT INTO itens (nome, nome_busca, grupo, unidade, criado_por)
+                        VALUES ('Fraldinha', 'fraldinha', 'sustento', 'pacotes', 4)""").lastrowid
+    b.execute("""INSERT INTO itens_tipo (item_id, tipo, situacao, juntado_em, decidido_por, decidido_em)
+                 VALUES (?, 'so_pedido', 'juntado', ?, 4, ?)""", (novo, agua, t))
+    b.execute("""INSERT INTO abrigo_estoque (abrigo_id, item_id, estoque, estoque_em, contado_em, contado_por, pedida)
+                 VALUES (1, ?, 1500, ?, ?, 4, 200)""", (agua, t, t))
+    b.execute("INSERT INTO estoque_contagens (abrigo_id, item_id, quantidade, por, em) VALUES (1, ?, 1500, 4, ?)", (agua, t))
+    b.executemany("INSERT INTO abrigo_taxas (abrigo_id, item_id, taxa_anterior, taxa, extra_saude, por, em) "
+                  "VALUES (1, ?, ?, ?, 5, 4, ?)", [(agua, 15, 17, t), (agua, 17, 18, t)])
+    b.execute("INSERT INTO abrigo_margem (abrigo_id, margem, por, em) VALUES (1, 0.3, 4, ?)", (t,))
+    pedido = b.execute("INSERT INTO pedidos (abrigo_id, item_id, quantidade, estado) VALUES (1, ?, 200, 'recebido')",
+                       (agua,)).lastrowid
+    b.execute("INSERT INTO pedido_saidas (pedido_id, urgente, prazo, saiu_em, saiu_por) VALUES (?, 1, ?, ?, 4)", (pedido, t, t))
+    b.execute("INSERT INTO pedido_recebimentos (pedido_id, enviada, recebida, por, em) VALUES (?, 200, 160, 4, ?)", (pedido, t))
+    b.execute("INSERT INTO pedido_contestacoes (pedido_id, extra, motivo, por, em, aceita, decidido_por, decidido_em) "
+              "VALUES (?, 50, 'Fictício', 4, ?, 1, 4, ?)", (pedido, t, t))
+    b.commit(); b.close()
+    c = sqlite3.connect(crisis)  # o Crisis já tem abrigo, item e pedido com esses ids: os do Brasil ganham outros
+    _preparar_crisis(c)
+    c.execute("INSERT INTO abrigos (gestor_id, nome, lat, lon, capacidade, tipo) VALUES (7,'Do Crisis',-23,-46,10,'permanente')")
+    c.execute("INSERT INTO itens (nome, nome_busca, grupo, unidade) VALUES ('Lonas', 'lonas', 'estrutura_ativos', 'unidades')")
+    c.execute("INSERT INTO pedidos (abrigo_id, item_id, quantidade) VALUES (1, 1, 5)")
+    c.commit(); c.close()
+    unir(crisis, brasil)
+
+    def um(sql):
+        [linha] = linhas(crisis, sql)
+        return linha
+    (g,), (aid,) = um("SELECT id FROM users WHERE email='gestor@br.org'"), um("SELECT id FROM abrigos WHERE nome='Abrigo Fictício'")
+    (agua2,), (novo2,) = um("SELECT id FROM itens WHERE nome_busca='agua'"), um("SELECT id FROM itens WHERE nome_busca='fraldinha'")
+    (ped2,) = um("SELECT id FROM pedidos WHERE estado='recebido'")
+    assert (g, aid, agua2, novo2, ped2) != (4, 1, agua, novo, pedido) and aid != 1 and agua2 != agua and ped2 != pedido
+    assert um("SELECT item_id, juntado_em, decidido_por FROM itens_tipo WHERE situacao='juntado'") == (novo2, agua2, g)
+    assert um("SELECT abrigo_id, item_id, estoque, contado_por, pedida FROM abrigo_estoque") == (aid, agua2, 1500, g, 200)
+    assert um("SELECT abrigo_id, item_id, quantidade, por FROM estoque_contagens") == (aid, agua2, 1500, g)
+    assert linhas(crisis, "SELECT abrigo_id, item_id, taxa, por FROM abrigo_taxas ORDER BY id") == [  # a última é a que vale
+        (aid, agua2, 17, g), (aid, agua2, 18, g)]
+    assert um("SELECT abrigo_id, margem, por FROM abrigo_margem") == (aid, 0.3, g)
+    assert um("SELECT pedido_id, urgente, saiu_por FROM pedido_saidas") == (ped2, 1, g)
+    assert um("SELECT pedido_id, enviada, recebida, por FROM pedido_recebimentos") == (ped2, 200, 160, g)
+    assert um("SELECT pedido_id, extra, por, decidido_por FROM pedido_contestacoes") == (ped2, 50, g, g)
+
+
 def test_familias_e_abrigados_entram_no_merge_com_abrigo_e_familia_remapeados(bancos):
     crisis, brasil = bancos
     b = sqlite3.connect(brasil)

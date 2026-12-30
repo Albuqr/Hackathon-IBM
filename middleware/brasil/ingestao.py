@@ -56,7 +56,7 @@ def fontes_padrao() -> dict:
         "gdacs": chamar("fetch_gdacs", "fetch_gdacs", alert_level="green;orange;red"),
         "eonet": chamar("fetch_eonet", "fetch_eonet", days=30, status="open"),
         "reliefweb": chamar("fetch_reliefweb", "fetch_reliefweb"),
-        "gdelt": chamar("fetch_conflict_data", "fetch_conflict_data", include_fallback=False),
+        "gdelt": chamar("fetch_conflict_data", "fetch_conflict_data"),
     }
 
 
@@ -255,7 +255,8 @@ def crises_ativas(cfg: Config, agora: datetime | None = None) -> list[dict]:
     try:
         linhas = conn.execute(
             """SELECT c.*, COUNT(a.id) AS inscritos,
-                      COALESCE(SUM(a.role='volunteer'), 0) AS voluntarios, COALESCE(SUM(a.role='org'), 0) AS ongs
+                      COALESCE(SUM(a.role='volunteer'), 0) AS voluntarios,
+                      (SELECT COUNT(DISTINCT org_id) FROM campaigns WHERE crisis_id=c.id AND status='active') AS ongs
                FROM crises c LEFT JOIN crisis_associations a ON a.crisis_id=c.id
                WHERE (c.expira_em IS NULL OR c.expira_em > ?) AND c.verificacao != 'descartada'
                GROUP BY c.id ORDER BY c.severity DESC""",
@@ -272,8 +273,9 @@ def crises_ativas(cfg: Config, agora: datetime | None = None) -> list[dict]:
 
 
 def associados(conn, crisis_id: str) -> dict:
-    r = conn.execute("""SELECT COUNT(*), COALESCE(SUM(role='volunteer'), 0), COALESCE(SUM(role='org'), 0)
-                        FROM crisis_associations WHERE crisis_id=?""", (crisis_id,)).fetchone()
+    r = conn.execute("""SELECT COUNT(*), COALESCE(SUM(role='volunteer'), 0),
+                               (SELECT COUNT(DISTINCT org_id) FROM campaigns WHERE crisis_id=? AND status='active')
+                        FROM crisis_associations WHERE crisis_id=?""", (crisis_id, crisis_id)).fetchone()
     return {"inscritos": r[0], "voluntarios": r[1], "ongs": r[2]}
 
 
@@ -315,11 +317,24 @@ def filtrar(crises: list[dict], sev_min: float = 0, uf: str = "", tipo: str = ""
     return out
 
 
-def laco_automatico(cfg: Config, parar: threading.Event, executar_fn=None, esperar=None):
-    """FR-016: a cada BRASIL_INGESTAO_AUTO_MIN minutos (a primeira depois do primeiro intervalo)."""
+def segundos_ate_a_proxima(cfg: Config, agora: datetime | None = None) -> float:
+    """Quanto falta para a próxima coleta, contando da última tentativa gravada. Sem coleta ou já vencida: 0."""
+    agora = agora or datetime.now(timezone.utc)
+    ultima = max((f["tentativa_em"] for f in status(cfg)), default=None)
+    if not ultima:
+        return 0
+    intervalo = cfg.ingestao_auto_min * 60
+    return min(max(intervalo - (agora - utc(ultima, agora)).total_seconds(), 0), intervalo)
+
+
+def laco_automatico(cfg: Config, parar: threading.Event, executar_fn=None, esperar=None, primeira_espera=None):
+    """FR-016: a cada BRASIL_INGESTAO_AUTO_MIN minutos. A primeira espera `primeira_espera` segundos (padrão: um
+    intervalo inteiro)."""
     executar_fn = executar_fn or executar
     esperar = esperar or parar.wait
-    while not esperar(cfg.ingestao_auto_min * 60):
+    espera = cfg.ingestao_auto_min * 60 if primeira_espera is None else primeira_espera
+    while not esperar(espera):
+        espera = cfg.ingestao_auto_min * 60
         try:
             rel = executar_fn(cfg)
             print(f"[brasil] ingestão automática: {rel.get('gravadas')} crises em {rel.get('segundos')}s")
@@ -331,5 +346,7 @@ def iniciar_automatico(cfg: Config) -> threading.Event | None:
     if cfg.ingestao_auto_min <= 0:
         return None
     parar = threading.Event()
-    threading.Thread(target=laco_automatico, args=(cfg, parar), daemon=True, name="brasil-ingestao").start()
+    primeira = segundos_ate_a_proxima(cfg)  # antes da thread: esta conexão já prepara o banco, sem disputa
+    threading.Thread(target=laco_automatico, args=(cfg, parar), kwargs={"primeira_espera": primeira}, daemon=True,
+                     name="brasil-ingestao").start()
     return parar

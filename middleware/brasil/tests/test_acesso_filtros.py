@@ -39,9 +39,34 @@ def test_associados_separados_em_voluntarios_e_ongs(api):
     ong = cli.post("/brasil/dev/usuario/ong").json()["id"]
     cli.post("/brasil/crises/inpe-poa/inscrever", headers=como(vol))
     r = cli.post("/brasil/crises/inpe-poa/inscrever", headers=como(ong)).json()
-    assert (r["inscritos"], r["voluntarios"], r["ongs"]) == (2, 1, 1)
-    [c] = [x for x in cli.get("/brasil/crises").json() if x["id"] == "inpe-poa"]
-    assert (c["voluntarios"], c["ongs"]) == (1, 1)
+    assert (r["inscritos"], r["voluntarios"], r["ongs"]) == (2, 1, 0)  # conta como ONG quem tem campanha ativa aqui
+
+    def ongs():
+        [c] = [x for x in cli.get("/brasil/crises").json() if x["id"] == "inpe-poa"]
+        assert c["voluntarios"] == 1
+        return c["ongs"]
+    campanhas = [cli.post("/brasil/campanhas", json={"title": t, "crisis_id": "inpe-poa", "target_volunteers": 2},
+                          headers=como(ong)).json()["id"] for t in ("Apoio A", "Apoio B")]
+    assert ongs() == 1  # duas campanhas, uma ONG
+    assert cli.post("/brasil/crises/inpe-poa/inscrever", headers=como(vol)).json()["ongs"] == 1
+    for cid in campanhas:
+        assert cli.put(f"/brasil/campanhas/{cid}", json={"status": "closed"}, headers=como(ong)).status_code == 200
+    assert ongs() == 0  # encerrada não conta
+
+
+def test_crise_com_barra_no_id_aceita_todas_as_acoes(api):
+    """A Defesa Civil junta município e UF ("canoas/rs"): 18 das 30 crises de 30/12/2026 davam 404 em tudo."""
+    cli, rotas = api
+    ingestao.executar(rotas.CFG, fontes={"defesacivil": lambda: [
+        {"id": "defesacivil-canoas/rs-inundação", "title": "Inundação em Canoas", "lat": -29.92, "lon": -51.18, "severity": 4,
+         "crisis_type": "hydrological", "source": "defesacivil"}]})
+    quem = {p: como(cli.post(f"/brasil/dev/usuario/{p}").json()["id"]) for p in ("voluntario", "ong", "admin")}
+    url = "/brasil/crises/defesacivil-canoas%2Frs-inunda%C3%A7%C3%A3o"
+    assert cli.post(f"{url}/inscrever", headers=quem["voluntario"]).json()["voluntarios"] == 1
+    assert cli.post(f"{url}/cancelar", headers=quem["voluntario"]).json()["voluntarios"] == 0
+    assert cli.get(f"{url}/plano", headers=quem["ong"]).status_code == 200
+    assert cli.get(f"{url}/matching", headers=quem["ong"]).status_code == 200
+    assert cli.put(f"{url}/verificacao", json={"acao": "confirmar"}, headers=quem["admin"]).status_code == 200
 
 
 # AC-024.1

@@ -6,7 +6,7 @@
   <p style="margin-bottom:16px"><a class="voltar" href="{{ volta.url }}">‹ {{ volta.nome }}</a></p>
   <div class="pagina-cabeca">
     <h1>Estoque</h1>
-    <p>{{ a.nome }}. Marque o que falta e o que sobra, com a quantidade aproximada.</p>
+    <p>{{ a.nome }}. {% if dados.centro %}Conte o que há e marque como está cada item.{% else %}Conte o que há. O sistema calcula para quantos dias dá e quanto pedir.{% endif %}</p>
   </div>
   {% if erro %}<p class="aviso" role="alert">{{ erro }}</p>{% endif %}
   {% if dados.centro and not a.ativo %}<p class="aviso info" style="margin-bottom:12px">Centro inativo: ele não manda e não abre pedido. O que já está a caminho chega normalmente.</p>{% endif %}

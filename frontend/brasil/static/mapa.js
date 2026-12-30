@@ -3,7 +3,7 @@
 //   Municípios: malha IBGE neutra, nome no hover.   Pixels: cada crise acende os pixels em volta, pela severidade.
 import { PADRAO, lerFiltros, gravarFiltros, filtrosAtivos, filtrar, numeros, opcoes, ordemDeDesenho,
   raioMarcador, nivel, grupoDe } from "./visao.js";
-import { el, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO } from "./cliente.js";
+import { el, icone, acao, avisar, data, rotulo, textoSeguro, linkSeguro, TIPOS, FONTES, SEVERIDADE, VERIFICACAO } from "./cliente.js";
 import { lerCores, estiloMun, camadaMunicipios, camadaUfs, motorPixels } from "./camadas.js";
 
 const CFG = JSON.parse(document.getElementById("br-config").textContent);
@@ -14,7 +14,6 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 const ESCOLHER = PAPEL === "org" && new URLSearchParams(location.search).get("escolher") === "1";
 
 let CORES = {};
-const corSev = (s) => CORES.sev[nivel(s) - 1];
 const corTipo = (tipo) => CORES.tipo[grupoDe(tipo)];
 
 let estado = lerFiltros(location.search);
@@ -63,7 +62,7 @@ async function carregar() {
   }
   const [r, insc, minhas] = await Promise.all([
     acao("crises"),
-    PAPEL === "volunteer" || PAPEL === "org" ? acao("minhas_inscricoes") : Promise.resolve({ ok: true, dados: [] }),
+    PAPEL === "volunteer" ? acao("minhas_inscricoes") : Promise.resolve({ ok: true, dados: [] }),
     PAPEL === "org" ? acao("campanhas_ong") : Promise.resolve({ ok: true, dados: [] }),
     carregarLacunas(),
   ]);
@@ -288,7 +287,7 @@ function conteudo(c) {
   const msg = el("p", { class: "aviso", role: "status", hidden: true });
   const caixa = el("div", { class: "pop", "data-crise": c.id }, [
     el("div", { class: "pop-topo" }, [
-      el("span", { class: `sev s${nivel(c.severity)}`, style: `background:${corSev(c.severity)}`, texto: String(nivel(c.severity)) }),
+      el("span", { class: `sev s${nivel(c.severity)}`, style: `background:var(--sev${nivel(c.severity)})`, texto: String(nivel(c.severity)) }),
       el("span", { class: "pop-titulo", texto: c.title }),
     ]),
     el("div", { class: "pop-meta" }, [
@@ -300,7 +299,7 @@ function conteudo(c) {
       el("span", { texto: data(c.visto_em || c.updated_at || c.created_at) }),
     ]),
     el("div", {}, [
-      el("span", { class: nv ? "selo selo-nv" : "selo verificada", texto: rotulo(VERIFICACAO, c.verificacao || "verificada") }),
+      icone(nv ? "espera" : "ok", rotulo(VERIFICACAO, c.verificacao || "verificada"), { tabindex: "0" }),
       linkSeguro(c.link_fonte) ? el("a", { class: "item-meta", href: linkSeguro(c.link_fonte), target: "_blank", rel: "noopener", texto: " fonte ↗" }) : null,
     ]),
     el("div", { class: "pop-assoc" }, [
@@ -318,13 +317,12 @@ function conteudo(c) {
 function acoes(c, msg) {
   const box = el("div", { class: "acoes" });
   if (PAPEL === "org") acoesOng(c, box);
-  if ((PAPEL === "volunteer" || PAPEL === "org") && !ESCOLHER) {
+  if (PAPEL === "volunteer" && !ESCOLHER) {
     const botao = el("button", { type: "button" });
     const pintar = () => {
       const dentro = INSCRITO.has(c.id);
-      // para a ONG, apoiar é secundário: a ação principal do popup é a campanha
-      botao.className = PAPEL === "org" ? "texto-link pequeno" : `botao botao-pequeno ${dentro ? "botao-neutro" : "botao-primario"}`;
-      botao.textContent = dentro ? (PAPEL === "org" ? "Deixar de apoiar" : "Cancelar inscrição") : (PAPEL === "org" ? "Apoiar crise" : "Inscrever-se");
+      botao.className = `botao botao-pequeno ${dentro ? "botao-neutro" : "botao-primario"}`;
+      botao.textContent = dentro ? "Cancelar inscrição" : "Inscrever-se";
     };
     botao.addEventListener("click", async () => {
       botao.disabled = true;

@@ -29,6 +29,12 @@
 3. Cadastre o domínio na Stadia antes do deploy (veja "Mapa do Crisis").
 4. Depois do deploy, todo mundo entra de novo uma vez. O login exige HTTPS.
 
+**Checklist de publicação do estoque novo (não há volta depois da troca):**
+1. Pare a API antiga. A versão antiga e a nova nunca rodam ao mesmo tempo.
+2. Faça o backup do banco do Brasil e confira que ele abre e tem os mesmos pedidos e itens.
+3. Só então suba a versão nova. Ela copia o estoque sozinha na primeira abertura.
+4. Não volte à versão antiga: ela lê a tabela antiga, parada, e pode reabrir pedidos já recebidos. Um problema se corrige com uma versão nova.
+
 **Como rodar local agora:** `CRISIS_MODO_DEV=1` dispensa as chaves. Para o login de teste, também `BRASIL_DEV_LOGIN=1`. Os comandos completos estão em `middleware/brasil/README.md`.
 
 **Testes** (`main` em `cd98ea0`): 772 testes Python e 44 Node passando.
@@ -247,7 +253,7 @@ As tools são registradas no IBM watsonx Orchestrate via decorator `@tool` e tam
 | `fetch_usgs` | Busca terremotos do USGS (M4.5+) via GeoJSON. Mapeia magnitude para severidade 1–5. Suporta janelas de 1, 7 ou 30 dias. |
 | `fetch_gdacs` | Consome o feed RSS/XML do GDACS para enchentes, ciclones, terremotos, vulcões e incêndios. Filtra por nível de alerta (green/orange/red). |
 | `fetch_eonet` | Busca eventos NASA EONET (incêndios florestais, tempestades severas, vulcões, secas). Usa a geometria mais recente de cada evento. |
-| `fetch_conflict_data` | Baixa o CSV zip do GDELT Events v2 (atualizado a cada 15 min), filtra eventos de conflito armado (CAMEO roots 18/19/20) em zonas ativas, e inclui fallback hardcoded para os maiores conflitos conhecidos. |
+| `fetch_conflict_data` | Baixa o CSV zip do GDELT Events v2 (atualizado a cada 15 min) e filtra eventos de conflito armado (CAMEO roots 18/19/20) em zonas ativas. |
 | `fetch_reliefweb` | Consome a API REST do ReliefWeb (ONU/OCHA) para desastres humanitários com status `current`. |
 | `classify_crisis` | Classifica severidade, urgência e tipo de uma crise usando prompt few-shot com Granite 3.3-8B via watsonx AI SDK. Retorna JSON com confidence e justificativa. |
 | `save_classification` | Combina o evento original com a classificação do `classify_crisis` e salva via `POST /save_events` na API do VPS. |
@@ -539,6 +545,10 @@ Antes do push, rode as mesmas checagens do CI. O semgrep fica fora do `requireme
 #### 5. Deploy em produção com Easypanel
 
 O projeto está configurado para deploy no [Easypanel](https://easypanel.io) com Traefik e Let's Encrypt. O `docker-compose.yml` inclui labels para roteamento automático em `hackathon.albuqr.com`. Certifique-se de que a rede `easypanel-hktn2k26` existe no seu servidor antes de subir.
+
+As crises do Brasil se atualizam sozinhas: a API consulta as fontes a cada 30 minutos, e já na subida se a última consulta venceu (`BRASIL_INGESTAO_AUTO_MIN`
+no `docker-compose.yml`). Se o painel não usa esse arquivo, ponha a variável na API. O mapa do Crisis se atualiza quando
+alguém o abre e a última coleta tem mais de 60 minutos.
 
 #### Mapa do Crisis (Stadia Maps)
 
@@ -845,7 +855,7 @@ Tools are registered in IBM watsonx Orchestrate via the `@tool` decorator and al
 | `fetch_usgs` | Fetches USGS earthquakes (M4.5+) via GeoJSON. Maps magnitude to severity 1–5. Supports 1, 7, or 30-day windows. |
 | `fetch_gdacs` | Consumes the GDACS RSS/XML feed for floods, cyclones, earthquakes, volcanoes, and wildfires. Filters by alert level (green/orange/red). |
 | `fetch_eonet` | Fetches NASA EONET events (wildfires, severe storms, volcanoes, droughts). Uses the most recent geometry point of each event. |
-| `fetch_conflict_data` | Downloads the GDELT Events v2 CSV zip (updated every 15 min), filters armed conflict events (CAMEO roots 18/19/20) in active zones, and includes hardcoded fallback for major known conflicts. |
+| `fetch_conflict_data` | Downloads the GDELT Events v2 CSV zip (updated every 15 min) and filters armed conflict events (CAMEO roots 18/19/20) in active zones. |
 | `fetch_reliefweb` | Consumes the ReliefWeb REST API (UN/OCHA) for humanitarian disasters with status `current`. |
 | `classify_crisis` | Classifies severity, urgency, and type of a crisis using a few-shot prompt with Granite 3.3-8B via the watsonx AI SDK. Returns JSON with confidence score and justification. |
 | `save_classification` | Combines the original event with the classification from `classify_crisis` and saves via `POST /save_events` to the VPS API. |

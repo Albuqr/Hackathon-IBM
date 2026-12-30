@@ -6,13 +6,12 @@ A ONG pede um item a seus abrigos. Cada parte vira o pedido normal do abrigo, pe
 a fase do pedido, nunca o estoque; o abrigo que saiu da ONG aparece com `saiu: true` e sem nada dele.
 """
 import math
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from . import db, pedidos
+from . import cartoes, db, pedidos
 from .acesso import Acesso
 from .config import Config
 from .ong import abrigo_da_ong, abrigos_da_ong
@@ -26,9 +25,9 @@ BARRADO_MSG = "O item já está atendido ou sobrando nestes abrigos; tire-os do 
 # o que a ONG lê no lugar do efeito gravado: `mantido` e `aumentado` diriam se o abrigo já pedia mais ou menos que ela (Q43)
 EFEITO_PUBLICO = {"mantido": "ja_pedido", "aumentado": "ja_pedido"}
 
-SQL_ITEM = "SELECT id, nome, unidade FROM itens WHERE id=?"
-SQL_SITUACAO = "SELECT status, quantidade FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
-SQL_STATUS = "SELECT status FROM abrigo_itens WHERE abrigo_id=? AND item_id=?"
+SQL_ITEM = (  # só o aprovado: o pendente é de quem o criou e de quem já o usa (ADR 0019)
+    "SELECT i.id, i.nome, i.unidade FROM itens i JOIN itens_tipo t ON t.item_id = i.id WHERE i.id=? AND t.situacao = 'aprovado'"
+)
 SQL_PEDIDOS = (
     "SELECT p.id, p.item_id, i.nome AS item_nome, i.unidade, p.modo, p.total, p.criado_em, q.abrigo_id, q.quantidade, q.efeito "
     "FROM ong_pedidos p JOIN itens i ON i.id = p.item_id JOIN ong_pedido_partes q ON q.ong_pedido_id = p.id "
@@ -36,9 +35,9 @@ SQL_PEDIDOS = (
 )
 # a fase do (abrigo, item), na hora: a caminho, senão aberto (aberto ou escalado), senão recebido depois do pedido da ONG
 SQL_FASE = (
-    "SELECT CASE WHEN SUM(estado='a_caminho') > 0 THEN 'a_caminho' WHEN SUM(estado IN ('aberto','escalado')) > 0 THEN 'aberto' "
+    "SELECT CASE WHEN SUM(estado IN ('aguardando_saida','a_caminho')) > 0 THEN 'a_caminho' WHEN SUM(estado IN ('aberto','escalado')) > 0 THEN 'aberto' "
     "WHEN SUM(estado='recebido' AND julianday(recebido_em) > julianday(?)) > 0 THEN 'recebido' END "
-    "FROM pedidos WHERE abrigo_id=? AND item_id=?"
+    "FROM vista_pedidos WHERE abrigo_id=? AND item_id=?"
 )
 
 
@@ -66,10 +65,6 @@ class Pedido(BaseModel):
         return self
 
 
-def _agora() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _dividir(total: float, ids: list[int]) -> dict[int, float]:
     """Parte o total em partes inteiras iguais; o resto vai, um a um, aos primeiros por id (10 em 3 = 4, 3, 3)."""
     if total != math.floor(total):
@@ -80,17 +75,13 @@ def _dividir(total: float, ids: list[int]) -> dict[int, float]:
     return {a: float(base + (1 if i < resto else 0)) for i, a in enumerate(sorted(ids))}
 
 
-def _plano(conn, abrigo_id: int, item_id: int, q: float) -> tuple[str, str | None]:
-    """Q45 revisto (P3): o que fazer com um abrigo. Devolve (efeito, status a gravar); status None = nada a gravar.
-    Efeito 'barrado' quando o item está em OK ou Sobrando com quantidade, ou Sobrando sem quantidade."""
-    s = conn.execute(SQL_SITUACAO, (abrigo_id, item_id)).fetchone()
-    if s is None:
-        return "criado", "precisa"
-    if s["status"] == "sobrando" or (s["status"] == "ok" and s["quantidade"] is not None):
-        return "barrado", None
-    if s["status"] == "ok" or s["quantidade"] is None:
-        return "criado", "precisa" if s["status"] == "ok" else s["status"]
-    return ("mantido", None) if q <= s["quantidade"] else ("aumentado", s["status"])
+def _plano(c: dict, q: float) -> str:
+    """Q45 revisto (P3): o efeito num abrigo. 'barrado' quando o item está Sobrando, ou OK com estoque conhecido."""
+    if (c["status"] == "sobrando" or (c["status"] == "ok" and c["estoque"] is not None)):
+        return "barrado"
+    if c["pedida"] is None:
+        return "criado"
+    return "mantido" if q <= c["pedida"] else "aumentado"
 
 
 def pedir(conn, d: Pedido, u: dict):
@@ -101,42 +92,50 @@ def pedir(conn, d: Pedido, u: dict):
         raise HTTPException(404, "Item não encontrado")
     pedidos_ids = [p.abrigo_id for p in d.partes] if d.partes is not None else d.abrigos
     abrigos = {a: abrigo_da_ong(conn, a, u) for a in sorted(pedidos_ids)}  # 404 igual para todo abrigo fora do escopo
+    hora = cartoes.agora()
+    cartao = {a: cartoes.um(conn, a, item["id"], hora) for a in abrigos}
+    usam = [a for a in abrigos if cartao[a]["usa"]]  # quem marcou "Não usamos" fica de fora, só para este item
     if d.partes is not None:
         quantidades = {p.abrigo_id: p.quantidade for p in d.partes}
         modo, total = "por_abrigo", None
     else:
-        quantidades = _dividir(d.total, pedidos_ids)
+        quantidades = _dividir(d.total, usam) if usam else {}
         modo, total = "igual", d.total
-    planos = {a: _plano(conn, a, item["id"], quantidades[a]) for a in abrigos}
-    barrados = [{"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"]} for a, (efeito, _) in planos.items() if efeito == "barrado"]
+    planos = {a: _plano(cartao[a], quantidades[a]) for a in usam}
+    barrados = [{"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"]} for a, efeito in planos.items() if efeito == "barrado"]
     if barrados:
         conn.rollback()
         return JSONResponse({"detail": BARRADO_MSG, "abrigos": barrados}, status_code=409)
-    agora = _agora()
+    partes = [{"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"], "quantidade": None, "efeito": "nao_usa"}
+              for a in abrigos if a not in planos]
+    if not planos:
+        conn.rollback()
+        return {"id": None, "item": dict(item), "criado_em": None, "partes": partes}
+    agora = hora.isoformat()
     pid = conn.execute("INSERT INTO ong_pedidos (ong_id, item_id, modo, total, criado_em) VALUES (?,?,?,?,?)",
                        (u["id"], item["id"], modo, total, agora)).lastrowid
-    partes = []
-    for a, (efeito, status) in planos.items():
-        if status is not None:
-            pedidos.gravar_na_transacao(conn, a, item["id"], status, quantidades[a])
+    for a, efeito in planos.items():
+        if efeito != "mantido":
+            pedidos.pedir(conn, a, item["id"], quantidades[a], hora)
         conn.execute("INSERT INTO ong_pedido_partes (ong_pedido_id, abrigo_id, quantidade, efeito) VALUES (?,?,?,?)",
                      (pid, a, quantidades[a], efeito))
         partes.append({"abrigo_id": a, "abrigo_nome": abrigos[a]["nome"], "quantidade": quantidades[a],
                        "efeito": EFEITO_PUBLICO.get(efeito, efeito)})
     conn.commit()
-    return {"id": pid, "item": dict(item), "criado_em": agora, "partes": partes}
+    return {"id": pid, "item": dict(item), "criado_em": agora, "partes": sorted(partes, key=lambda p: p["abrigo_id"])}
 
 
 def situacao(conn, u: dict) -> list[dict]:
     """Os últimos pedidos da ONG com a situação de cada parte. Parte de abrigo sem vínculo atual não lê nada do abrigo."""
     atuais = {a["id"]: a["nome"] for a in abrigos_da_ong(conn, u["id"])}
+    status = {(a, c["id"]): c["status"] for a, itens in cartoes.por_lugar(conn, atuais, cartoes.agora()).items() for c in itens}
     saida: dict[int, dict] = {}
     for r in conn.execute(SQL_PEDIDOS, (u["id"], LIMITE_PEDIDOS)):
         p = saida.setdefault(r["id"], {"id": r["id"], "item": {"id": r["item_id"], "nome": r["item_nome"], "unidade": r["unidade"]},
                                        "modo": r["modo"], "total": r["total"], "criado_em": r["criado_em"], "partes": []})
         if r["abrigo_id"] in atuais:
-            st = conn.execute(SQL_STATUS, (r["abrigo_id"], r["item_id"])).fetchone()
-            parte = {"abrigo_id": r["abrigo_id"], "abrigo_nome": atuais[r["abrigo_id"]], "item_status": st["status"] if st else None,
+            parte = {"abrigo_id": r["abrigo_id"], "abrigo_nome": atuais[r["abrigo_id"]], 
+                     "item_status": status.get((r["abrigo_id"], r["item_id"])),
                      "fase": conn.execute(SQL_FASE, (r["criado_em"], r["abrigo_id"], r["item_id"])).fetchone()[0], "saiu": False}
         else:
             parte = {"abrigo_id": None, "abrigo_nome": None, "item_status": None, "fase": None, "saiu": True}

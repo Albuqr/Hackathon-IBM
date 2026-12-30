@@ -10,7 +10,7 @@
 <script id="br-crise" type="application/json">{{ crise|tojson }}</script>
 <script id="br-local" type="application/json">{{ local|tojson }}</script>
 <script type="module">
-import { el, acao, avisar, rotulo, TIPOS, FONTES, distanciaKm, montarChat } from "{{ url_for('brasil.static', filename='cliente.js') }}";
+import { el, icone, acao, avisar, rotulo, TIPOS, FONTES, distanciaKm, montarChat } from "{{ url_for('brasil.static', filename='cliente.js') }}";
 import { checklist, continuar } from "{{ url_for('brasil.static', filename='etapas.js') }}";
 import { HABILIDADES, URGENCIAS, lerPlano, temPlano, motivos, cobertura, preSelecionar } from "{{ url_for('brasil.static', filename='campanha.js') }}";
 import { semAcento, grupoDe } from "{{ url_for('brasil.static', filename='visao.js') }}";
@@ -39,7 +39,7 @@ let lacunas = null;
 const opcaoCrise = (c, meta, b) => el("label", { class: "item" }, [
   el("input", { type: "radio", name: "crise", checked: O.crise?.id === c.id, onchange: () => { escolher(c); b.disabled = false; } }),
   el("div", { class: "item-texto" }, [el("span", { class: "item-titulo" }, [ponto(c.crisis_type), c.title]), el("span", { class: "item-meta", texto: [rotulo(TIPOS, c.crisis_type), meta].filter(Boolean).join(" · ") }),
-    c.verificacao === "nao_verificada" ? el("span", { class: "selo selo-nv", texto: "Não verificada" }) : null]),
+    c.verificacao === "nao_verificada" ? icone("espera", "Não verificada") : null]),
 ]);
 const etapaCrise = {
   nome: "Crise", editar: "Trocar", pergunta: "Para qual crise?", ajuda: "Primeiro, as crises perto de você que estão sem gente suficiente.",
@@ -159,12 +159,13 @@ const etapaConvidar = {
       c.replaceChildren();
       if (!r.ok) avisar(msg, r.erro);
       O.ranking = r.ok ? r.dados.filter((m) => m.habilidades_comuns.length) : [];
-      O.rankingDe = chave; O.convPronto = false;
+      O.rankingDe = r.ok ? chave : null; O.convPronto = false;  // se a busca falhou, voltar à etapa tenta de novo
     }
     if (!O.convPronto) { O.conv = new Set(preSelecionar(O.ranking, O.meta)); O.extras.clear(); O.convPronto = true; }
     const resumo = el("div", { class: "cobertura" });
     const lista = el("ul", { class: "lista" });
-    const b = continuar("Continuar", () => O.conv.size > 0);
+    const podeSeguir = () => O.conv.size > 0 || (O.rankingDe && !O.ranking.length);  // sem ninguém compatível, dá para publicar e convidar depois
+    const b = continuar("Continuar", podeSeguir);
     const pessoas = () => [...O.ranking, ...O.extras.values()].filter((p) => O.conv.has(p.volunteer_id));
     function pintarResumo() {
       const cob = cobertura(O.hab, pessoas());
@@ -175,7 +176,7 @@ const etapaConvidar = {
           el("div", { class: "barra" }, [el("i", { style: `width:${Math.min(100, (x.pessoas / Math.max(1, O.conv.size)) * 100)}%` })]),
           el("b", { texto: x.pessoas ? `${x.pessoas} ${x.pessoas === 1 ? "pessoa" : "pessoas"}` : "ninguém" })])),
         O.ranking.length < O.meta ? el("p", { class: "dica", texto: `Só ${O.ranking.length} voluntários compatíveis no raio da crise. Depois de publicar, a página da campanha avisa quando aparecer mais gente.` }) : null].filter(Boolean));
-      b.disabled = !O.conv.size;
+      b.disabled = !podeSeguir();
     }
     function linha(m) {
       return el("label", { class: "item" }, [

@@ -161,7 +161,7 @@ ABRIGOS_TESTE = [
          [("Rui Fictício Dantas", "Alda Fictícia Dantas", ["deficiencia"], 2, None)],
          [("Pedro Fictício Lima", "Neusa Fictícia Lima", [], 4, 1)],  # já saiu
      ],
-     "estoque": [("agua", "urgente", 500), ("colchoes", "sobrando", 20), ("equipe de saude", "precisa", 2),
+     "estoque": [("agua", "urgente", 500), ("colchoes", "sobrando", 60), ("equipe de saude", "precisa", 2),
                  ("cesta basica", "ok", 30)]},
     {"gestor": "gestor2", "nome": "Ginásio Municipal de Teste", "endereco": "Avenida Fictícia, 200 – Canoas",
      "lat": -29.9177, "lon": -51.1836, "capacidade": 40, "tipo": "temporario", "sensivel": False, "crises": [],
@@ -240,10 +240,10 @@ _ESTOQUES = [  # (item, status possíveis, faixa de quantidade); "ok" e "sobrand
     ("colchoes", ("urgente", "precisa", "ok", "sobrando"), (10, 80)),
     ("cobertores", ("urgente", "precisa", "ok", "sobrando"), (20, 120)),
     ("roupas", ("precisa", "ok", "sobrando"), (20, 200)),
-    ("ferramentas", ("precisa", "ok"), (5, 30)),
-    ("equipe de saude", ("precisa", "ok"), (1, 4)),
+    ("ferramentas", ("precisa",), (5, 30)),
+    ("equipe de saude", ("precisa",), (1, 4)),
     ("bombeiros", ("precisa",), (1, 3)),
-    ("ambulancia", ("precisa", "ok"), (1, 2)),
+    ("ambulancia", ("precisa",), (1, 2)),
     ("gasolina", ("precisa", "ok", "sobrando"), (20, 100)),
     ("diesel", ("precisa", "ok"), (20, 100)),
 ]
@@ -313,11 +313,13 @@ def abrigos_teste(cfg, agora) -> dict:
         for tabela in ("ong_convites", "ong_abrigos"):
             conn.execute(_sql("DELETE FROM {t} WHERE ong_id IN ({marcas}) OR abrigo_id IN ({marcas_lugares})",
                               t=tabela, marcas=n, marcas_lugares=k), (*ids, *lugares))
-        conn.execute(_sql("DELETE FROM pedido_cancelamentos WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l "
-                          "ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))", marcas=n), ids)
+        for tabela in ("pedido_cancelamentos", "pedido_saidas", "pedido_recebimentos", "pedido_contestacoes"):
+            conn.execute(_sql("DELETE FROM {t} WHERE pedido_id IN (SELECT p.id FROM pedidos p JOIN vista_lugares l "
+                              "ON l.id IN (p.abrigo_id, p.fonte_abrigo_id) WHERE l.gestor_id IN ({marcas}))", t=tabela, marcas=n), ids)
         conn.execute(_sql("DELETE FROM pedidos WHERE abrigo_id IN ({marcas_lugares}) OR fonte_abrigo_id IN ({marcas_lugares})",
                           marcas_lugares=k), (*lugares, *lugares))
-        for tabela in ("buscas_abrigados_resultados", "abrigo_itens", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
+        for tabela in ("buscas_abrigados_resultados", "abrigo_itens", "abrigo_estoque", "estoque_contagens", "abrigo_taxas",
+                       "abrigo_margem", "abrigados", "familias", "abrigo_crises", "abrigo_regional", "abrigo_verificacoes",
                        "abrigo_aprovacoes", "abrigo_aprovacoes_log", "centros"):
             conn.execute(_sql("DELETE FROM {t} WHERE abrigo_id IN ({marcas_lugares})", t=tabela, marcas_lugares=k), lugares)
         conn.execute(_sql("DELETE FROM abrigos WHERE gestor_id IN ({marcas})", marcas=n), ids)
@@ -357,10 +359,9 @@ def _criar_abrigo(conn, gestor_id: int, a: dict, agora, resumo: dict) -> int:
                  saida, json.dumps(nec)))
             resumo["pessoas"] += 1
             resumo["presentes"] += saida is None
-    conn.commit()  # pedidos.gravar abre a própria transação
+    conn.commit()  # _gravar abre a própria transação
     for item, status, qtd in a["estoque"]:  # itens da lista base (db.ESQUEMA), pelo nome_busca
-        # como o gestor marcaria: Urgente/Precisa com quantidade já abre o pedido (ADR 0012)
-        _gravar(conn, aid, _item_id(conn, item), status, qtd)
+        _gravar(conn, aid, gestor_id, _item_id(conn, item), status, qtd)
         resumo["estoque"] += 1
     return aid
 
@@ -369,9 +370,17 @@ def _item_id(conn, nome_busca: str) -> int:
     return conn.execute("SELECT id FROM itens WHERE nome_busca=?", (nome_busca,)).fetchone()["id"]
 
 
-def _gravar(conn, abrigo_id: int, item_id: int, status: str, quantidade: float | None):
-    """Marca o estoque como a rota marcaria e confirma: pedidos.gravar não faz commit."""
-    pedidos.gravar(conn, abrigo_id, item_id, status, quantidade)
+def _gravar(conn, abrigo_id: int, quem: int, item_id: int, status: str, quantidade: float):
+    """Pede (Urgente/Precisa) ou conta (OK/Sobrando) como a rota faria (ADR 0019). O status à mão só vai onde não há conta."""
+    from . import cartoes, estoque_calculado
+    lugar, u, agora = {"id": abrigo_id}, {"id": quem}, cartoes.agora()
+    conn.execute("BEGIN IMMEDIATE")
+    if status in cartoes.PRECISA:
+        pedidos.pedir(conn, abrigo_id, item_id, quantidade, agora)
+    else:
+        estoque_calculado.contar(conn, lugar, item_id, quantidade, u, agora)
+    if cartoes.um(conn, abrigo_id, item_id, agora)["status_calculado"] is None:
+        estoque_calculado.marcar(conn, lugar, item_id, status, u, agora)
     conn.commit()
 
 
@@ -441,16 +450,16 @@ def centro_teste(cfg) -> int:
     try:
         cid = centros.criar(conn, centros.DadosCentro(**CENTRO_TESTE), regional)
         for item, status, qtd in ESTOQUE_CENTRO_TESTE:
-            _gravar(conn, cid, _item_id(conn, item), status, qtd)
+            _gravar(conn, cid, regional["id"], _item_id(conn, item), status, qtd)
         return cid
     finally:
         conn.close()
 
 
 def pedidos_teste(cfg, centro: int):
-    """ADR 0012: pedidos aberto, escalado, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
-    INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, quando o estoque foi marcado."""
-    from . import rotas  # cria os usuários de teste como o dev-login faria
+    """ADR 0012 e 0020: pedidos aberto, escalado, aguardando saída, a caminho, recebido e fechado, pelas mesmas funções das rotas (nunca
+    INSERT direto em `pedidos`). Os abertos nasceram em abrigos_teste, com o estoque."""
+    from . import cartoes, rotas  # cria os usuários de teste como o dev-login faria
     regional, gestor2 = rotas.dev_usuario("regional"), rotas.dev_usuario("gestor2")
     conn = db.conectar(cfg)
     try:
@@ -464,19 +473,26 @@ def pedidos_teste(cfg, centro: int):
 
         # a caminho, e o resto continua aberto: 200 dos 500 litros de água da Escola, de um doador
         doador = pedidos.Envio(quantidade=200, fonte={"tipo": "doador", "nome": "Doador Fictício"})
-        pedidos.enviar(conn, aberto(escola, "agua"), doador, regional)
+        pedidos.enviar(conn, aberto(escola, "agua"), [doador], regional)
         # escalado: os cobertores do Ginásio Municipal
         pedidos.escalar(conn, aberto(municipal, "cobertores"), regional)
-        # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola; 5 continuam abertos
+        # recebido: 10 dos 15 colchões de Eldorado, da sobra da Escola, que confirmou "Saiu"
         sobra = pedidos.Envio(quantidade=10, fonte={"tipo": "abrigo", "abrigo_id": escola})
-        enviado = pedidos.enviar(conn, aberto(eldorado, "colchoes"), sobra, regional)
+        [enviado] = pedidos.enviar(conn, aberto(eldorado, "colchoes"), [sobra], regional)
+        pedidos.saiu(conn, escola, enviado["id"], rotas.dev_usuario("gestor"))
         pedidos.receber(conn, eldorado, enviado["id"], gestor2)
+        # aguardando saída: mais 3 colchões da Escola, que ela ainda não confirmou; 2 continuam abertos
+        pedidos.enviar(conn, aberto(eldorado, "colchoes"), [pedidos.Envio(quantidade=3, fonte=sobra.fonte)], regional)
         # a caminho, do centro: 10 das 30 peças de roupa da Casa de Acolhimento; 20 continuam abertas
         roupas = pedidos.Envio(quantidade=10, fonte={"tipo": "centro", "centro_id": centro})
-        pedidos.enviar(conn, aberto(casa, "roupas"), roupas, regional)
-        # fechado: a cesta básica da Escola faltou e voltou ao OK
-        for status, qtd in (("urgente", 10), ("ok", 30)):
-            _gravar(conn, escola, _item_id(conn, "cesta basica"), status, qtd)
+        pedidos.enviar(conn, aberto(casa, "roupas"), [roupas], regional)
+        # fechado: a Escola pediu cesta básica, desistiu e contou de novo
+        cesta, gestor = _item_id(conn, "cesta basica"), rotas.dev_usuario("gestor")["id"]
+        _gravar(conn, escola, gestor, cesta, "urgente", 10)
+        conn.execute("BEGIN IMMEDIATE")
+        pedidos.fechar(conn, escola, cesta, cartoes.agora())
+        conn.commit()
+        _gravar(conn, escola, gestor, cesta, "ok", 30)
     finally:
         conn.close()
 

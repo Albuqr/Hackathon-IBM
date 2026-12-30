@@ -37,13 +37,18 @@ export const porNome = (a, b, campo = "nome") => a[campo].localeCompare(b[campo]
 // Itens do abrigo: o rótulo do estado e o item com a quantidade ("Água (200 litros)", "Ambulância (1 veículo)" ou só
 // "Equipe de saúde" quando não há quantidade).
 export const NOME_STATUS = { urgente: "Urgente", precisa: "Precisa", ok: "OK", sobrando: "Sobrando" };
-export const seloEstado = (s) => el("span", { class: `estado ${s}`, texto: NOME_STATUS[s] || s });
+// Um status em ícone (static/icones): o texto aparece ao passar o mouse, ao tocar ou no foco (`iniciarDicas`) e é o que o leitor de
+// tela diz. `attrs`: { tabindex: "0" } onde o ícone não está dentro de um link ou botão.
+export const icone = (tipo, texto, attrs = {}) => el("span", { class: `icone-status ${tipo}`, role: "img", "aria-label": texto, ...attrs });
+export const iconeEstado = (s, attrs) => icone(s ?? "espera", NOME_STATUS[s] ?? "Sem status", attrs);
 export const textoItem = (x) => (x.quantidade ? `${x.nome} (${comUnidade(x.quantidade, x.unidade)})` : x.nome);
 
 const fmtData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+// O padrão do banco ("2026-12-30 14:15:42") está em UTC, mas não diz: sem o Z, o navegador o leria como hora local.
+export const instante = (iso) => new Date(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(iso) ? `${iso.replace(" ", "T")}Z` : iso);
 export function data(iso) {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = instante(iso);
   return Number.isNaN(d.getTime()) ? "—" : fmtData.format(d);
 }
 
@@ -57,6 +62,13 @@ export function el(tag, attrs = {}, filhos = []) {
   }
   n.append(...[].concat(filhos).filter((c) => c != null && c !== false));
   return n;
+}
+
+export function mostrarItensNovos(n) {
+  for (const x of document.querySelectorAll(".contagem-novos")) {
+    x.replaceChildren(String(n), el("span", { class: "so-leitor", texto: n === 1 ? " item novo" : " itens novos" }));
+    x.hidden = n === 0;
+  }
 }
 
 // Conteúdo seguro para tooltips/popups do Leaflet (string vira innerHTML lá dentro).
@@ -95,6 +107,7 @@ export async function acao(nome, { p, q, corpo } = {}) {
 
 // Aviso curto no rodapé da tela (some sozinho).
 export function toast(texto) {
+  document.querySelector(".toast")?.remove();  // um por vez: dois ficariam um em cima do outro
   const t = el("div", { class: "toast", role: "status", texto });
   document.body.append(t);
   setTimeout(() => t.remove(), 3200);
@@ -161,6 +174,39 @@ export function distanciaKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+// O texto do ícone de status numa etiqueta só, presa à janela para não ser cortada pelo cartão. No toque, o ícone mostra o
+// texto em vez de abrir o link ou o botão em volta.
+function iniciarDicas() {
+  const dica = el("div", { class: "dica-icone", "aria-hidden": "true", hidden: true });
+  const iconeEm = (alvo) => alvo.closest?.(".icone-status");
+  const esconder = () => { dica.hidden = true; };
+  const mostrar = (alvo) => {
+    dica.textContent = alvo.getAttribute("aria-label");
+    (alvo.closest("dialog") ?? document.body).append(dica);  // a gaveta fica por cima de tudo o que está fora dela
+    dica.hidden = false;
+    const r = alvo.getBoundingClientRect(), acima = r.top - dica.offsetHeight - 8;
+    dica.style.left = `${Math.max(8, Math.min(r.left + (r.width - dica.offsetWidth) / 2, innerWidth - dica.offsetWidth - 8))}px`;
+    dica.style.top = `${acima < 8 ? r.bottom + 8 : acima}px`;
+  };
+  let toque = false;
+  document.addEventListener("pointerdown", (e) => { toque = e.pointerType === "touch"; if (!iconeEm(e.target)) esconder(); }, true);
+  document.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const alvo = iconeEm(e.target);
+    if (alvo) mostrar(alvo); else esconder();
+  });
+  document.addEventListener("click", (e) => {
+    const alvo = toque && iconeEm(e.target);
+    if (alvo) { e.preventDefault(); e.stopPropagation(); mostrar(alvo); }
+  }, true);
+  document.addEventListener("focusin", (e) => {
+    const alvo = e.target.matches("a, button, .icone-status") && e.target.matches(":focus-visible") && (iconeEm(e.target) ?? e.target.querySelector(".icone-status"));
+    if (alvo) mostrar(alvo); else if (!toque) esconder();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") esconder(); });
+  document.addEventListener("scroll", esconder, true);
+}
+
 // ---------- shell: tema, barra lateral, menu, badge, status da coleta ----------
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sem armazenamento */ } };
 const ler = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -172,6 +218,7 @@ export function aplicarTema(t) {
 }
 
 export function iniciarShell() {
+  iniciarDicas();
   const corpo = document.body;
   // barra lateral recolhível, lembrada (FR-001); no celular começa fechada
   const lateral = document.getElementById("lateral");
@@ -204,6 +251,8 @@ export function iniciarShell() {
     const aberto = menu.classList.toggle("aberto");
     e.currentTarget.setAttribute("aria-expanded", String(aberto));
   });
+  // itens novos esperando o Regional (ADR 0022), no menu e na aba de Configurações
+  if (document.querySelector(".contagem-novos")) acao("itens_novos").then((r) => { if (r.ok) mostrarItensNovos(r.dados.itens.length); });
   // badge de convites pendentes (FR-016)
   const badge = document.getElementById("badge-convites");
   if (badge) {

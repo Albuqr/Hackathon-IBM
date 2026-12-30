@@ -3,6 +3,8 @@ import pytest
 
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
+from . import marcacao
+
 POA, CANOAS, ESTEIO = 4314902, 4304606, 4307708
 PONTOS = {  # um ponto dentro de cada município (IBGE)
     "poa": {"lat": -30.0346, "lon": -51.2177},
@@ -70,13 +72,11 @@ NOMES = ("Ana Fictícia Teste", "Mãe Fictícia Teste", "Bruno Fictício Teste",
 
 def item(cli, gestor, nome_busca) -> int:
     """Id do item da lista base cujo nome, sem acento, é `nome_busca`."""
-    return cli.get("/brasil/itens/sugestoes", params={"q": nome_busca}, headers=como(gestor)).json()["exato"]
+    return marcacao.item_id(nome_busca)
 
 
 def marcar(cli, gestor, aid, nome_busca, status, quantidade=None):
-    r = cli.put(f"/brasil/abrigos/{aid}/estoque/{item(cli, gestor, nome_busca)}",
-                json={"status": status, "quantidade": quantidade}, headers=como(gestor))
-    assert r.status_code == 200, r.text
+    marcacao.marcar(cli, como(gestor), aid, item(cli, gestor, nome_busca), status, quantidade)
 
 
 def painel(cli, uid) -> dict:
@@ -106,7 +106,7 @@ def test_painel_mostra_os_abrigos_da_cobertura_com_contagens_necessidades_e_sobr
     x = abrigos[a]
     assert (x["presentes"], x["capacidade"], x["verificado"], x["sensivel"], x["municipio"]) == (2, 40, False, False, "Porto Alegre")
     assert [(n["nome_busca"], n["status"], n["quantidade"]) for n in x["necessidades"]] == [("agua", "urgente", 300)]
-    assert [(n["nome_busca"], n["quantidade"]) for n in x["sobras"]] == [("colchoes", 20)]
+    assert [(n["nome_busca"], n["quantidade"]) for n in x["sobras"]] == [("colchoes", 17)]  # 2 pessoas ficam com 3
     assert abrigos[s]["sensivel"] is True  # aprovado pelo admin: entra na visão do Regional
     assert x["visao"] == {"motivo": "cobertura"}
 

@@ -5,6 +5,8 @@ import json
 from middleware.brasil import db
 from token_api import identidade  # o mesmo assinador do frontend (ADR 0004)
 
+from . import marcacao
+
 
 def semear():
     import middleware.brasil.rotas as rotas
@@ -31,7 +33,7 @@ def contagens(rotas) -> dict:
                               "GROUP BY familia_id HAVING COUNT(*)=3)"),
             "com_cpf": n("SELECT COUNT(*) FROM abrigados WHERE cpf IS NOT NULL"),
             "com_necessidade": n("SELECT COUNT(*) FROM abrigados WHERE necessidades != '[]'"),
-            "estoque": n("SELECT COUNT(*) FROM abrigo_itens"),
+            "estoque": n("SELECT COUNT(*) FROM abrigo_estoque"),
             "vinculo_poa4": n("SELECT COUNT(*) FROM abrigo_crises WHERE crisis_id='teste-poa-4'"),
             "itens": n("SELECT COUNT(*) FROM itens"),
             # a ONG de teste (ADR 0018): abrigos criados por `ong` e `ong2` e o que cada tabela nova guarda
@@ -292,7 +294,7 @@ def test_semente_da_ong_repetida_depois_de_mexer_nas_tabelas_novas_nao_trava_nem
 
 
 # ── pedidos da semente: um em cada estado, gravados pelas funções do módulo, sem INSERT direto (ADR 0012) ──
-ESTADOS = {"aberto", "escalado", "a_caminho", "recebido", "fechado"}
+ESTADOS = {"aberto", "escalado", "aguardando_saida", "a_caminho", "recebido", "fechado"}
 
 
 def pedidos_e_estoque_da_semente(rotas):
@@ -321,17 +323,16 @@ def test_semente_tem_pedidos_em_cada_estado(ambiente):
 
 def test_semente_pedido_aberto_e_o_que_precisa_menos_o_que_esta_a_caminho(ambiente):
     """A conta do ADR 0012, escrita aqui à mão: para cada item de cada abrigo, o que está aberto ou escalado é
-    "precisa de" menos a soma do que está a caminho (e nada aberto quando o item não é Urgente/Precisa com quantidade)."""
+    o que foi pedido menos a soma do que está a caminho."""
     rotas = semear()
     _, achados = pedidos_e_estoque_da_semente(rotas)
     parciais = 0
     for pedidos, estoque in achados:
         for item in estoque:
             do_item = [p for p in pedidos if p["item_id"] == item["id"]]
-            a_caminho = sum(p["quantidade"] for p in do_item if p["estado"] == "a_caminho")
+            a_caminho = sum(p["quantidade"] for p in do_item if p["estado"] in ("aguardando_saida", "a_caminho"))
             abertos = [p["quantidade"] for p in do_item if p["estado"] in ("aberto", "escalado")]
-            precisa = item["quantidade"] if item["status"] in ("urgente", "precisa") and item["quantidade"] else 0
-            esperado = max(precisa - a_caminho, 0)
+            esperado = max((item["pedida"] or 0) - a_caminho, 0)
             assert sum(abertos) == esperado and len(abertos) == (1 if esperado else 0), (item["nome"], abertos, esperado)
             parciais += bool(abertos) and a_caminho > 0
     assert parciais >= 1  # sem um envio parcial a conta acima não provaria o "menos o que está a caminho"
@@ -344,12 +345,12 @@ def test_semente_deixa_os_registros_que_so_as_funcoes_do_modulo_gravam(ambiente)
     regionais = {rotas.dev_usuario(p)["id"] for p in ("regional", "regional2")}
     conn = db.conectar(rotas.CFG)
     try:
-        linhas = [dict(r) for r in conn.execute("SELECT * FROM pedidos")]
+        linhas = [dict(r) for r in conn.execute("SELECT * FROM vista_pedidos")]
     finally:
         conn.close()
     por_estado = {e: [p for p in linhas if p["estado"] == e] for e in ESTADOS}
     assert all(por_estado[e] for e in ESTADOS), {e: len(v) for e, v in por_estado.items()}
-    for p in por_estado["a_caminho"] + por_estado["recebido"]:
+    for p in por_estado["aguardando_saida"] + por_estado["a_caminho"] + por_estado["recebido"]:
         assert p["enviado_por"] in regionais and p["enviado_em"] and p["fonte_tipo"], p
     for p in por_estado["escalado"]:
         assert p["escalado_por"] in regionais and p["escalado_em"], p
@@ -431,7 +432,7 @@ def test_semente_deixa_o_estoque_do_centro_com_agua_roupas_e_cesta_basica(ambien
     rotas = semear()
     cli = api(rotas)
     estoque = ler(cli, rotas, "regional", f"abrigos/{centro_do_regional(cli, rotas)['id']}/estoque")
-    assert {x["nome"]: (x["status"], x["quantidade"]) for x in estoque} == {
+    assert marcacao.em_uso(estoque) == {
         "Água": ("sobrando", 800), "Roupas": ("sobrando", 50), "Cesta básica": ("precisa", 40)}
 
 
@@ -480,8 +481,7 @@ def test_semente_repetida_nao_duplica_o_centro_nem_o_que_sai_dele(ambiente):
     def retrato(rotas):
         cli = api(rotas)
         cid = centro_do_regional(cli, rotas)["id"]  # um só, com este nome
-        return {"estoque": [(x["nome"], x["status"], x["quantidade"])
-                            for x in ler(cli, rotas, "regional", f"abrigos/{cid}/estoque")],
+        return {"estoque": marcacao.em_uso(ler(cli, rotas, "regional", f"abrigos/{cid}/estoque")),
                 "pedidos": [(p["item_nome"], p["estado"], p["quantidade"])
                             for p in ler(cli, rotas, "regional", "regional/pedidos") if p["abrigo_id"] == cid],
                 "saidas": len(ler(cli, rotas, "regional", f"abrigos/{cid}/saidas"))}
@@ -505,7 +505,7 @@ def test_semente_repetida_deixa_intacto_o_centro_de_outra_pessoa_que_vem_antes_p
     assert [(c["nome"], c["id"]) for c in centros if c["nome"] == "Armazém Fictício"] == [("Armazém Fictício", criado.json()["id"])]
     [do_regional] = [c for c in centros if c["nome"] == CENTRO]
     estoque = ler(cli, rotas, "admin", f"abrigos/{do_regional['id']}/estoque")
-    assert {x["nome"]: (x["status"], x["quantidade"]) for x in estoque} == {
+    assert marcacao.em_uso(estoque) == {
         "Água": ("sobrando", 800), "Roupas": ("sobrando", 50), "Cesta básica": ("precisa", 40)}
     assert len(ler(cli, rotas, "admin", f"abrigos/{do_regional['id']}/saidas")) == 1
 

@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 # Todos os papéis com login; do Gestor Regional, a API ainda recusa o pendente (ADR 0010)
 TODOS = ("volunteer", "org", "admin", "gestor_abrigo", "gestor_regional")
-# Quem confirma um Gestor Regional: igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
+# Quem confirma um Gestor Regional e cadastra os gestores (ADR 0025): igual a middleware/brasil/acesso.QUEM_CONFIRMA_REGIONAL (um teste compara)
 QUEM_CONFIRMA_REGIONAL = ("admin",)
 GEREM_CENTROS = ("gestor_regional", "admin")  # centros de distribuição (ADR 0013)
 # estoque e recebimento: o gestor no próprio abrigo, Regional e admin só em centros; a API confere o lugar
@@ -66,13 +66,16 @@ POLITICA: dict[str, Regra] = {
     "editar_abrigo": Regra("PUT", "/abrigos/{abrigo_id}", ("gestor_abrigo",)),
     "mapa_abrigo": Regra("GET", "/abrigos/{abrigo_id}/mapa", ("gestor_abrigo",)),
     "dev_verificar_abrigo": Regra("POST", "/dev/abrigos/{abrigo_id}/verificar", ("gestor_abrigo",)),
-    # estoque e necessidades do abrigo (ADR 0007) e do centro (ADR 0013)
-    "sugerir_itens": Regra("GET", "/itens/sugestoes", GEREM_LUGAR),
+    # estoque e necessidades do abrigo (ADR 0019) e do centro (ADR 0013)
     "grupos_itens": Regra("GET", "/itens/grupos", GEREM_LUGAR),
     "criar_item": Regra("POST", "/itens", GEREM_LUGAR),
     "estoque_abrigo": Regra("GET", "/abrigos/{abrigo_id}/estoque", GEREM_LUGAR),
-    "atualizar_estoque": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}", GEREM_LUGAR),
-    "remover_estoque": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}", GEREM_LUGAR),
+    "contar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/contagem", GEREM_LUGAR),
+    "marcar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/status", GEREM_LUGAR),
+    "pedir_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido", GEREM_LUGAR),
+    "cancelar_pedido_item": Regra("DELETE", "/abrigos/{abrigo_id}/estoque/{item_id}/pedido", GEREM_LUGAR),
+    "usar_item": Regra("PUT", "/abrigos/{abrigo_id}/estoque/{item_id}/uso", GEREM_LUGAR),
+    "mudar_taxas": Regra("PUT", "/abrigos/{abrigo_id}/taxas", ("gestor_abrigo",)),  # o centro não consome
     # abrigados (ADR 0006): só o gestor de abrigo; a API confere o dono
     "registrar_chegada": Regra("POST", "/abrigos/{abrigo_id}/chegadas", ("gestor_abrigo",)),
     "pessoas_abrigo": Regra("GET", "/abrigos/{abrigo_id}/pessoas", ("gestor_abrigo",)),
@@ -83,6 +86,8 @@ POLITICA: dict[str, Regra] = {
     "meu_status_regional": Regra("GET", "/regional/eu", ("gestor_regional",)),
     "regionais_pendentes": Regra("GET", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
     "confirmar_regional": Regra("POST", "/admin/regionais/{uid}/confirmar", QUEM_CONFIRMA_REGIONAL),
+    "cadastrar_gestor": Regra("POST", "/admin/gestores-abrigo", QUEM_CONFIRMA_REGIONAL),
+    "cadastrar_regional": Regra("POST", "/admin/regionais", QUEM_CONFIRMA_REGIONAL),
     # cobertura do Regional confirmado (ADR 0011); a API recusa o pendente e responde 404 fora da cobertura
     "mapa_regional": Regra("GET", "/regional/mapa", ("gestor_regional",)),
     "buscar_municipios": Regra("GET", "/municipios", ("gestor_regional",)),
@@ -90,14 +95,29 @@ POLITICA: dict[str, Regra] = {
     "assumir_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/assumir", ("gestor_regional",)),
     "verificar_abrigo": Regra("POST", "/regional/abrigos/{abrigo_id}/verificar", ("gestor_regional",)),
     "painel_regional": Regra("GET", "/regional/painel", ("gestor_regional",)),
+    "abrigo_regional": Regra("GET", "/regional/abrigos/{abrigo_id}", ("gestor_regional",)),
     # pedidos (ADR 0012): o Regional manda ou escala; o gestor do destino recebe. Os a caminho chegam ao gestor
     # embutidos na página do estoque, então a lista do abrigo não tem ação aqui.
-    "pedidos_regional": Regra("GET", "/regional/pedidos", ("gestor_regional",)),
     "pedido_enviar": Regra("POST", "/regional/pedidos/{pedido_id}/enviar", ("gestor_regional",)),
     "pedido_escalar": Regra("POST", "/regional/pedidos/{pedido_id}/escalar", ("gestor_regional",)),
     "pedido_cancelar": Regra("POST", "/regional/pedidos/{pedido_id}/cancelar", ("gestor_regional",)),
+    # necessidades (ADR 0021): a lista com as origens sugeridas, e contar e pedir onde o gestor não conta
+    "necessidades_regional": Regra("GET", "/regional/necessidades", ("gestor_regional",)),
+    "envios_regional": Regra("GET", "/regional/envios", ("gestor_regional",)),
+    "contestacoes_regional": Regra("GET", "/regional/contestacoes", ("gestor_regional",)),  # ADR 0026
+    "contestacao_decidir": Regra("POST", "/regional/pedidos/{pedido_id}/contestacao", ("gestor_regional",)),
+    "regional_contar": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/contagem", ("gestor_regional",)),
+    "regional_pedir": Regra("PUT", "/regional/abrigos/{abrigo_id}/estoque/{item_id}/pedido", ("gestor_regional",)),
+    # itens que os gestores criaram (ADR 0022)
+    "itens_novos": Regra("GET", "/regional/itens-novos", ("gestor_regional",)),
+    "item_aprovar": Regra("POST", "/regional/itens-novos/{item_id}/aprovar", ("gestor_regional",)),
+    "item_juntar": Regra("POST", "/regional/itens-novos/{item_id}/juntar", ("gestor_regional",)),
     # busca de pessoas por nome (ADR 0017): o nome vai no corpo do POST, nunca na URL
     "buscar_pessoas_regional": Regra("POST", "/regional/busca", ("gestor_regional",)),
+    # a origem confirma a saída (ADR 0020); os avisos são a faixa no topo da tela dela
+    "avisos_abrigo": Regra("GET", "/abrigos/{abrigo_id}/avisos", ("gestor_abrigo",)),
+    "saida_confirmar": Regra("POST", "/abrigos/{abrigo_id}/saidas/{pedido_id}/saiu", ("gestor_abrigo",)),
+    "saida_recusar": Regra("POST", "/abrigos/{abrigo_id}/saidas/{pedido_id}/recusar", ("gestor_abrigo",)),
     "pedido_receber": Regra("POST", "/abrigos/{abrigo_id}/pedidos/{pedido_id}/receber", GEREM_LUGAR),
     # centros de distribuição (ADR 0013): o Regional recebe os dele no painel; a lista inteira é do admin
     "centros": Regra("GET", "/centros", ("admin",)),

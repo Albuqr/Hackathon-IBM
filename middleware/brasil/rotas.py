@@ -5,14 +5,15 @@ import re
 import secrets
 import sqlite3
 import string
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, ingestao, inteligencia, malha,
-               noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
-from .acesso import Acesso
+from . import (abrigados, abrigos, busca_regional, campanhas, centros, cobertura, db, estoque, estoque_calculado, ingestao, inteligencia, itens_novos, malha,
+               necessidades, noticias, ong, ong_pedidos, ong_visao, pedidos, regionais, relatorios)
+from .acesso import QUEM_CONFIRMA_REGIONAL, Acesso
 from .config import carregar
 
 CFG = carregar()  # falha rápido na subida da API se a configuração for inválida
@@ -20,20 +21,24 @@ noticias.carregar_fontes()  # CFG-008: lista de fontes de notícia inválida tam
 
 ACESSO = Acesso(CFG)
 router = APIRouter(prefix="/brasil", tags=["brasil"])
+EM_DIA = [Depends(pedidos.em_dia(CFG))]  # toda rota que lê ou grava pedido ou estoque vence antes os envios atrasados (ADR 0020)
 router.include_router(campanhas.criar_router(CFG, ACESSO))
 router.include_router(inteligencia.criar_router(CFG, ACESSO))
 router.include_router(abrigos.criar_router(CFG, ACESSO))
-router.include_router(centros.criar_router(CFG, ACESSO))  # ADR 0013
+router.include_router(centros.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0013
 router.include_router(estoque.criar_router(CFG, ACESSO))  # ADR 0007
+router.include_router(estoque_calculado.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0019
 router.include_router(abrigados.criar_router(CFG, ACESSO))  # ADR 0006
 router.include_router(regionais.criar_router(CFG, ACESSO))  # ADR 0010
-router.include_router(cobertura.criar_router(CFG, ACESSO))  # ADR 0011
-router.include_router(pedidos.criar_router(CFG, ACESSO))  # ADR 0012
-router.include_router(relatorios.criar_router(CFG, ACESSO))
+router.include_router(cobertura.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0011
+router.include_router(pedidos.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0012
+router.include_router(necessidades.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0021
+router.include_router(itens_novos.criar_router(CFG, ACESSO), dependencies=EM_DIA)  # ADR 0022
+router.include_router(relatorios.criar_router(CFG, ACESSO), dependencies=EM_DIA)
 router.include_router(busca_regional.criar_router(CFG, ACESSO))  # ADR 0017
 router.include_router(ong.criar_router(CFG, ACESSO))  # ADR 0018
-router.include_router(ong_visao.criar_router(CFG, ACESSO))
-router.include_router(ong_pedidos.criar_router(CFG, ACESSO))
+router.include_router(ong_visao.criar_router(CFG, ACESSO), dependencies=EM_DIA)
+router.include_router(ong_pedidos.criar_router(CFG, ACESSO), dependencies=EM_DIA)
 _PARAR_AUTO = ingestao.iniciar_automatico(CFG)  # FR-016; None quando BRASIL_INGESTAO_AUTO_MIN=0
 
 USUARIOS_TESTE = {
@@ -127,39 +132,44 @@ def login(d: Login):
 
 
 class Cadastro(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=200)
     email: str = Field(max_length=254)
     phone: str | None = Field(None, max_length=40)
-    senha: str = Field(min_length=8, max_length=200)
 
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-EMAIL_REPETIDO = "Já existe uma conta com este e-mail. Entre com a sua senha."
+EMAIL_REPETIDO = "Já existe uma conta com este e-mail."
 
 
-def _criar_conta(conn, d: Cadastro, papel: str) -> int:
-    """Insere o usuário com o papel fixado pela rota (nunca pelo corpo); não faz commit."""
+LETRAS_SENHA = "abcdefghjkmnpqrstuvwxyz23456789"  # sem i, l, o, 0 e 1, que se confundem quando ditados
+
+
+def _criar_conta(conn, d: Cadastro, papel: str) -> dict:
+    """Insere o usuário com o papel fixado pela rota (nunca pelo corpo) e uma senha gerada aqui; não faz commit.
+    A senha só existe nesta resposta: no banco fica o hash (ADR 0025)."""
     email = d.email.strip().lower()
     if not EMAIL.match(email):
         raise HTTPException(422, "Informe um e-mail válido")
     if conn.execute("SELECT 1 FROM users WHERE lower(email)=?", (email,)).fetchone():
         raise HTTPException(409, EMAIL_REPETIDO)
+    senha = "-".join("".join(secrets.choice(LETRAS_SENHA) for _ in range(4)) for _ in range(4))
     try:
         cur = conn.execute("INSERT INTO users (email, password_hash, role, name, phone, lat, lon) VALUES (?,?,?,?,?,?,?)",
-                           (email, _hash(d.senha), papel, d.name.strip(), (d.phone or "").strip() or None, 0, 0))
+                           (email, _hash(senha), papel, d.name.strip(), (d.phone or "").strip() or None, 0, 0))
     except sqlite3.IntegrityError:  # e-mail repetido (também na corrida entre dois cadastros)
         raise HTTPException(409, EMAIL_REPETIDO)
-    return cur.lastrowid
+    return {"id": cur.lastrowid, "name": d.name.strip(), "email": email, "role": papel, "senha": senha}
 
 
-@router.post("/cadastro")
-def cadastro(d: Cadastro):
-    """Cadastro aberto, só de gestor de abrigo (ADR 0005). Voluntário, ONG e admin continuam como estão."""
+@router.post("/admin/gestores-abrigo")
+def cadastrar_gestor(d: Cadastro, u: dict = Depends(ACESSO.exige(*QUEM_CONFIRMA_REGIONAL))):
+    """Conta de Gestor de Abrigo, criada por quem confirma Regionais (ADR 0025)."""
     conn = db.conectar(CFG)
     try:
-        uid = _criar_conta(conn, d, "gestor_abrigo")
+        conta = _criar_conta(conn, d, "gestor_abrigo")
         conn.commit()
-        return _usuario(conn, uid)
+        return conta
     finally:
         conn.close()
 
@@ -168,15 +178,16 @@ class CadastroRegional(Cadastro):
     orgao: str = Field(min_length=2, max_length=200)
 
 
-@router.post("/cadastro/regional")
-def cadastro_regional(d: CadastroRegional):
-    """Cadastro aberto de Gestor Regional (ADR 0010): a conta nasce pendente e não vê nada até ser confirmada."""
+@router.post("/admin/regionais")
+def cadastrar_regional(d: CadastroRegional, u: dict = Depends(ACESSO.exige(*QUEM_CONFIRMA_REGIONAL))):
+    """Conta de Gestor Regional, já confirmada por quem a criou (ADR 0025)."""
     conn = db.conectar(CFG)
     try:
-        uid = _criar_conta(conn, d, regionais.PAPEL)
-        conn.execute("INSERT INTO regionais (user_id, orgao) VALUES (?,?)", (uid, d.orgao.strip()))
+        conta = _criar_conta(conn, d, regionais.PAPEL)
+        conn.execute("INSERT INTO regionais (user_id, orgao, status, confirmado_por, confirmado_em) VALUES (?,?,'confirmado',?,?)",
+                     (conta["id"], d.orgao.strip(), u["id"], datetime.now(timezone.utc).isoformat()))
         conn.commit()
-        return _usuario(conn, uid)
+        return conta
     finally:
         conn.close()
 
@@ -269,7 +280,8 @@ def listar_crises(sev_min: float = 0, uf: str = "", tipo: str = "", fonte: str =
                             verificacao=verificacao, q=q, limite=limite)
 
 
-@router.post("/crises/{crisis_id}/inscrever")
+# `:path` nas rotas de uma crise: o id da Defesa Civil traz "município/uf"
+@router.post("/crises/{crisis_id:path}/inscrever")
 def inscrever(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org"))):
     """FR-009: voluntário ou ONG se inscreve numa crise BR."""
     conn = db.conectar(CFG)
@@ -284,7 +296,7 @@ def inscrever(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org")
         conn.close()
 
 
-@router.post("/crises/{crisis_id}/cancelar")
+@router.post("/crises/{crisis_id:path}/cancelar")
 def cancelar(crisis_id: str, u: dict = Depends(ACESSO.exige("volunteer", "org"))):
     conn = db.conectar(CFG)
     try:
