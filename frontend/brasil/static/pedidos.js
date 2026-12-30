@@ -46,7 +46,7 @@ export const textoChegouMais = (p, extra) =>
 export function textoContestacao(c) {
   const oque = `${comUnidade(c.extra, c.unidade)} a mais de ${c.item_nome}`;
   if (c.aceita === null) return `Em análise com o Regional: ${oque}`;
-  return c.aceita ? `O Regional aceitou ${oque}. O estoque já mudou.` : `O Regional não aceitou ${oque}. O estoque ficou como estava.`;
+  return c.aceita ? `O Regional aceitou ${oque}. Já está no estoque, a não ser que você tenha contado de novo.` : `O Regional não aceitou ${oque}. O estoque ficou como estava.`;
 }
 
 // A faixa do gestor da origem.

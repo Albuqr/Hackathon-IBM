@@ -140,7 +140,7 @@ export function iniciarEstoque(raiz, { msg, abrigo, estoque, grupos, pedidos, sa
         confirmar.focus(); erro.scrollIntoView({ block: "nearest" });
         return;
       }
-      chegada({ ...x, quantidade: n - extra }, r.dados.item_agora, extra);
+      chegada({ ...x, quantidade: Math.min(n, x.quantidade) }, r.dados.item_agora, extra);
     });
     return el("li", { class: "a-caminho" }, [
       el("div", { class: "item-texto" }, [el("span", { class: "item-titulo", texto: textoPedido(x) }),
