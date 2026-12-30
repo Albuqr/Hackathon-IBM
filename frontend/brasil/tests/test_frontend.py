@@ -436,7 +436,7 @@ def test_abrigo_exige_login(front):
 
 def test_cadastro_de_gestor_entra_e_vai_para_o_abrigo(front):
     cli, api = front
-    assert "Cadastrar meu abrigo" in cli.get("/brasil/entrar").get_data(as_text=True)
+    assert "/brasil/cadastro" not in cli.get("/brasil/entrar").get_data(as_text=True)  # quem cadastra é o admin ou a Área
     assert cli.get("/brasil/cadastro").status_code == 200
     api.respostas[("POST", "/cadastro")] = (200, {"id": 12, "role": "gestor_abrigo", "name": "Maria Fictícia", "email": "m@teste.brasil"})
     r = cli.post("/brasil/cadastro", data={"nome": "Maria Fictícia", "email": "m@teste.brasil", "telefone": "", "senha": "senha-forte-1"})
